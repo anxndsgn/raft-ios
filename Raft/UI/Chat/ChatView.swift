@@ -206,6 +206,8 @@ extension View {
 struct ChatView: View {
     let store: ConversationStore
     let ref: ConversationRef
+    /// The task page (42): the head above the discussion, its title, menu and composer.
+    let task: TaskPageContext?
     @Environment(AppModel.self) private var model
     @Environment(Workspace.self) private var workspace
     @Environment(\.scenePhase) private var scenePhase
@@ -257,12 +259,18 @@ struct ChatView: View {
     @State private var headerInset: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// A task page whose discussion is short: it opens at the top, the head in view (§15.5).
+    @State private var opensAtTop: Bool
 
-    init(store: ConversationStore, ref: ConversationRef) {
+    init(store: ConversationStore, ref: ConversationRef, task: TaskPageContext? = nil) {
         self.store = store
         self.ref = ref
+        self.task = task
+        let top = ref.focusMessageId == nil && (task?.opensAtTop(loadedCount: store.phase == .loaded ? store.messages.count : nil) ?? false)
+        _opensAtTop = State(initialValue: top)
+        if top { _position = State(initialValue: ScrollPosition(edge: .top)) }
         _landing = State(initialValue: ref.focusMessageId != nil)
-        _holdsBottom = State(initialValue: ref.focusMessageId == nil)
+        _holdsBottom = State(initialValue: ref.focusMessageId == nil && !top)
         _loadedAtOpen = State(initialValue: store.phase == .loaded)
     }
 
@@ -343,7 +351,7 @@ struct ChatView: View {
     private func page(verticalBar: Bool) -> some View {
         stream
             .background(Color.raftCanvas.ignoresSafeArea())
-            .navigationTitle(Text(verbatim: peerTitle ?? store.title))
+            .navigationTitle(Text(verbatim: task.map { TaskStrings.taskNumber($0.model.number) } ?? peerTitle ?? store.title))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if dmHeaderPeer == nil {
@@ -352,6 +360,13 @@ struct ChatView: View {
                             Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
                         } else {
                             title
+                        }
+                    }
+                    // The task page's ⋯ (42): in the bar with the vertical bar; floating beside
+                    // the capsule otherwise (`taskMenu`, the bar is hidden then).
+                    if verticalBar, let task, task.model.task != nil {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            TaskMoreMenu(model: task.model)
                         }
                     }
                 } else {
@@ -387,7 +402,7 @@ struct ChatView: View {
             // and the soft edge fades content under the status bar only.
             .scrollEdgeEffectHidden(dmHeaderPeer == nil && verticalBar, for: .top)
             .topTitleOverlay(verticalBar && dmHeaderPeer == nil) { title }
-            .floatingGlassHeader(floatsHeader(verticalBar: verticalBar), topInset: $headerInset, title: { title }, trailing: { EmptyView() }, accessory: { banner })
+            .floatingGlassHeader(floatsHeader(verticalBar: verticalBar), topInset: $headerInset, title: { title }, trailing: { taskMenu }, accessory: { banner })
             .messageInteractions(interactions) { messageId, emoji in react(messageId, emoji) }
             .photosPicker(isPresented: $pickingPhotos, selection: $photoItems, maxSelectionCount: 10, matching: .images)
             .onChange(of: photoItems) { _, items in
@@ -526,7 +541,9 @@ struct ChatView: View {
 
     @ViewBuilder private var title: some View {
         // A DM with its peer loaded shows it under the bar (`DMHeaderBar`).
-        if isTask || isDirectMessage {
+        if let task {
+            TaskGlassTitle(model: task.model, typeSize: typeSize) { scrollToTaskHead(task) }
+        } else if isTask || isDirectMessage {
             GlassTitle(title: store.title, hashPrefix: !isDirectMessage, subtitle: isDirectMessage ? nil : (ref.subtitle ?? topic), typeSize: typeSize)
         } else {
             // A channel: the title opens Channel info (§11 27).
@@ -543,6 +560,23 @@ struct ChatView: View {
             .accessibilityAddTraits([.isButton, .isHeader])
             .accessibilityIdentifier("chat-title")
         }
+    }
+
+    /// The task page's ⋯ as a glass circle beside the floating capsule (`floatingGlassHeader`).
+    @ViewBuilder private var taskMenu: some View {
+        if let task, task.model.task != nil {
+            TaskMoreMenu(model: task.model)
+                .menuStyle(.button)
+                .buttonStyle(FloatingHeaderButtonStyle())
+        }
+    }
+
+    /// The task page's title tap: back to the head. Not skipped while the head reads as in view:
+    /// under the floating capsule (`floatingGlassHeader`) its title can be covered and still count
+    /// as visible; the head is the first row, so at the top this scroll is a no-op.
+    private func scrollToTaskHead(_ task: TaskPageContext) {
+        holdsBottom = false
+        withAnimation(.smooth(duration: 0.35)) { position.scrollTo(id: TaskHeadSection.id, anchor: .top) }
     }
 
     /// Preview: "Preview · 18 members"; just joined here: "19 members"; else the topic.
@@ -602,8 +636,8 @@ struct ChatView: View {
         }
         .composerPageBottom()
         .scrollPosition($position)
-        .defaultScrollAnchor(.bottom, for: .initialOffset)
-        .defaultScrollAnchor((isEmpty || store.isLoadingOlder || store.phase != .loaded) ? .top : .bottom, for: .alignment)
+        .defaultScrollAnchor(opensAtTop ? .top : .bottom, for: .initialOffset)
+        .defaultScrollAnchor((isEmpty || opensAtTop || store.isLoadingOlder || store.phase != .loaded) ? .top : .bottom, for: .alignment)
         .defaultScrollAnchor((edges.atBottom || holdingForOlder) ? .bottom : .top, for: .sizeChanges)
         .scrollDismissesKeyboard(.interactively)
         // The top scroll edge is soft; whether it shows follows the header (`page`). None at the
@@ -732,12 +766,17 @@ struct ChatView: View {
     }
 
     @ViewBuilder private var streamContent: some View {
+        if let task {
+            // The task head (42) scrolls away with the discussion under it.
+            TaskHeadSection(model: task.model)
+                .id(TaskHeadSection.id)
+        }
         switch store.phase {
         case .idle, .loading:
             if showsSpinner {
                 ProgressView()
                     .tint(.raftTextSecondary)
-                    .padding(.top, 120)
+                    .padding(.top, task == nil ? 120 : 24)
                     .accessibilityLabel(Text(L10n.t("ios_loading", "Loading")))
             }
         case .failed:
@@ -746,7 +785,11 @@ struct ChatView: View {
             }
         case .loaded:
             if isEmpty {
-                emptyState
+                if task != nil {
+                    TaskDiscussionEmpty()
+                } else {
+                    emptyState
+                }
             } else {
                 if store.isLoadingOlder { LoadingOlderRow() }
                 ForEach(entries) { entry in
@@ -833,9 +876,9 @@ struct ChatView: View {
                 }
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
-            if !isTask {
+            if !isTask || task != nil {
             ComposerPanel(
-                mode: isDirectMessage ? .directMessage(peer?.name ?? store.title) : .channel(store.title),
+                mode: task != nil ? .task : isDirectMessage ? .directMessage(peer?.name ?? store.title) : .channel(store.title),
                 model: composer,
                 focus: $composerFocused,
                 candidates: mentionCandidates,
@@ -847,12 +890,20 @@ struct ChatView: View {
                 retryUpload: { id in
                     composer.retryUpload(id, channelId: store.channelId, api: workspace.api, readOnly: model.preferences.readOnly)
                 },
-                join: isPreview ? joinFlow.bar(channelId: store.channelId, name: store.title, workspace: workspace, reduceMotion: reduceMotion) : nil
+                join: composerJoin
             )
             }
         }
         .composerBarInsets(focused: composerFocused)
         .animation(.smooth(duration: 0.2), value: mentionCandidates.isEmpty)
+    }
+
+    /// The Join bar while previewing; on a task page, its stand-in without write access (42i).
+    private var composerJoin: ComposerJoin? {
+        if let task {
+            return task.composerJoin(joinFlow.bar(channelId: task.channelId, name: task.channelName, workspace: workspace, reduceMotion: reduceMotion))
+        }
+        return isPreview ? joinFlow.bar(channelId: store.channelId, name: store.title, workspace: workspace, reduceMotion: reduceMotion) : nil
     }
 
     /// Scrolls to the newest message, animated, and holds the list there. Detached (opened at
