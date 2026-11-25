@@ -173,7 +173,7 @@ struct TaskEditSheet: View {
                     conflicted = true
                     AccessibilityNotification.Announcement(L10n.t("ios_task_edit_conflict", "Someone else changed this while you were editing. Save again to replace their version.")).post()
                 case .failure(let error):
-                    app.showToast(.failure(error.message(fallback: L10n.t("ios_task_save_failed", "Couldn't save your edit. Try again."))))
+                    app.showToast(.failure(error.message(fallback: L10n.t("ios_task_save_failed", "Couldn’t save your edit. Try again."))))
                 }
             }
         }

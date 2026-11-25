@@ -82,7 +82,7 @@ struct TaskPageAccessTests {
         #expect(archived?.message == "This channel is archived.")
         #expect(archived?.showsButton == false)
         let legacy = TaskPageContext.bar(.legacy, join: join)
-        #expect(legacy?.message == "This is an older task and can't be changed here.")
+        #expect(legacy?.message == "This is an older task and can’t be changed here.")
         #expect(legacy?.showsButton == false)
     }
 

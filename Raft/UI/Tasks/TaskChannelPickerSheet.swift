@@ -37,7 +37,7 @@ struct TaskChannelPickerSheet: View {
                     if list.isEmpty {
                         SearchEmptyBlock(
                             title: L10n.t("ios_task_no_channels", "No channels"),
-                            detail: L10n.t("ios_tasks_nomatch_detail", "Try a different combination or clear the current selection."),
+                            detail: L10n.t("ios_tasks_nomatch_detail", "Try different filters, or clear them."),
                             top: 40
                         )
                     } else {

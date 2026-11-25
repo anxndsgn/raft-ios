@@ -39,21 +39,21 @@ enum TaskListStrings {
     static var all: String { L10n.t("ios_tasks_all", "All") }
     static var scopeA11y: String { L10n.t("ios_tasks_scope_a11y", "Show your tasks or all tasks") }
     static var title: String { L10n.t("ios_tab_tasks", "Tasks") }
-    static var mineEmptyTitle: String { L10n.t("ios_tasks_mine_empty_title", "Nothing on your plate") }
+    static var mineEmptyTitle: String { L10n.t("ios_tasks_mine_empty_title", "You have no tasks") }
     static var mineEmptyDetail: String { L10n.t("ios_tasks_mine_empty_detail", "Tasks assigned to you or started by you show up here.") }
     static var seeAll: String { L10n.t("ios_tasks_see_all", "See all tasks") }
     static var emptyTitle: String { L10n.t("ios_tasks_empty_title", "No tasks yet") }
-    static var emptyDetail: String { L10n.t("ios_tasks_empty_detail", "Create one with the New task button.") }
+    static var emptyDetail: String { L10n.t("ios_tasks_empty_detail", "Tap New task to create one.") }
     static var noMatchTitle: String { L10n.t("ios_tasks_nomatch_title", "No tasks match") }
-    static var noMatchDetail: String { L10n.t("ios_tasks_nomatch_detail", "Try a different combination or clear the current selection.") }
-    static var loadError: String { L10n.t("ios_tasks_load_error", "Could not load tasks") }
-    static var serverFootnote: String { L10n.t("ios_tasks_server_footnote", "DM and agent task boards are intentionally excluded from this server-wide view.") }
+    static var noMatchDetail: String { L10n.t("ios_tasks_nomatch_detail", "Try different filters, or clear them.") }
+    static var loadError: String { L10n.t("ios_tasks_load_error", "Couldn’t load tasks") }
+    static var serverFootnote: String { L10n.t("ios_tasks_server_footnote", "Tasks from DMs and agent task boards aren’t shown here.") }
     static var clearAll: String { L10n.t("ios_tasks_clear_all", "Clear all") }
     static func channelEmpty(_ name: String) -> String { L10n.f("ios_tasks_channel_empty", "No tasks in %1$@", name) }
     static var titlePlaceholder: String { L10n.t("ios_task_field_title_ph", "Task title") }
     static var descriptionPlaceholder: String { L10n.t("ios_task_field_desc_ph", "Description (optional)") }
     static var create: String { L10n.t("ios_task_create", "Create") }
-    static var createFailed: String { L10n.t("ios_task_create_failed", "Failed to create task") }
+    static var createFailed: String { L10n.t("ios_task_create_failed", "Couldn’t create the task. Try again.") }
     static var done: String { L10n.t("ios_common_done", "Done") }
 }
 

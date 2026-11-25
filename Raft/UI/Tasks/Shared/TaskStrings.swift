@@ -26,7 +26,7 @@ enum TaskStrings {
     static func taskNumber(_ number: Int) -> String { L10n.f("ios_task_number", "Task #%1$d", number) }
     /// "Task status: In progress".
     static func statusA11y(_ status: TaskStatus) -> String { L10n.f("ios_task_status_a11y", "Task status: %1$@", statusName(status)) }
-    static var statusHint: String { L10n.t("ios_task_status_hint", "Double-tap to change") }
+    static var statusHint: String { L10n.t("ios_task_status_hint", "Changes the status") }
     static var status: String { L10n.t("ios_task_status", "Status") }
     static var channel: String { L10n.t("ios_task_channel", "Channel") }
 
@@ -43,9 +43,9 @@ enum TaskStrings {
     static var backlogPlaceholder: String { L10n.t("ios_task_backlog_placeholder", "What would bring it back? (optional)") }
     static var backlogConfirm: String { L10n.t("ios_task_backlog_confirm", "Move to Backlog") }
 
-    static var errorStatus: String { L10n.t("ios_task_error_status", "Could not update status") }
-    static var errorUpdate: String { L10n.t("ios_task_error_update", "Unable to update task") }
-    static var errorAssignee: String { L10n.t("ios_task_error_assignee", "Unable to update assignee") }
+    static var errorStatus: String { L10n.t("ios_task_error_status", "Couldn’t update the status. Try again.") }
+    static var errorUpdate: String { L10n.t("ios_task_error_update", "Couldn’t update the task. Try again.") }
+    static var errorAssignee: String { L10n.t("ios_task_error_assignee", "Couldn’t update the assignee. Try again.") }
     static var assigneeConflict: String { L10n.t("ios_task_assignee_conflict", "Someone else just changed the assignee.") }
     static var staleA11y: String { L10n.t("ios_task_stale_a11y", "no update for 3 days") }
 

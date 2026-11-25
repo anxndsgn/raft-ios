@@ -78,7 +78,7 @@ struct TaskPageContext {
             result.message = L10n.t("ios_task_archived", "This channel is archived.")
             result.showsButton = false
         case .legacy:
-            result.message = L10n.t("ios_task_legacy", "This is an older task and can't be changed here.")
+            result.message = L10n.t("ios_task_legacy", "This is an older task and can’t be changed here.")
             result.showsButton = false
         }
         return result
@@ -140,7 +140,7 @@ enum TaskPageActions {
             app.pop()
             app.showToast(.success(L10n.f("ios_task_deleted_toast", "Deleted #%1$d", number)))
         case .failure(let error):
-            app.showToast(.failure(error.message(fallback: L10n.t("ios_task_delete_failed", "Couldn't delete the task. Try again."))))
+            app.showToast(.failure(error.message(fallback: L10n.t("ios_task_delete_failed", "Couldn’t delete the task. Try again."))))
         }
     }
 
@@ -202,7 +202,7 @@ private struct TaskPageDialogs: ViewModifier {
                     Text(verbatim: L10n.t("common_cancel", "Cancel"))
                 }
             } message: {
-                Text(verbatim: L10n.t("ios_task_delete_detail", "This cannot be undone. The task's discussion is deleted with it."))
+                Text(verbatim: L10n.t("ios_task_delete_detail", "This cannot be undone. The task’s discussion is deleted with it."))
             }
     }
 }
@@ -276,7 +276,7 @@ private struct TaskHeadOnlyPage: View {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     if model.phase == .failed {
-                        LoadErrorView(title: L10n.t("ios_task_load_failed", "Couldn't load this task"), top: 72) {
+                        LoadErrorView(title: L10n.t("ios_task_load_failed", "Couldn’t load this task"), top: 72) {
                             Task { await model.retry() }
                         }
                     } else {
@@ -328,7 +328,7 @@ private struct TaskHeadOnlyPage: View {
                     .accessibilityLabel(Text(L10n.t("ios_loading", "Loading")))
             case .unavailable:
                 VStack(spacing: 12) {
-                    Text(verbatim: L10n.t("ios_task_discussion_unavailable", "The discussion can't be shown right now."))
+                    Text(verbatim: L10n.t("ios_task_discussion_unavailable", "The discussion can’t be shown right now."))
                         .raftFont(.footnote)
                         .foregroundStyle(Color.raftTextTertiary)
                         .multilineTextAlignment(.center)

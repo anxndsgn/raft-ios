@@ -237,7 +237,7 @@ enum TaskChatStrings {
     static var fromMessage: String { L10n.t("ios_task_from_message", "Create task from message") }
     /// "#12 wasn't found. It may have been deleted."
     static func refMissing(_ label: String) -> String {
-        L10n.f("ios_task_ref_missing", "%1$@ wasn't found. It may have been deleted.", label)
+        L10n.f("ios_task_ref_missing", "%1$@ wasn’t found. It may have been deleted.", label)
     }
     /// "Task 12, In progress".
     static func refA11y(_ number: Int, _ status: TaskStatus) -> String {

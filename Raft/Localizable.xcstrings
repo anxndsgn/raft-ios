@@ -3842,13 +3842,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Failed to create task"
+            "value" : "Couldn’t create the task. Try again."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法创建任务"
+            "value" : "无法创建任务，请重试。"
           }
         }
       }
@@ -3896,7 +3896,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This cannot be undone. The task's discussion is deleted with it."
+            "value" : "This cannot be undone. The task’s discussion is deleted with it."
           }
         },
         "zh-Hans" : {
@@ -3914,7 +3914,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Couldn't delete the task. Try again."
+            "value" : "Couldn’t delete the task. Try again."
           }
         },
         "zh-Hans" : {
@@ -4040,7 +4040,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The discussion can't be shown right now."
+            "value" : "The discussion can’t be shown right now."
           }
         },
         "zh-Hans" : {
@@ -4130,13 +4130,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Double-tap to edit"
+            "value" : "Edits this field"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "轻点两下以编辑"
+            "value" : "编辑这一项"
           }
         }
       }
@@ -4166,13 +4166,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Unable to update assignee"
+            "value" : "Couldn’t update the assignee. Try again."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法更新负责人"
+            "value" : "无法更新负责人，请重试。"
           }
         }
       }
@@ -4184,13 +4184,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Could not update status"
+            "value" : "Couldn’t update the status. Try again."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法更新状态"
+            "value" : "无法更新状态，请重试。"
           }
         }
       }
@@ -4202,13 +4202,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Unable to update task"
+            "value" : "Couldn’t update the task. Try again."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法更新任务"
+            "value" : "无法更新任务，请重试。"
           }
         }
       }
@@ -4244,7 +4244,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "创建"
+            "value" : "创建时间"
           }
         }
       }
@@ -4478,7 +4478,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "负责人：%1$@"
+            "value" : "指派给 %1$@"
           }
         }
       }
@@ -4550,7 +4550,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "任务号：%1$@ · 状态：%2$@"
+            "value" : "任务 #%1$@ · 状态：%2$@"
           }
         }
       }
@@ -4580,13 +4580,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Unable to load history."
+            "value" : "Couldn’t load the history."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法加载历史记录"
+            "value" : "无法加载历史记录。"
           }
         }
       }
@@ -4742,7 +4742,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This is an older task and can't be changed here."
+            "value" : "This is an older task and can’t be changed here."
           }
         },
         "zh-Hans" : {
@@ -4760,13 +4760,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Couldn't load this task"
+            "value" : "Couldn’t load this task"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法加载任务"
+            "value" : "无法加载这个任务"
           }
         }
       }
@@ -4928,7 +4928,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在频道中查看"
+            "value" : "在频道中打开"
           }
         }
       }
@@ -5012,7 +5012,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ wasn't found. It may have been deleted."
+            "value" : "%1$@ wasn’t found. It may have been deleted."
           }
         },
         "zh-Hans" : {
@@ -5036,7 +5036,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "重开为待办"
+            "value" : "重新打开为待办"
           }
         }
       }
@@ -5066,7 +5066,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Couldn't save your edit. Try again."
+            "value" : "Couldn’t save your edit. Try again."
           }
         },
         "zh-Hans" : {
@@ -5174,13 +5174,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Double-tap to change"
+            "value" : "Changes the status"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "轻点两下以更改"
+            "value" : "更改状态"
           }
         }
       }
@@ -5324,7 +5324,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已折叠"
+            "value" : "已收起"
           }
         }
       }
@@ -5336,13 +5336,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Create one with the New task button."
+            "value" : "Tap New task to create one."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "使用新建任务按钮创建一个。"
+            "value" : "点“新建任务”创建一个。"
           }
         }
       }
@@ -5480,7 +5480,29 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@, %2$d tasks, %3$@"
+            "value" : "%1$@, %#@tasks@, %3$@"
+          },
+          "substitutions" : {
+            "tasks" : {
+              "argNum" : 2,
+              "formatSpecifier" : "d",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg task"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg tasks"
+                    }
+                  }
+                }
+              }
+            }
           }
         },
         "zh-Hans" : {
@@ -5516,7 +5538,29 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@, %2$d tasks"
+            "value" : "%1$@, %#@tasks@"
+          },
+          "substitutions" : {
+            "tasks" : {
+              "argNum" : 2,
+              "formatSpecifier" : "d",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg task"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg tasks"
+                    }
+                  }
+                }
+              }
+            }
           }
         },
         "zh-Hans" : {
@@ -5552,7 +5596,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Could not load tasks"
+            "value" : "Couldn’t load tasks"
           }
         },
         "zh-Hans" : {
@@ -5568,15 +5612,27 @@
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$d messages"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$d message"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$d messages"
+                }
+              }
+            }
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$d 条讨论"
+            "value" : "%1$d 条消息"
           }
         }
       }
@@ -5624,13 +5680,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nothing on your plate"
+            "value" : "You have no tasks"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "手上没有任务"
+            "value" : "你手上没有任务"
           }
         }
       }
@@ -5642,13 +5698,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Try a different combination or clear the current selection."
+            "value" : "Try different filters, or clear them."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请尝试其他组合，或清除当前筛选条件。"
+            "value" : "换个筛选条件试试，或全部清除。"
           }
         }
       }
@@ -5768,13 +5824,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DM and agent task boards are intentionally excluded from this server-wide view."
+            "value" : "Tasks from DMs and agent task boards aren’t shown here."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此服务器级视图不包含私信和 Agent 任务看板。"
+            "value" : "私信和 Agent 任务看板里的任务不会显示在这里。"
           }
         }
       }

@@ -49,7 +49,7 @@ struct TaskHistoryView: View {
                     .accessibilityLabel(Text(L10n.t("ios_loading", "Loading")))
             }
         case .failed:
-            LoadErrorView(title: L10n.t("ios_task_hist_error", "Unable to load history."), top: 72) {
+            LoadErrorView(title: L10n.t("ios_task_hist_error", "Couldn’t load the history."), top: 72) {
                 phase = .loading
                 Task { await load() }
             }

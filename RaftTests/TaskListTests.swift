@@ -193,9 +193,18 @@ struct TaskListFoldTests {
 
     @Test func groupHeadersReadCountAndState() {
         let done = TaskGroup(id: "done", status: .done, tasks: [makeTask(taskJSON(status: "done"))])
-        #expect(TaskGroupSection.headerA11y(done, collapsed: true, foldable: true) == "Done, 1 tasks, collapsed")
-        #expect(TaskGroupSection.headerA11y(done, collapsed: false, foldable: true) == "Done, 1 tasks, expanded")
-        #expect(TaskGroupSection.headerA11y(done, collapsed: false, foldable: false) == "Done, 1 tasks")
+        #expect(TaskGroupSection.headerA11y(done, collapsed: true, foldable: true) == "Done, 1 task, collapsed")
+        #expect(TaskGroupSection.headerA11y(done, collapsed: false, foldable: true) == "Done, 1 task, expanded")
+        #expect(TaskGroupSection.headerA11y(done, collapsed: false, foldable: false) == "Done, 1 task")
+        let two = TaskGroup(id: "done", status: .done, tasks: [makeTask(taskJSON(status: "done")), makeTask(taskJSON(status: "done"))])
+        #expect(TaskGroupSection.headerA11y(two, collapsed: true, foldable: true) == "Done, 2 tasks, collapsed")
+        #expect(TaskGroupSection.headerA11y(two, collapsed: false, foldable: false) == "Done, 2 tasks")
+    }
+
+    /// The catalog's plural variations (one/other) pick the English form by count.
+    @Test func messageCountIsPlural() {
+        #expect(L10n.f("ios_tasks_messages_count", "%1$d messages", 1) == "1 message")
+        #expect(L10n.f("ios_tasks_messages_count", "%1$d messages", 3) == "3 messages")
     }
 }
 
@@ -274,7 +283,7 @@ struct NewTaskSheetTests {
         core.server.on("POST tasks/channel/c1", .json(403, #"{"error":"Join the channel to add tasks.","code":"forbidden"}"#))
         let result = await NewTaskSheet.create(store, origin: .tasksTab, channelId: "c1", title: "x", detail: "", status: .todo)
         guard case .failure(let error) = result else { Issue.record("create passed"); return }
-        #expect(!error.message(fallback: "Failed to create task").isEmpty)
+        #expect(!error.message(fallback: "Couldn’t create the task. Try again.").isEmpty)
     }
 }
 

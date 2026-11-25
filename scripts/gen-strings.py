@@ -121,6 +121,11 @@ def main():
         previous = strings.get(key, {})
         entry = {"comment": f"{MARK}: {', '.join(info['sites'][:3])}", "extractionState": "manual"}
         localizations = {"en": {"stringUnit": {"state": "translated", "value": english}}}
+        old_en = previous.get("localizations", {}).get("en", {})
+        if "variations" in old_en or "substitutions" in old_en:
+            # Plural (or other) variations are written by hand; the code's fallback is only
+            # the "other" form, so keep the catalog's English as it is.
+            localizations["en"] = old_en
 
         old_zh = previous.get("localizations", {}).get("zh-Hans")
         hand_edited = old_zh is not None and not previous.get("comment", "").startswith(MARK)

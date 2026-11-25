@@ -96,7 +96,7 @@ struct TaskHead: View {
             text
                 .contentShape(Rectangle())
                 .onTapGesture { model.editing = TaskEditRequest(task: task) }
-                .accessibilityHint(Text(verbatim: L10n.t("ios_task_edit_hint", "Double-tap to edit")))
+                .accessibilityHint(Text(verbatim: L10n.t("ios_task_edit_hint", "Edits this field")))
                 .accessibilityAction { model.editing = TaskEditRequest(task: task) }
         } else {
             text
