@@ -56,7 +56,8 @@ struct ChannelInfoView: View {
     @State private var showsMembersSkeleton = false
     @State private var successTick = 0
     @State private var errorTick = 0
-
+    /// Open tasks (Todo, In progress, In review) for the Tasks row (41b); nil until known.
+    @State private var openTaskCount: Int?
     private var channel: Channel? { workspace.channelList.channel(id: channelId) }
     private var name: String { channel?.name ?? "" }
     private var isPreview: Bool { workspace.channelList.isPreview(channelId) }
@@ -99,6 +100,7 @@ struct ChannelInfoView: View {
         .sensoryFeedback(.success, trigger: successTick)
         .sensoryFeedback(.error, trigger: errorTick)
         .task { await members.load(channelId, workspace: workspace) }
+        .task { openTaskCount = await workspace.taskStore.openCount(channelId: channelId) }
         .task(id: members.phase == .loading) {
             showsMembersSkeleton = false
             guard members.phase == .loading else { return }
@@ -178,6 +180,12 @@ struct ChannelInfoView: View {
                 .accessibilityIdentifier("channel-info-mute")
                 RowDivider(inset: 50)
             }
+            NavigationLink(value: AppRoute.channelTasks(channelId)) {
+                SettingsRowLabel(systemImage: "checkmark.square", title: L10n.t("ios_channel_info_tasks", "Tasks"), value: openTaskCount.map(String.init), valueMono: true)
+            }
+            .buttonStyle(RowButtonStyle())
+            .accessibilityIdentifier("channel-info-tasks")
+            RowDivider(inset: 50)
             NavigationLink(value: AppRoute.channelMembers(channelId)) {
                 SettingsRowLabel(systemImage: "person.2", title: L10n.t("channel_settings_members", "Members"), value: memberCount.map(String.init), valueMono: true)
             }
