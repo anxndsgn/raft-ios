@@ -292,6 +292,11 @@ enum RealtimeEvent: Sendable, Hashable {
     case channelMembersUpdated(channelId: String?)
     case activityChanged(serverId: String?, source: String?)
     case serverMembership(name: String, serverId: String?, userId: String?)
+    /// `task:created` / `task:updated`: `{ task }` or the bare task.
+    case taskCreated(TaskItem)
+    case taskUpdated(TaskItem)
+    /// `task:deleted`: `{ taskId | id, channelId? }` or `{ task }`.
+    case taskDeleted(id: String, channelId: String?)
     case other(name: String, args: [JSONValue])
 
     var name: String {
@@ -315,6 +320,9 @@ enum RealtimeEvent: Sendable, Hashable {
         case .channelMembersUpdated: SocketEventName.channelMembersUpdated
         case .activityChanged: SocketEventName.activityChanged
         case .serverMembership(let name, _, _): name
+        case .taskCreated: SocketEventName.taskCreated
+        case .taskUpdated: SocketEventName.taskUpdated
+        case .taskDeleted: SocketEventName.taskDeleted
         case .other(let name, _): name
         }
     }
@@ -326,6 +334,11 @@ enum RealtimeEvent: Sendable, Hashable {
             // `{ message }` or the bare message.
             if let inner = payload["message"], let decoded = try? inner.decode(Message.self) { return decoded }
             return try? payload.decode(Message.self)
+        }
+        func task() -> TaskItem? {
+            // `{ task }` or the bare task. The live payload is unverified (PLAN §7.5).
+            if let inner = payload["task"], let decoded = try? inner.decode(TaskItem.self) { return decoded }
+            return try? payload.decode(TaskItem.self)
         }
         func id(_ keys: String...) -> String? {
             for key in keys { if let value = payload[key]?.stringValue, !value.isEmpty { return value } }
@@ -370,6 +383,16 @@ enum RealtimeEvent: Sendable, Hashable {
             return .channelMembersUpdated(channelId: payload["channelId"]?.stringValue ?? payload["id"]?.stringValue)
         case SocketEventName.activityChanged:
             return .activityChanged(serverId: payload["serverId"]?.stringValue, source: payload["source"]?.stringValue)
+        case SocketEventName.taskCreated:
+            if let task = task() { return .taskCreated(task) }
+        case SocketEventName.taskUpdated:
+            if let task = task() { return .taskUpdated(task) }
+        case SocketEventName.taskDeleted:
+            let inner = payload["task"]
+            let taskId = payload["taskId"]?.stringValue ?? inner?["id"]?.stringValue ?? payload["id"]?.stringValue ?? payload.stringValue
+            if let taskId, !taskId.isEmpty {
+                return .taskDeleted(id: taskId, channelId: payload["channelId"]?.stringValue ?? inner?["channelId"]?.stringValue)
+            }
         case SocketEventName.serverMemberAdded, SocketEventName.serverMemberUpdated, SocketEventName.serverMemberLeft,
              SocketEventName.serverMemberRemoved, SocketEventName.serverMembershipRemoved, SocketEventName.serverDeleted:
             return .serverMembership(name: name, serverId: payload["serverId"]?.stringValue, userId: payload["userId"]?.stringValue)

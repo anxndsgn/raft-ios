@@ -39,14 +39,7 @@ struct RootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.25), value: stage)
-        .overlay(alignment: .bottom) {
-            if let toast = model.toast {
-                ToastPill(text: toast)
-                    .padding(.bottom, 110)
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
-            }
-        }
-        .animation(.easeOut(duration: 0.2), value: model.toast)
+        .modifier(RaftToastOverlay())
         .task { await model.start() }
         .onChange(of: model.session.phase) { model.syncWorkspace() }
         .onChange(of: model.servers.selectedServerId) { model.syncWorkspace() }
@@ -70,7 +63,7 @@ struct LaunchView: View {
     }
 }
 
-/// Home / Activity / Settings (§2.11).
+/// Home / Activity / Tasks / Settings (§2.11, §15.2).
 struct MainTabView: View {
     @Environment(AppModel.self) private var model
     @Environment(Workspace.self) private var workspace
@@ -112,6 +105,14 @@ struct MainTabView: View {
             }
             .accessibilityValue(activityUnread ? Text(L10n.t("tab_activity_unread_dot", "Unread activity")) : Text(verbatim: ""))
             .accessibilityIdentifier("tab-activity")
+            Tab(value: AppTab.tasks) {
+                NavigationStack(path: $model.tasksPath) {
+                    TasksView().routeDestinations()
+                }
+            } label: {
+                tabLabel(L10n.t("ios_tab_tasks", "Tasks"), model.tab == .tasks ? "checkmark.square.fill" : "checkmark.square")
+            }
+            .accessibilityIdentifier("tab-tasks")
             Tab(value: AppTab.settings) {
                 NavigationStack(path: $model.settingsPath) {
                     SettingsView().routeDestinations()
@@ -211,6 +212,13 @@ struct RouteView: View {
             ChannelMembersView(channelId: channelId)
         case .messageSearch:
             MessageSearchDestination()
+        case .task(let ref):
+            TaskPageView(ref: ref)
+                .hidesTabBarWhenPushed()
+        case .taskHistory(let ref):
+            TaskHistoryView(ref: ref)
+        case .channelTasks(let channelId):
+            ChannelTasksView(channelId: channelId)
         }
     }
 }

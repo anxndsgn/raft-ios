@@ -338,9 +338,19 @@ struct RaftField: View {
     var submitLabel: SubmitLabel = .next
     var onSubmit: () -> Void = {}
     var focus: FocusState<Bool>.Binding
+    /// `.vertical` grows with its text (task title and description, §15.7 / 42f): no fixed 52pt
+    /// height, 14 padding above and below, text at the top, sentence capitalization and
+    /// autocorrection on (a single-line field keeps them off, for sign-in fields).
+    var axis: Axis = .horizontal
+    /// Vertical fields: how many lines show before the text scrolls (`1...4` for a title).
+    var lineLimit: ClosedRange<Int>? = nil
+    /// Vertical fields: the box's minimum height (88 for a description; 52 by default).
+    var minHeight: CGFloat? = nil
 
     @State private var reveal = false
     @Environment(\.colorScheme) private var scheme
+
+    private var isVertical: Bool { axis == .vertical && !isSecure }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -349,10 +359,15 @@ struct RaftField: View {
                 .foregroundStyle(Color.raftTextSecondary)
                 .padding(.leading, 4)
                 .padding(.bottom, 6)
-            HStack(spacing: 8) {
+            HStack(alignment: isVertical ? .top : .center, spacing: 8) {
                 Group {
                     if isSecure && !reveal {
                         SecureField(text: $text) { Text(verbatim: placeholder).foregroundStyle(Color.raftTextTertiary) }
+                    } else if isVertical, let lineLimit {
+                        TextField(text: $text, axis: .vertical) { Text(verbatim: placeholder).foregroundStyle(Color.raftTextTertiary) }
+                            .lineLimit(lineLimit)
+                    } else if isVertical {
+                        TextField(text: $text, axis: .vertical) { Text(verbatim: placeholder).foregroundStyle(Color.raftTextTertiary) }
                     } else {
                         TextField(text: $text) { Text(verbatim: placeholder).foregroundStyle(Color.raftTextTertiary) }
                     }
@@ -362,8 +377,8 @@ struct RaftField: View {
                 .foregroundStyle(Color.raftTextPrimary)
                 .textContentType(contentType)
                 .keyboardType(keyboard)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
+                .textInputAutocapitalization(isVertical ? .sentences : .never)
+                .autocorrectionDisabled(!isVertical)
                 .submitLabel(submitLabel)
                 .onSubmit(onSubmit)
                 .focused(focus)
@@ -384,7 +399,7 @@ struct RaftField: View {
             }
             .padding(.leading, 14)
             .padding(.trailing, isSecure ? 4 : 14)
-            .frame(height: 52)
+            .modifier(RaftFieldHeight(vertical: isVertical, minHeight: minHeight) { focus.wrappedValue = true })
             .background(error != nil ? Color.raftErrorFieldBG : Color.raftFieldFill, in: .rect(cornerRadius: 14, style: .continuous))
             .overlay(ring)
             .background(glow)
@@ -405,6 +420,26 @@ struct RaftField: View {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .fill(error != nil ? Color.raftRed.opacity(0.14) : Color.raftYellow.opacity(0.35))
                 .padding(-4)
+        }
+    }
+}
+
+/// A single-line field is 52 tall; a vertical one grows from `minHeight` (52 by default) with
+/// 14 above and below its text, which starts at the top. A tap on its empty part focuses it.
+private struct RaftFieldHeight: ViewModifier {
+    let vertical: Bool
+    let minHeight: CGFloat?
+    let focus: () -> Void
+
+    func body(content: Content) -> some View {
+        if vertical {
+            content
+                .padding(.vertical, 14)
+                .frame(minHeight: minHeight ?? 52, alignment: .top)
+                .contentShape(.rect(cornerRadius: 14, style: .continuous))
+                .onTapGesture(perform: focus)
+        } else {
+            content.frame(height: 52)
         }
     }
 }

@@ -107,9 +107,14 @@ struct RaftAPI: Sendable {
         return page
     }
 
-    func messageContext(messageId: String, channelId: String) async throws -> MessageContextPage {
-        try await client.send(
-            .get("messages/context/\(Self.segment(messageId))", query: [URLQueryItem(name: "channelId", value: channelId)]),
+    /// `GET messages/context/{id}?channelId=&before=&after=`: a window around a message.
+    /// `before: 0, after: 0` answers the message alone (checked live: 1 message).
+    func messageContext(messageId: String, channelId: String, before: Int? = nil, after: Int? = nil) async throws -> MessageContextPage {
+        var query = [URLQueryItem(name: "channelId", value: channelId)]
+        if let before { query.append(URLQueryItem(name: "before", value: String(before))) }
+        if let after { query.append(URLQueryItem(name: "after", value: String(after))) }
+        return try await client.send(
+            .get("messages/context/\(Self.segment(messageId))", query: query),
             as: MessageContextPage.self
         )
     }

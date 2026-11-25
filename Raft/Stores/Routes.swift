@@ -51,10 +51,17 @@ enum AppRoute: Hashable, Sendable {
     case channelMembers(String)
     /// Message search (Home's search button, 29).
     case messageSearch
+    /// A task's page (42): head + its conversation.
+    case task(TaskRef)
+    /// A task's history (42g).
+    case taskHistory(TaskRef)
+    /// A channel's task list (41), by channel id.
+    case channelTasks(String)
 }
 
 enum AppTab: String, Hashable, CaseIterable, Sendable {
     case home
     case activity
+    case tasks
     case settings
 }

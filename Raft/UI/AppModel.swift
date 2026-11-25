@@ -22,12 +22,14 @@ final class AppModel {
     var tab: AppTab = .home
     var homePath: [AppRoute] = []
     var activityPath: [AppRoute] = []
+    var tasksPath: [AppRoute] = []
     var settingsPath: [AppRoute] = []
     var authPath: [AuthRoute] = []
     /// The person picked "Switch server" from Home: the picker shows over the main UI.
     var showsServerPicker = false
-    /// A short confirmation pill ("Copied").
-    var toast: String?
+    /// The toast at the bottom (§15.9): a plain pill ("Copied"), or a success / failure line
+    /// with an optional action.
+    var toast: RaftToastItem?
     /// Set the moment sign-out is confirmed: the root shows the sign-in screen at once, before
     /// anything the main screens show (tab, paths, user, server) is torn down underneath.
     private(set) var signingOut = false
@@ -110,6 +112,7 @@ final class AppModel {
         if let old { Task { await old.stop() } }
         homePath = []
         activityPath = []
+        tasksPath = []
         guard let user, let serverId else {
             workspace = nil
             return
@@ -121,6 +124,7 @@ final class AppModel {
             preferences: preferences,
             realtime: core.makeRealtime(serverId: serverId)
         )
+        next.taskStore.serverRole = servers.selectedServer?.role
         next.onMembershipChange = { [weak self] in
             Task { await self?.servers.reload() }
         }
@@ -151,7 +155,18 @@ final class AppModel {
         switch tab {
         case .home: homePath.append(route)
         case .activity: activityPath.append(route)
+        case .tasks: tasksPath.append(route)
         case .settings: settingsPath.append(route)
+        }
+    }
+
+    /// One page back on the current tab's stack (after deleting the task on screen).
+    func pop() {
+        switch tab {
+        case .home: if !homePath.isEmpty { homePath.removeLast() }
+        case .activity: if !activityPath.isEmpty { activityPath.removeLast() }
+        case .tasks: if !tasksPath.isEmpty { tasksPath.removeLast() }
+        case .settings: if !settingsPath.isEmpty { settingsPath.removeLast() }
         }
     }
 
@@ -160,6 +175,7 @@ final class AppModel {
         switch tab {
         case .home: homePath.removeAll()
         case .activity: activityPath.removeAll()
+        case .tasks: tasksPath.removeAll()
         case .settings: settingsPath.removeAll()
         }
     }
@@ -186,20 +202,37 @@ final class AppModel {
         workspaceKey = nil
         homePath = []
         activityPath = []
+        tasksPath = []
         settingsPath = []
         authPath = []
         tab = .home
         await session.signOut()
     }
 
+    /// A plain pill ("Copied"), as before §15.9.
     func showToast(_ text: String, duration: Duration = .seconds(2)) {
-        toast = text
+        showToast(RaftToastItem(text: text, kind: .plain, duration: duration))
+    }
+
+    /// Shows `item` for its duration (3 s, 5 s with an action), replacing the one on screen.
+    func showToast(_ item: RaftToastItem) {
+        toast = item
         toastTask?.cancel()
+        let duration = item.duration
+        let id = item.id
         toastTask = Task { [weak self] in
             try? await Task.sleep(for: duration)
             guard !Task.isCancelled else { return }
-            withAnimation(.easeIn(duration: 0.2)) { self?.toast = nil }
+            self?.dismissToast(id: id)
         }
+    }
+
+    /// Hides the toast (swiped down, its action ran, or its time is up).
+    func dismissToast(id: UUID? = nil) {
+        guard let toast, id == nil || toast.id == id else { return }
+        toastTask?.cancel()
+        toastTask = nil
+        withAnimation(.easeIn(duration: 0.2)) { self.toast = nil }
     }
 
     // MARK: Web pages
