@@ -1,0 +1,150 @@
+import SwiftUI
+
+/// What a toast says (§15.9). `.plain` is the old "Copied" pill (unchanged look); `.success` and
+/// `.failure` carry an icon, and any toast may carry one action ("Open").
+struct RaftToastItem: Identifiable, Equatable {
+    enum Kind: Equatable, Sendable {
+        case plain
+        case success
+        case failure
+    }
+
+    struct Action {
+        var title: String
+        var perform: @MainActor () -> Void
+    }
+
+    let id: UUID
+    var text: String
+    var kind: Kind
+    var action: Action?
+    /// 3 s, 5 s with an action; the plain pill keeps its old 2 s unless given one.
+    var duration: Duration
+
+    init(text: String, kind: Kind = .plain, action: Action? = nil, duration: Duration? = nil) {
+        id = UUID()
+        self.text = text
+        self.kind = kind
+        self.action = action
+        self.duration = duration ?? (action != nil ? .seconds(5) : (kind == .plain ? .seconds(2) : .seconds(3)))
+    }
+
+    static func success(_ text: String, action: Action? = nil) -> RaftToastItem {
+        RaftToastItem(text: text, kind: .success, action: action)
+    }
+
+    static func failure(_ text: String, action: Action? = nil) -> RaftToastItem {
+        RaftToastItem(text: text, kind: .failure, action: action)
+    }
+
+    static func == (lhs: RaftToastItem, rhs: RaftToastItem) -> Bool {
+        lhs.id == rhs.id && lhs.text == rhs.text && lhs.kind == rhs.kind && lhs.action?.title == rhs.action?.title
+    }
+}
+
+/// The toast (§15.9): glass capsule 44 high, padding 16, at most screen − 64 wide; icon 15pt,
+/// SG Medium 14 text (two lines), SG Bold 14 underlined action. Comes up 12pt with opacity
+/// (`.snappy(0.25)`, opacity only with Reduce Motion); swipe down closes it. VoiceOver hears it,
+/// and a toast with an action takes focus. `RootView` shows it at bottom 110 (fixed for now, §8).
+struct RaftToast: View {
+    let item: RaftToastItem
+    var onDismiss: () -> Void = {}
+
+    @AccessibilityFocusState private var focused: Bool
+    @State private var drag: CGFloat = 0
+
+    var body: some View {
+        Group {
+            if item.kind == .plain && item.action == nil {
+                ToastPill(text: item.text)
+            } else {
+                capsule
+            }
+        }
+        .offset(y: max(0, drag))
+        .gesture(
+            DragGesture(minimumDistance: 8)
+                .onChanged { drag = $0.translation.height }
+                .onEnded { value in
+                    if value.translation.height > 24 || value.predictedEndTranslation.height > 60 {
+                        onDismiss()
+                    } else {
+                        withAnimation(.snappy(duration: 0.25)) { drag = 0 }
+                    }
+                }
+        )
+        .task(id: item.id) {
+            drag = 0
+            AccessibilityNotification.Announcement(item.text).post()
+            if item.action != nil {
+                try? await Task.sleep(for: .milliseconds(300))
+                focused = true
+            }
+        }
+    }
+
+    private var capsule: some View {
+        HStack(spacing: 12) {
+            if let icon {
+                Image(systemName: icon.name)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(icon.color)
+                    .accessibilityHidden(true)
+            }
+            Text(verbatim: item.text)
+                .raftFont(.grotesk(RaftFont.medium, 14, relativeTo: .subheadline))
+                .foregroundStyle(Color.raftTextPrimary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            if let action = item.action {
+                Button {
+                    action.perform()
+                    onDismiss()
+                } label: {
+                    Text(verbatim: action.title)
+                        .raftFont(.grotesk(RaftFont.bold, 14, relativeTo: .subheadline))
+                        .underline(true, color: .raftTextPrimary)
+                        .baselineOffset(0)
+                        .foregroundStyle(Color.raftTextPrimary)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityFocused($focused)
+            }
+        }
+        .padding(.horizontal, 16)
+        .frame(minHeight: 44)
+        .raftGlass(Capsule())
+        .accessibilityElement(children: .contain)
+    }
+
+    private var icon: (name: String, color: Color)? {
+        switch item.kind {
+        case .plain: nil
+        case .success: ("checkmark.circle.fill", .taskDone)
+        case .failure: ("exclamationmark.circle.fill", .raftDanger)
+        }
+    }
+}
+
+/// Where the toast sits and how it moves in.
+struct RaftToastOverlay: ViewModifier {
+    @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .bottom) {
+                if let toast = model.toast {
+                    // Padding 32 a side: at most screen − 64 wide.
+                    RaftToast(item: toast) { model.dismissToast(id: toast.id) }
+                        .padding(.horizontal, 32)
+                        .padding(.bottom, 110)
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 12)))
+                        .id(toast.id)
+                }
+            }
+            .animation(reduceMotion ? .easeOut(duration: 0.2) : .snappy(duration: 0.25), value: model.toast)
+    }
+}

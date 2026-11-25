@@ -33,6 +33,9 @@ final class Workspace {
     let homeExtras: HomeExtrasStore
     /// Saved messages: marks, the long-press Save item, Home's chip count, the Saved list.
     let saved: SavedStore
+    /// Tasks (§15): cache, lists, writes, permissions. (`tasks` below is the workspace's own
+    /// background work.)
+    let taskStore: TaskStore
     @ObservationIgnored let attachments: AttachmentStore
     private(set) var connection: RealtimeStatus = .idle {
         didSet {
@@ -76,6 +79,7 @@ final class Workspace {
         saved = SavedStore(api: api, preferences: preferences)
         homeExtras = HomeExtrasStore(api: api, serverId: serverId, preferences: preferences, saved: saved)
         attachments = AttachmentStore(api: api)
+        taskStore = TaskStore(api: api, serverId: serverId, currentUserId: currentUserId, preferences: preferences, channelList: channelList)
     }
 
     var isConnected: Bool {
@@ -321,6 +325,12 @@ final class Workspace {
         case .agentTyping(let typing):
             guard typing.serverId == serverId else { return }
             for store in conversations.values { store.applyTyping(typing) }
+        case .taskCreated(let task):
+            taskStore.apply(created: task)
+        case .taskUpdated(let task):
+            taskStore.apply(updated: task)
+        case .taskDeleted(let id, let channelId):
+            taskStore.apply(deleted: id, channelId: channelId)
         case .serverMembership(_, let eventServerId, let userId):
             if (eventServerId == nil || eventServerId == serverId) && (userId == nil || userId == currentUserId) {
                 onMembershipChange?()
@@ -351,5 +361,6 @@ final class Workspace {
         for store in conversations.values where store.phase == .loaded {
             await store.catchUp()
         }
+        await taskStore.refreshLoaded()
     }
 }

@@ -12,11 +12,13 @@ struct ServerErrorBody: Sendable, Hashable, Decodable {
     var methods: [String]?
     /// `second_factor_locked`: ISO time the lock ends.
     var lockedUntil: String?
+    /// Task 409s (`PATCH tasks/:id`, `/assignee`): the revision the task is at now.
+    var currentRevision: Int64?
     /// Top-level keys of the body (names only, never values) for diagnostics.
     var keys: [String]
 
     private enum CodingKeys: String, CodingKey {
-        case error, message, code, retryable, methods, lockedUntil
+        case error, message, code, retryable, methods, lockedUntil, currentRevision
     }
 
     init(from decoder: Decoder) throws {
@@ -27,6 +29,7 @@ struct ServerErrorBody: Sendable, Hashable, Decodable {
         retryable = container.lenient(.retryable)
         methods = container.lenient(.methods)
         lockedUntil = container.lenient(.lockedUntil)
+        currentRevision = container.flexibleInt64(.currentRevision)
         let any = try decoder.container(keyedBy: AnyCodingKey.self)
         keys = any.allKeys.map(\.stringValue).sorted()
     }
@@ -63,6 +66,18 @@ enum APIError: Error, Sendable, Equatable {
 
     var serverCode: String? {
         if case .http(_, let body, _) = self { return body?.code }
+        return nil
+    }
+
+    /// The refusal sentence the server sent with a non-2xx answer (shown as is in toasts).
+    var serverSentence: String? {
+        if case .http(_, let body, _) = self { return body?.displayMessage }
+        return nil
+    }
+
+    /// The task's current revision from a 409 body.
+    var currentRevision: Int64? {
+        if case .http(_, let body, _) = self { return body?.currentRevision }
         return nil
     }
 }
