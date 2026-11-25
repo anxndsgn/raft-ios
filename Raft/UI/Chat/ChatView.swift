@@ -74,6 +74,54 @@ struct StreamGeometry: Equatable {
     }
 }
 
+/// The stream's last row end: in the content (`AnchoredLanding.space`) and on screen.
+struct StreamEnd: Equatable {
+    var content: CGFloat
+    var screen: CGFloat
+}
+
+/// Jump to latest (5595): a glass circle centred 12pt above the bottom bar, shown while the list
+/// is more than a screen from its end. An overlay of the bar: it moves with the bar (the keyboard,
+/// the composer growing) and never changes the bar's height, so the list does not move.
+struct JumpToLatestButton: View {
+    let isShown: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "arrow.down")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.primary)
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
+                .glassEffect(.regular.interactive(), in: .circle)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(L10n.t("ios_jump_to_latest", "Jump to latest")))
+        .accessibilityHint(Text(L10n.t("ios_jump_to_latest_hint", "Scrolls to the newest message")))
+        .scaleEffect(isShown ? 1 : 0.8)
+        .opacity(isShown ? 1 : 0)
+        .allowsHitTesting(isShown)
+        .accessibilityHidden(!isShown)
+        .animation(.spring(response: 0.3, dampingFraction: 0.85), value: isShown)
+    }
+}
+
+extension View {
+    /// The jump-to-latest button over this bottom bar, its bottom 12pt above the bar's top.
+    func jumpToLatest(shown: Bool, action: @escaping () -> Void) -> some View {
+        overlay(alignment: .top) {
+            JumpToLatestButton(isShown: shown, action: action)
+                .alignmentGuide(.top) { $0[.bottom] + 12 }
+        }
+    }
+}
+
+/// Whether the visible area's bottom is more than a screen (the visible height) above the end.
+func isFarFromEnd(_ geometry: ScrollGeometry) -> Bool {
+    geometry.contentSize.height - geometry.visibleRect.maxY > geometry.containerSize.height
+}
+
 /// Opening at a message (29c). The stream stays hidden until the row is where it will stay, so it
 /// lands once: centred when it can be, else as near the centre as the content allows (at the
 /// top or the bottom). The last step is an offset, not "this id at the centre": an id-based
@@ -163,6 +211,13 @@ struct ChatView: View {
     @State private var interactions = MessageInteractions()
     @FocusState private var composerFocused: Bool
     @State private var position = ScrollPosition(edge: .bottom)
+    /// The list is held on its last message (`holdBottom`): from the start, unless it opens at a
+    /// message; after a scroll, when it comes to rest at the bottom.
+    @State private var holdsBottom: Bool
+    /// Until the first settle in `start()`: the bars' insets and the rows' real heights arrive
+    /// over the first layout passes, and the list is kept on its last message through all of them.
+    @State private var opening = true
+    @State private var scrollIdle = true
     @State private var edges = StreamEdges(nearTop: false, atBottom: true)
     @State private var holdingForOlder = false
     @State private var showsBanner = false
@@ -171,6 +226,15 @@ struct ChatView: View {
     /// Opening at a message: the stream is hidden until it has landed there (29c).
     @State private var landing: Bool
     @State private var geometry = StreamGeometry()
+    /// Where the last row really ends (`StreamEnd`) and the bottom bar's top, on screen.
+    @State private var streamEnd: StreamEnd?
+    @State private var barTop: CGFloat?
+    /// Opening on the last message: the list stays hidden until both the scroll geometry and
+    /// the laid-out last row agree it is there. The first passes placed it the bottom bar's height
+    /// (86pt) past its end, then corrected it, which flashed.
+    @State private var endSettled = false
+    /// More than a screen from the end: the jump-to-latest button shows.
+    @State private var farFromEnd = false
     @State private var landingTarget: String?
     @State private var targetFrame: CGRect?
     /// VoiceOver lands on the message the conversation opened at (29c).
@@ -188,6 +252,7 @@ struct ChatView: View {
         self.store = store
         self.ref = ref
         _landing = State(initialValue: ref.focusMessageId != nil)
+        _holdsBottom = State(initialValue: ref.focusMessageId == nil)
     }
 
     private var isDirectMessage: Bool { store.kind == .directMessage }
@@ -340,6 +405,7 @@ struct ChatView: View {
             }
             .task { await start() }
             .savedChecks(workspace.saved, ids: store.messages.map(\.id), page: store.phase == .loaded ? store.messages.first?.id : nil)
+            .resolvesAvatars(workspace.directory, avatarNeeds)
             .task(id: workspace.isOffline) {
                 guard workspace.isOffline else {
                     showsBanner = false
@@ -383,7 +449,18 @@ struct ChatView: View {
             if !didFocus {
                 didFocus = true
                 try? await Task.sleep(for: .milliseconds(150))
-                position.scrollTo(edge: .bottom)
+                if holdsBottom { settleOnEnd(force: true) }
+                // On a slow first layout (cold start) the last row is often not measured yet at
+                // 150ms: the end marker had not reported, or reported an estimate, and the list
+                // was shown where the first pass left it (a screen from the end on an 18 Pro Max
+                // after sign-in). Keep it hidden and re-anchored for up to a second, until the
+                // end is really on the bar.
+                for _ in 0..<6 where holdsBottom && !endSettled {
+                    try? await Task.sleep(for: .milliseconds(150))
+                    reanchor()
+                }
+                opening = false
+                reanchor()
             }
             return
         }
@@ -412,17 +489,16 @@ struct ChatView: View {
     @ViewBuilder private var title: some View {
         // A DM with its peer loaded shows it under the bar (`DMHeaderBar`).
         if isTask || isDirectMessage {
-            NavTitle(title: store.title, hashPrefix: !isDirectMessage, subtitle: isDirectMessage ? nil : (ref.subtitle ?? topic), typeSize: typeSize)
+            GlassTitle(title: store.title, hashPrefix: !isDirectMessage, subtitle: isDirectMessage ? nil : (ref.subtitle ?? topic), typeSize: typeSize)
         } else {
             // A channel: the title opens Channel info (§11 27).
             Button {
                 model.push(.channelInfo(store.channelId))
             } label: {
-                NavTitle(title: store.title, hashPrefix: true, subtitle: channelSubtitle, typeSize: typeSize)
+                GlassTitle(title: store.title, hashPrefix: true, subtitle: channelSubtitle, typeSize: typeSize)
                     .contentTransition(.numericText())
-                    .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(HeaderTitleButtonStyle())
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: "# \(store.title), " + L10n.t("ios_channel_info_title", "Channel info")))
             .accessibilityHint(Text(L10n.t("ios_channel_info_hint", "Shows channel details")))
@@ -441,9 +517,11 @@ struct ChatView: View {
         return ref.subtitle ?? topic ?? memberCount.map(MemberCountText.text)
     }
 
+    /// An agent: its runtime only ("Claude Code"); the dot by its name already shows presence
+    /// (5577). A person: the presence word ("Online").
     private func dmSubtitle(_ peer: Persona) -> String? {
-        let parts = [peer.kind == .agent ? peer.runtime : nil, peer.presence?.label].compactMap { $0 }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        if peer.kind == .agent { return peer.runtime }
+        return peer.presence?.label
     }
 
     // MARK: Stream (§2.6)
@@ -452,22 +530,49 @@ struct ChatView: View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 streamContent
+                // The end of the last row, as laid out: the scroll geometry's content height is an
+                // estimate of the lazy rows and was not always reported again once they were
+                // measured (a DM opened 86pt past its end, below an empty band).
+                Color.clear.frame(height: 0)
+                    .onGeometryChange(for: StreamEnd.self) { g in
+                        StreamEnd(content: g.frame(in: .named(AnchoredLanding.space)).maxY, screen: g.frame(in: .global).maxY)
+                    } action: { old, new in
+                        streamEnd = new
+                        if new.content != old.content || opening { settleOnEnd(force: false) }
+                        checkEndSettled()
+                    }
             }
             .scrollTargetLayout()
             .coordinateSpace(name: AnchoredLanding.space)
             .padding(.bottom, 12)
-            .opacity(landing && store.phase == .loaded ? 0 : 1)
+            .opacity(store.phase == .loaded && (landing || (opening && holdsBottom && !endSettled)) ? 0 : 1)
         }
-        // The composer (and the join bar) is the scroll view's own bottom bar, so the system's
-        // soft scroll-edge effect fades whatever passes under it, down to the screen's edge.
-        .safeAreaBar(edge: .bottom) { composerBar }
+        // A tap on the messages ends writing. On the scroll view itself, inside the bottom bar:
+        // over the whole page it also saw taps in the composer (As task, +, send) and dropped the
+        // keyboard on each.
+        .simultaneousGesture(TapGesture().onEnded {
+            if composer.mentionQuery != nil { composer.dismissedQuery = composer.mentionQuery }
+            composerFocused = false
+        })
+        // The composer (and the join bar) is the scroll view's own bottom bar (it insets the
+        // content); its edge effect is hidden below.
+        .safeAreaBar(edge: .bottom) {
+            composerBar
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { barTop = $0 }
+                .jumpToLatest(shown: (farFromEnd || store.isDetached) && !landing && store.phase == .loaded, action: scrollToLatest)
+        }
+        .composerPageBottom()
         .scrollPosition($position)
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .defaultScrollAnchor((isEmpty || store.isLoadingOlder || store.phase != .loaded) ? .top : .bottom, for: .alignment)
         .defaultScrollAnchor((edges.atBottom || holdingForOlder) ? .bottom : .top, for: .sizeChanges)
         .scrollDismissesKeyboard(.interactively)
-        // System soft fade under the nav bar (§2.12); no custom bar background or divider.
-        .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+        // No top scroll edge under the glass title capsule (XIN 5662 / Colo 5665): messages run to
+        // the screen's top. A DM keeps the system's soft edge under its header (its caption has
+        // no glass). None at the bottom: messages pass under the composer's glass.
+        .scrollEdgeEffectStyle(.soft, for: .top)
+        .scrollEdgeEffectHidden(dmHeaderPeer == nil, for: .top)
+        .scrollEdgeEffectHidden(true, for: .bottom)
         .onScrollGeometryChange(for: StreamEdges.self) { geometry in
             StreamEdges(
                 nearTop: geometry.visibleRect.minY < 600,
@@ -476,16 +581,91 @@ struct ChatView: View {
         } action: { _, value in
             edges = value
         }
-        .onScrollGeometryChange(for: StreamGeometry.self) { StreamGeometry($0) } action: { _, value in
+        .onScrollGeometryChange(for: StreamGeometry.self) { StreamGeometry($0) } action: { old, value in
             geometry = value
+            holdBottom(old: old, new: value)
+            // Resting past the end (an empty screen over the composer) while held: re-anchor.
+            if value.visible > 0, value.top > value.maxTop + value.visible / 2 { reanchor() }
+            checkEndSettled()
+        }
+        .onScrollGeometryChange(for: Bool.self, of: isFarFromEnd) { _, far in
+            farFromEnd = far
+            // Held at the bottom yet a screen from the end: the hold followed a stale end.
+            if far { reanchor() }
+        }
+        .onScrollPhaseChange { old, phase in
+            scrollIdle = phase == .idle
+            if phase == .interacting {
+                holdsBottom = false
+                opening = false
+            } else if phase == .idle, old == .interacting || old == .decelerating {
+                // The user's scroll came to rest: held again when it rests at the bottom.
+                holdsBottom = edges.atBottom && !landing
+            }
         }
         .onChange(of: edges.nearTop) { loadOlderIfNeeded() }
         .onChange(of: store.isLoadingOlder) { loadOlderIfNeeded() }
         .onChange(of: store.phase) { loadOlderIfNeeded() }
-        .simultaneousGesture(TapGesture().onEnded {
-            if composer.mentionQuery != nil { composer.dismissedQuery = composer.mentionQuery }
-            composerFocused = false
-        })
+    }
+
+    /// Keeps the last message at the bottom while the list is held there: while it opens and
+    /// whenever the content's height changes under it (an image loads, a message arrives). By
+    /// offset, not by the bottom edge: an edge position (the initial one, `scrollTo(edge:)`, the
+    /// bottom size-change anchor) is resolved again on later layout passes and lands the bottom
+    /// bar's height (86pt) past the end, with the top inset still missing in the first pass; the
+    /// list then jumped down when the settle in `start()` corrected it.
+    private func holdBottom(old: StreamGeometry, new: StreamGeometry) {
+        // Older messages loading above keep the bottom too (the size-change anchor is the bottom then).
+        guard holdsBottom, scrollIdle, !landing, store.phase == .loaded,
+              new.visible > 0, new.contentHeight > new.visible else { return }
+        // Once open, a change of the visible height alone (the keyboard, the composer growing) is
+        // left to the animated re-pin on focus.
+        guard opening || new.contentHeight != old.contentHeight || new.visible == old.visible else { return }
+        let target = endTop(visible: new.visible) ?? new.maxTop
+        guard abs(new.top - target) >= 0.5 else { return }
+        position.scrollTo(y: target)
+    }
+
+    /// The visible-top content y that puts the last row's end (and the list's 12pt bottom
+    /// padding) at the bottom bar's top; nil before the end is laid out.
+    private func endTop(visible: CGFloat) -> CGFloat? {
+        guard let streamEnd, visible > 0 else { return nil }
+        return max(streamEnd.content + 12 - visible, 0)
+    }
+
+    private func checkEndSettled() {
+        guard opening, !endSettled, let streamEnd, let barTop, let target = endTop(visible: geometry.visible) else { return }
+        // Short content (it cannot reach the bar) shows where it lies.
+        if streamEnd.content + 12 <= geometry.visible || (abs(barTop - (streamEnd.screen + 12)) < 0.5 && abs(geometry.top - target) < 0.5) {
+            endSettled = true
+        }
+    }
+
+    /// Puts the last row's end on the bottom bar's top when it is not, measured on screen: that
+    /// holds whatever the scroll geometry last reported. `force`: the settle in `start()`;
+    /// otherwise only while held. Content shorter than the visible area is left where it is.
+    private func settleOnEnd(force: Bool) {
+        guard holdsBottom, force || scrollIdle, !landing, store.phase == .loaded,
+              let streamEnd, let barTop, let target = endTop(visible: geometry.visible),
+              streamEnd.content + 12 > geometry.visible else { return }
+        let gap = barTop - (streamEnd.screen + 12)
+        guard abs(gap) >= 0.5 else { return }
+        position.scrollTo(y: target)
+    }
+
+    /// Puts the end back on the bar while the list is held at the bottom and not touched. The
+    /// end marker reports only while the lazy stack lays it out: when the list rests a screen or
+    /// more from it (`farFromEnd`), or past it, its last report is stale and the offset from it
+    /// holds the wrong place. By id the stack lays the last row out again (the marker then
+    /// reports and `settleOnEnd` fixes the bar's height left by the bottom-edge anchor).
+    private func reanchor() {
+        guard holdsBottom, scrollIdle, !landing, store.phase == .loaded, !isEmpty else { return }
+        let pastEnd = geometry.visible > 0 && geometry.top > geometry.maxTop + geometry.visible / 2
+        if farFromEnd || pastEnd || streamEnd == nil, let last = entries.last?.id {
+            position.scrollTo(id: last, anchor: .bottom)
+        } else {
+            settleOnEnd(force: true)
+        }
     }
 
     private func loadOlderIfNeeded() {
@@ -496,6 +676,22 @@ struct ChatView: View {
             try? await Task.sleep(for: .milliseconds(250))
             holdingForOlder = false
         }
+    }
+
+    /// The people of the loaded messages and their reply previews; the channel's roster first.
+    private var avatarNeeds: AvatarNeeds {
+        var needs = AvatarNeeds()
+        guard store.phase == .loaded else { return needs }
+        needs.add(channel: store.channelId)
+        for message in store.messages {
+            needs.add(type: message.senderType, id: message.senderId, avatarURL: message.senderAvatarUrl)
+        }
+        for thread in store.threads.values {
+            for reply in thread.latestReplies {
+                needs.add(type: reply.senderType, id: reply.senderId, avatarURL: reply.senderAvatarUrl)
+            }
+        }
+        return needs
     }
 
     @ViewBuilder private var streamContent: some View {
@@ -594,23 +790,6 @@ struct ChatView: View {
 
     private var composerBar: some View {
         VStack(spacing: 8) {
-            if store.isDetached {
-                Button {
-                    Task {
-                        await store.jumpToLatest()
-                        position.scrollTo(edge: .bottom)
-                    }
-                } label: {
-                    Label(L10n.t("ios_jump_to_latest", "Jump to latest"), systemImage: "arrow.down")
-                        .raftFont(.footnoteStrong)
-                        .foregroundStyle(Color.raftTextPrimary)
-                        .padding(.horizontal, 14)
-                        .frame(height: 36)
-                        .raftGlass(Capsule(), interactive: true)
-                }
-                .buttonStyle(.plain)
-                .frame(maxWidth: .infinity)
-            }
             if let query = composer.mentionQuery, !mentionCandidates.isEmpty {
                 MentionPicker(query: query, candidates: mentionCandidates, highlighted: min(composer.highlightedMention, mentionCandidates.count - 1)) { candidate in
                     composer.pick(candidate)
@@ -637,6 +816,22 @@ struct ChatView: View {
         }
         .composerBarInsets(focused: composerFocused)
         .animation(.smooth(duration: 0.2), value: mentionCandidates.isEmpty)
+    }
+
+    /// Scrolls to the newest message, animated, and holds the list there. Detached (opened at
+    /// an older message), the newest page is loaded first.
+    private func scrollToLatest() {
+        Task {
+            if store.isDetached { await store.jumpToLatest() }
+            holdsBottom = true
+            withAnimation(.smooth(duration: 0.35)) {
+                position.scrollTo(edge: .bottom)
+            } completion: {
+                // The animation ends where the lazy rows' estimates put the end: settled on the
+                // last row's laid-out end.
+                settleOnEnd(force: true)
+            }
+        }
     }
 
     private func addFiles(_ files: [UploadFile]) {

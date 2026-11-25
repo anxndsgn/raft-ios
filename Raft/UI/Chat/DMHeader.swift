@@ -2,18 +2,19 @@ import SwiftUI
 
 // MARK: 33a / 33b DM header: big avatar + name capsule
 
-/// The top of a DM's content (33a): the peer's 56pt avatar with a glass name capsule pressed
-/// into its bottom edge, and the "Claude Code · Online" line under it. Back and ⓘ stay in the
+/// The top of a DM's content (33a): the peer's 44pt avatar with a glass name capsule pressed
+/// into its bottom edge, and the "Claude Code" line under it. Back and ⓘ stay in the
 /// system navigation bar (which on Duo folded / unfolded landscape turns into the trailing
 /// vertical bar); this block is shown in `.safeAreaBar(edge: .top)` under that bar, so messages
 /// scroll under it.
 ///
-/// Layout, from the block's top: avatar 0–56; capsule 46–72 (its centre 3 below the avatar's
-/// bottom edge, so it covers the avatar's last 10pt); caption 76–92.
+/// Layout, from the block's top: avatar 6–50 (its centre at 28, level with the centres of the
+/// bar's round buttons); capsule 40–66 (its centre 3 below the avatar's bottom edge, so it
+/// covers the avatar's last 10pt); caption 70–86.
 ///
 /// With a horizontal navigation bar (iPhone, Duo unfolded portrait) the block moves up into the
-/// bar's row, avatar top at the safe-area top, only as wide as the capsule, so the system's back
-/// and ⓘ stay clear. With the vertical bar (Duo folded and unfolded landscape: no top inset) it is
+/// bar's row, its top at the safe-area top (avatar centre at safe-area top + 28, level with back
+/// and ⓘ), only as wide as the capsule, so the system's back and ⓘ stay clear. With the vertical bar (Duo folded and unfolded landscape: no top inset) it is
 /// at least 8 below the screen's top (`minimumTop`). The short one-line version for low windows
 /// (矮版) is not built yet: low windows get this one too. Left and right it is
 /// centred in the corner-adapted safe area (`BarInsetsReader`), so neither the side safe area (the
@@ -26,17 +27,25 @@ struct DMHeaderBar: View {
     let peer: Persona
     /// "Ruby", or "XIN (you)" for a DM with yourself.
     let name: String
-    /// "Claude Code · Online" (agents), "Online" / "Away" (people); same string as the old title.
+    /// "Claude Code" (agents: the runtime only, presence is the dot by the name), "Online" /
+    /// "Away" (people).
     let subtitle: String?
     /// The DM info page (the same as the toolbar's ⓘ). `nil` while there is no such page (§10-2:
     /// entries without a target are hidden): then the avatar and capsule are not a button.
     var info: (() -> Void)?
 
-    static let height: CGFloat = 92
+    static let height: CGFloat = 86
+    /// The avatar's top in the block: its centre 28 below the block's top, as the bar buttons'.
+    static let avatarTop: CGFloat = 6
     /// The least space between the window's safe-area top and the bar.
     static let minimumTop: CGFloat = 8
 
     @State private var insets = BarInsets()
+    /// The block's origin in the window (before its top padding), from SwiftUI's layout. The
+    /// reader's UIView is not laid out again when only its position changes, so its `originY`
+    /// went stale when the bar's top inset changed in a scroll (Duo folded: 82 → 24) and the
+    /// block was pushed up off the screen.
+    @State private var origin: CGFloat?
 
     /// Moves the block to where the avatar's top belongs, from where SwiftUI put it. Under a
     /// horizontal navigation bar it goes up into the bar's row (avatar top = the bar's top, the
@@ -45,12 +54,12 @@ struct DMHeaderBar: View {
     private func top(verticalBar: Bool) -> CGFloat {
         let wanted: CGFloat
         if !verticalBar, let barTop = insets.navigationBarTop {
-            // Horizontal bar: the avatar's top in the bar's row, level with back and ⓘ.
+            // Horizontal bar: the block's top in the bar's row, the avatar level with back and ⓘ.
             wanted = barTop
         } else {
             wanted = insets.windowTop < Self.minimumTop ? Self.minimumTop : insets.windowTop
         }
-        return wanted - insets.originY
+        return wanted - (origin ?? insets.originY)
     }
 
     var body: some View {
@@ -71,16 +80,19 @@ struct DMHeaderBar: View {
             }
             // Capsule and caption grow with Dynamic Type up to XXXL (大字号补充 A.5).
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .padding(.top, Self.avatarTop)
             // Centred in the safe area.
             .padding(.leading, 16 + insets.leading)
             .padding(.trailing, 16 + insets.trailing)
         }
         .frame(maxWidth: .infinity, minHeight: Self.height, alignment: .top)
         .padding(.top, top)
+        // The padding grows the block from its origin, so this never feeds back.
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY.rounded() } action: { origin = $0 }
         .background(alignment: .top) {
             // The block's origin and its avatar band, full width: where the insets are measured.
             BarInsetsReader { insets = $0 }
-                .frame(height: max(56 + top, 1))
+                .frame(height: max(Self.avatarTop + 44 + top, 1))
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
@@ -153,7 +165,7 @@ private struct PressDimButtonStyle: ButtonStyle {
 
 /// Its child at most `max` wide, else its own width (`.frame(maxWidth:)` would grow a short name
 /// to the full width).
-private struct CappedWidth: Layout {
+struct CappedWidth: Layout {
     let max: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

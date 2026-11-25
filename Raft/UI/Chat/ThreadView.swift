@@ -16,9 +16,22 @@ struct ThreadView: View {
     @State private var edges = StreamEdges(nearTop: true, atBottom: false)
     @State private var holdingForOlder = false
     @State private var didScroll = false
+    /// The list is held on its last reply (`holdBottom`): when it opens on the newest replies;
+    /// after a scroll, when it comes to rest at the bottom.
+    @State private var holdsBottom = false
+    /// Until `scrollToStart()` has run: the insets and the rows' real heights arrive over the first
+    /// layout passes.
+    @State private var opening = true
+    /// Opening on the newest replies: the list is hidden until its first layout at the bottom (or
+    /// the end of `scrollToStart()`). Its first layout with the replies is at the top (the
+    /// alignment), and the move down came two frames later.
+    @State private var reachedBottom = false
+    @State private var scrollIdle = true
     /// Opening at a reply: the stream is hidden until it has landed there (29c).
     @State private var landing = false
     @State private var geometry = StreamGeometry()
+    /// More than a screen from the end: the jump-to-latest button shows.
+    @State private var farFromEnd = false
     @State private var landingTarget: String?
     @State private var targetFrame: CGRect?
     /// VoiceOver lands on the reply the thread opened at (29c).
@@ -74,6 +87,22 @@ struct ThreadView: View {
         return workspace.directory.mentionMatches(query, excluding: workspace.currentUserId)
     }
 
+    /// The parent's and the replies' people; the parent channel's roster first (a thread's
+    /// people are the channel's), then the thread's own.
+    private var avatarNeeds: AvatarNeeds {
+        var needs = AvatarNeeds()
+        guard store.phase == .loaded else { return needs }
+        needs.add(channel: store.parentChannelId)
+        needs.add(channel: store.threadChannelId)
+        if let parent = store.parent {
+            needs.add(type: parent.senderType, id: parent.senderId, avatarURL: parent.senderAvatarUrl)
+        }
+        for message in replies?.messages ?? [] {
+            needs.add(type: message.senderType, id: message.senderId, avatarURL: message.senderAvatarUrl)
+        }
+        return needs
+    }
+
     private var uploadChannelId: String { store.threadChannelId ?? store.parentChannelId }
 
     var body: some View {
@@ -84,12 +113,24 @@ struct ThreadView: View {
             .scrollTargetLayout()
             .coordinateSpace(name: AnchoredLanding.space)
             .padding(.bottom, 12)
-            .opacity(landing ? 0 : 1)
+            .opacity(landing || (opening && startsAtBottom && !reachedBottom) ? 0 : 1)
         }
-        // The composer is the scroll view's own bottom bar: the soft scroll-edge effect fades
-        // replies passing under it.
-        .safeAreaBar(edge: .bottom) { composerBar }
-        .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+        // A tap on the messages ends writing. On the scroll view itself, inside the bottom bar:
+        // over the whole page it also saw taps in the composer (As task, +, send) and dropped the
+        // keyboard on each.
+        .simultaneousGesture(TapGesture().onEnded {
+            if composer.mentionQuery != nil { composer.dismissedQuery = composer.mentionQuery }
+            composerFocused = false
+        })
+        // The composer is the scroll view's own bottom bar (it insets the replies). No scroll edge:
+        // replies run under the glass title capsule and the composer's glass.
+        .safeAreaBar(edge: .bottom) {
+            composerBar
+                .jumpToLatest(shown: farFromEnd && !landing && store.phase == .loaded, action: scrollToLatest)
+        }
+        .composerPageBottom()
+        .scrollEdgeEffectHidden(true, for: .top)
+        .scrollEdgeEffectHidden(true, for: .bottom)
         .scrollPosition($position)
         .defaultScrollAnchor(.top, for: .alignment)
         // Short content sits at the top (alignment): kept there as it grows. Pinning its bottom
@@ -105,16 +146,29 @@ struct ThreadView: View {
         } action: { _, value in
             edges = value
         }
-        .onScrollGeometryChange(for: StreamGeometry.self) { StreamGeometry($0) } action: { _, value in
+        .onScrollGeometryChange(for: StreamGeometry.self) { StreamGeometry($0) } action: { old, value in
             geometry = value
+            if opening, startsAtBottom { holdsBottom = true }
+            holdBottom(old: old, new: value)
+            if opening, holdsBottom, !reachedBottom, store.phase == .loaded, value.visible > 0,
+               value.contentHeight > value.visible, abs(value.top - value.maxTop) < 0.5 {
+                reachedBottom = true
+            }
+        }
+        .onScrollGeometryChange(for: Bool.self, of: isFarFromEnd) { _, far in farFromEnd = far }
+        .onScrollPhaseChange { old, phase in
+            scrollIdle = phase == .idle
+            if phase == .interacting {
+                holdsBottom = false
+                opening = false
+            } else if phase == .idle, old == .interacting || old == .decelerating {
+                // The user's scroll came to rest: held again when it rests at the bottom.
+                holdsBottom = edges.atBottom && edges.overflows && !landing
+            }
         }
         .onChange(of: edges.nearTop) { loadOlderIfNeeded() }
-        .simultaneousGesture(TapGesture().onEnded {
-            if composer.mentionQuery != nil { composer.dismissedQuery = composer.mentionQuery }
-            composerFocused = false
-        })
         .background(Color.raftCanvas.ignoresSafeArea())
-        .raftNavigationTitle(L10n.t("thread_reply_title", "Thread"), subtitle: subtitle)
+        .raftNavigationTitle(L10n.t("thread_reply_title", "Thread"), subtitle: subtitle, glass: true)
         .toolbar {
             if !isPreview {
             ToolbarItem(placement: .topBarTrailing) {
@@ -162,6 +216,7 @@ struct ThreadView: View {
             await scrollToStart()
         }
         .savedChecks(workspace.saved, ids: [store.parentMessageId] + (replies?.messages.map(\.id) ?? []), page: store.phase == .loaded ? (replies?.messages.first?.id ?? store.parentMessageId) : nil)
+        .resolvesAvatars(workspace.directory, avatarNeeds)
         .onAppear { replies?.isVisible = scenePhase == .active }
         .onDisappear { replies?.isVisible = false }
         .onChange(of: scenePhase) { _, phase in replies?.isVisible = phase == .active }
@@ -177,9 +232,37 @@ struct ThreadView: View {
         }
     }
 
+    /// Opens on the newest replies (`scrollToStart()`): many replies, none focused, no unread
+    /// reply after the first. Known as soon as the replies are, so the list is held at the bottom
+    /// from the first layout that has them instead of being moved there afterwards.
+    private var startsAtBottom: Bool {
+        guard let replies, replies.focusMessageId == nil, replies.messages.count > 4 else { return false }
+        if let marker = replies.unreadMarkerSeq, let first = replies.messages.first(where: { ($0.seq ?? 0) > marker }), first.id != replies.messages.first?.id {
+            return false
+        }
+        return true
+    }
+
+    /// Keeps the last reply at the bottom while the list is held there: while it opens and
+    /// whenever the content's height changes under it. By offset, not by the bottom edge (an
+    /// edge position is resolved again on later layout passes and overshoots the end by the
+    /// bottom bar's height).
+    private func holdBottom(old: StreamGeometry, new: StreamGeometry) {
+        // Older messages loading above keep the bottom too (the size-change anchor is the bottom then).
+        guard holdsBottom, scrollIdle, !landing, store.phase == .loaded,
+              new.visible > 0, new.contentHeight > new.visible else { return }
+        // Once open, a change of the visible height alone (the keyboard, the composer growing) is
+        // left to the animated re-pin on focus.
+        guard opening || new.contentHeight != old.contentHeight || new.visible == old.visible else { return }
+        let target = new.maxTop
+        guard abs(new.top - target) >= 0.5 else { return }
+        position.scrollTo(y: target)
+    }
+
     /// Many replies: the newest, or the focused / first unread one (§3-16).
     private func scrollToStart() async {
         guard !didScroll, let replies, !replies.messages.isEmpty else { return }
+        defer { opening = false }
         didScroll = true
         if let focus = replies.focusMessageId {
             // 29c: hidden until it has landed, then shown with the highlight on (as ChatView).
@@ -205,7 +288,8 @@ struct ThreadView: View {
         if let marker = replies.unreadMarkerSeq, let first = replies.messages.first(where: { ($0.seq ?? 0) > marker }), first.id != replies.messages.first?.id {
             position.scrollTo(id: "m:\(first.id)", anchor: .top)
         } else if replies.messages.count > 4 {
-            position.scrollTo(edge: .bottom)
+            holdsBottom = true
+            if geometry.contentHeight > geometry.visible { position.scrollTo(y: geometry.maxTop) }
         }
     }
 
@@ -364,6 +448,21 @@ struct ThreadView: View {
             await store.deliverReply(randomId, attachmentIds: draft.uploadedIds)
             replies?.isVisible = scenePhase == .active
             await revealLatest()
+        }
+    }
+
+    /// Scrolls to the newest reply, animated, and holds the list there.
+    private func scrollToLatest() {
+        // By id: `scrollTo(edge:)` is a no-op here once the position has read as "bottom".
+        guard let last = replies.flatMap({ replyEntries(messages: $0.messages, pending: $0.pending).last?.id }) else { return }
+        holdsBottom = true
+        withAnimation(.smooth(duration: 0.35)) {
+            position.scrollTo(id: last, anchor: .bottom)
+        } completion: {
+            // The animation ends where the lazy rows' estimates put the end.
+            if geometry.contentHeight > geometry.visible, abs(geometry.top - geometry.maxTop) >= 0.5 {
+                position.scrollTo(y: geometry.maxTop)
+            }
         }
     }
 

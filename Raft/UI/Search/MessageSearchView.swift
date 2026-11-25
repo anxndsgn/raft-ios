@@ -88,7 +88,6 @@ struct MessageSearchView: View {
         .background(Color.raftCanvasWarm.ignoresSafeArea())
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
-        .toolbar(.hidden, for: .tabBar)
         // Our own bar (not `.searchable`): the field and the × stay on one row, focused or not,
         // so the results never move when the keyboard comes or goes.
         .safeAreaBar(edge: .top, spacing: 0) {
@@ -103,6 +102,7 @@ struct MessageSearchView: View {
         }
         .onChange(of: store.text) { store.textChanged() }
         .onChange(of: store.resultsVersion) { announceResults() }
+        .resolvesAvatars(workspace.directory, avatarNeeds)
         .onAppear {
             guard !didAppear else { return }
             didAppear = true
@@ -236,6 +236,17 @@ struct MessageSearchView: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("search-load-more-retry")
         }
+    }
+
+    /// The results' people (search sends no avatars): the rosters of the first few conversations,
+    /// then profiles for the rest.
+    private var avatarNeeds: AvatarNeeds {
+        var needs = AvatarNeeds()
+        for result in store.results {
+            needs.add(type: result.senderType, id: result.senderId, avatarURL: result.senderAvatarUrl)
+            if needs.channels.count < 3 { needs.add(channel: result.parentChannelId ?? result.channelId) }
+        }
+        return needs
     }
 
     private func resultRow(_ result: MessageSearchResult) -> some View {
@@ -423,7 +434,7 @@ struct MessageResultRow: View {
                             .textRenderer(SearchHitRenderer(fill: Color.raftYellow.opacity(scheme == .dark ? 0.30 : 0.45)))
                     }
                 }
-                .raftFont(.preview)
+                .messageFont(.snippet)
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)

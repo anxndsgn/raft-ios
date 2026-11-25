@@ -24,6 +24,8 @@ struct ImageViewerView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    /// The app's own appearance (the viewer itself is dark).
+    @Environment(\.colorScheme) private var appScheme
 
     private enum Stage { case opening, shown, closing }
 
@@ -59,6 +61,16 @@ struct ImageViewerView: View {
     @State private var closeFrom: CGRect?
     @State private var closeBackdrop: Double = 1
     @State private var closeProgress: Double = 0
+    /// The status bar's (light-on-dark) style; it goes back to the app's as the close begins.
+    @State private var darkStatusBar = true
+    /// What the image's resting region is worked out from (`ImageViewerFit`), each in the
+    /// window's space as measured, and the insets it gives in the viewer's space.
+    @State private var window = WindowMetrics()
+    @State private var safeFrame: CGRect = .zero
+    @State private var verticalBar = false
+    @State private var capsuleFrame: CGRect?
+    @State private var counterFrame: CGRect?
+    @State private var restInsets: UIEdgeInsets = .zero
 
     private var index: Int { min(max(page ?? session.start, 0), session.images.count - 1) }
     private var current: MessageAttachment { session.images[index] }
@@ -67,21 +79,44 @@ struct ImageViewerView: View {
     private var dragFade: Double { ImageViewerDismiss.fade(dy: drag.height, height: max(screen.height, 1)) }
     private var chromeVisible: Bool { chromeIn && (!chromeHidden || voiceOver) }
 
+    /// The system bar (Close, Share) shows with the chrome and goes once a swipe-down is under way.
+    private var barsVisible: Bool { chromeVisible && dragFade > 0.8 }
+
+    /// The status bar goes only while a tap has hidden the controls on the open viewer, and never
+    /// where the bars are vertical (iPhone Duo). It stays through the open and the close (and
+    /// comes back as a close begins). On the Duo it is part of the system column the conversation
+    /// under the viewer shares: hiding it reflows that column, which showed as the time and Wi-Fi
+    /// dropping out and the conversation's back button jumping while the viewer faded away.
+    private var statusBarHidden: Bool {
+        !verticalBar && stage == .shown && chromeIn && chromeHidden && !voiceOver
+    }
+
     var body: some View {
-        ZStack {
-            GeometryReader { proxy in
-                images(size: proxy.size)
-                    .onAppear { screen = proxy.frame(in: .global) }
-                    .onChange(of: proxy.size) { screen = proxy.frame(in: .global) }
+        // Close and Share are system toolbar items, so the system places them: across the top on
+        // iPhone, in the vertical bar (with the status bar) on iPhone Duo.
+        NavigationStack {
+            ZStack {
+                measurements
+                GeometryReader { proxy in
+                    images(size: proxy.size)
+                        .onAppear { screen = proxy.frame(in: .global) }
+                        .onChange(of: proxy.size) { screen = proxy.frame(in: .global) }
+                }
+                .ignoresSafeArea()
+                chrome
+                    .opacity(chromeVisible ? dragFade : 0)
+                    .allowsHitTesting(chromeVisible && stage == .shown)
+                toastLayer
             }
-            .ignoresSafeArea()
-            chrome
-                .opacity(chromeVisible ? dragFade : 0)
-                .allowsHitTesting(chromeVisible && stage == .shown)
-            toastLayer
+            .toolbar { toolbarItems }
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .toolbarColorScheme(darkStatusBar ? .dark : appScheme, for: .navigationBar)
+            .toolbarVisibility(barsVisible ? .visible : .hidden, for: .navigationBar)
+            .containerBackground(.clear, for: .navigation)
         }
         .environment(\.colorScheme, .dark)
-        .statusBarHidden(!chromeVisible)
+        .statusBarHidden(statusBarHidden)
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape) { close() }
         .sensoryFeedback(.success, trigger: successTick)
@@ -101,10 +136,72 @@ struct ImageViewerView: View {
             }
         }
         .onAppear(perform: present)
+        .onChange(of: fitLayout, initial: true) { _, layout in updateRestInsets(layout) }
+        .onChange(of: chromeVisible) { updateRestInsets(fitLayout) }
         .onChange(of: page) { _, value in
             if let value { viewer.current = value }
         }
         .task { await loadOriginals() }
+    }
+
+    // MARK: Resting region (Colo 5653)
+
+    /// The safe area (as the frame of a layer that keeps to it), the window's safe area and
+    /// whether the bars are vertical; the capsule and the page counter report their own frames.
+    private var measurements: some View {
+        Color.clear
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { safeFrame = $0 }
+            .background {
+                WindowSafeAreaReader { window = $0 }
+                    .allowsHitTesting(false)
+            }
+            .overlay {
+                VerticalBarReader { vertical in
+                    Color.clear.onChange(of: vertical, initial: true) { _, value in verticalBar = value }
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    private func local(_ frame: CGRect?) -> CGRect? {
+        guard let frame, frame.width > 0, frame.height > 0 else { return nil }
+        return frame.offsetBy(dx: -screen.minX, dy: -screen.minY)
+    }
+
+    /// Close and Share are system toolbar items: the system places them in its own column (the
+    /// vertical bar) or in the navigation bar, both inside the safe area, so the safe area alone
+    /// keeps the image clear of them. (Their own frames, read from inside the toolbar, are in
+    /// the item's space, not the window's.)
+    private var fitLayout: ImageViewerFit.Layout {
+        // Before the full-screen layer reports its frame it fills the window.
+        let size = screen.size == .zero ? window.size : screen.size
+        var page = UIEdgeInsets.zero
+        if let safe = local(safeFrame) {
+            page = UIEdgeInsets(top: safe.minY, left: safe.minX, bottom: size.height - safe.maxY, right: size.width - safe.maxX)
+        }
+        // The capsule sits on the safe area's bottom; until it reports its frame, there.
+        let bottom = max(page.bottom, window.safeArea.bottom)
+        let capsule = local(capsuleFrame)
+            ?? CGRect(x: 0, y: size.height - bottom - Self.infoBarHeight, width: size.width, height: Self.infoBarHeight)
+        return ImageViewerFit.Layout(
+            size: size,
+            windowSafe: window.safeArea,
+            pageSafe: page,
+            verticalBar: verticalBar,
+            capsule: capsule,
+            counter: count >= 2 ? local(counterFrame) : nil
+        )
+    }
+
+    /// Follows the controls while they show; with them hidden (a tap) the image stays put.
+    private func updateRestInsets(_ layout: ImageViewerFit.Layout) {
+        // Only the viewer's full-screen layer, once it fills the window.
+        guard layout.size.width > 0, layout.size.height > 0,
+              abs(layout.size.width - window.size.width) < 1, abs(layout.size.height - window.size.height) < 1 else { return }
+        let insets = ImageViewerFit.insets(layout)
+        guard chromeVisible || stage == .opening, insets != restInsets else { return }
+        restInsets = insets
     }
 
     // MARK: Images
@@ -145,6 +242,7 @@ struct ImageViewerView: View {
         ZoomableImageView(
             image: image(for: attachment),
             isCurrent: offset == index,
+            fitInsets: restInsets,
             reduceMotion: reduceMotion,
             onZoomChange: { zoomed = $0 },
             onSingleTap: toggleChrome,
@@ -205,8 +303,9 @@ struct ImageViewerView: View {
         originals[attachment.id] ?? viewer.thumbnail(for: attachment)
     }
 
+    /// The image at rest: fitted into the region the controls leave.
     private func fitted(_ image: UIImage, in local: CGRect) -> CGRect {
-        ImageViewerDismiss.fitted(image.size, in: local)
+        ImageViewerDismiss.fitted(image.size, in: local.inset(by: restInsets))
     }
 
     /// The page's frame as the swipe-down moves and shrinks it.
@@ -233,6 +332,12 @@ struct ImageViewerView: View {
 
     private func present() {
         page = session.start
+        // The resting region before the flight starts, so it lands where the image will rest: the
+        // window's metrics now (the reader's come a moment later), the rest as far as laid out.
+        if window.size == .zero, let key = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first?.keyWindow {
+            window = WindowMetrics(size: key.bounds.size, safeArea: key.safeAreaInsets)
+        }
+        updateRestInsets(fitLayout)
         #if DEBUG
         if PreviewGallery.screen == "31c" { postToast(.saved) }
         if PreviewGallery.screen == "31d" { showsDeniedAlert = true }
@@ -258,6 +363,7 @@ struct ImageViewerView: View {
 
     private func close() {
         guard stage == .shown else { return }
+        restoreStatusBarStyle()
         if flies && !zoomed, let image = image(for: current) {
             // One spring (0.3s, no bounce) drives the image from where it is (dragged or not) to
             // the thumbnail and the backdrop from what it shows to clear. The thumbnail's frame is
@@ -288,6 +394,15 @@ struct ImageViewerView: View {
                 viewer.dismiss()
             }
         }
+    }
+
+    /// The status bar's style goes back to the app's as the close begins: the system takes a few
+    /// frames to apply it and then cross-fades the time and Wi-Fi (dimming them as it goes), which
+    /// so runs while the backdrop is still fading. Left until the viewer had gone, the light text
+    /// faded out over the light conversation and dropped out for a frame or two.
+    private func restoreStatusBarStyle() {
+        guard appScheme != .dark else { return }
+        darkStatusBar = false
     }
 
     private func dismissDrag(_ translation: CGSize, velocity: CGPoint, ended: Bool) {
@@ -343,72 +458,56 @@ struct ImageViewerView: View {
 
     // MARK: Chrome
 
+    @ToolbarContentBuilder private var toolbarItems: some ToolbarContent {
+        ToolbarItem(placement: .cancellationAction) {
+            Button(action: close) {
+                Label(L10n.t("common_close", "Close"), systemImage: "xmark")
+            }
+            .disabled(stage != .shown)
+        }
+        ToolbarItem(placement: .primaryAction) {
+            shareButton
+        }
+    }
+
     private var chrome: some View {
         VStack(spacing: 0) {
-            GlassEffectContainer(spacing: 16) {
-                HStack(spacing: 0) {
-                    Button(action: close) {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(width: 44, height: 44)
-                            .raftGlass(Circle(), interactive: true)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Text(L10n.t("common_close", "Close")))
-                    Spacer(minLength: 8)
-                    if count >= 2 {
-                        Text(verbatim: L10n.f("ios_image_viewer_page", "%1$d / %2$d", index + 1, count))
-                            .font(.custom(RaftFont.mono, size: 13, relativeTo: .footnote))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 12)
-                            .frame(height: 32)
-                            .raftGlass(Capsule())
-                            .contentTransition(.numericText())
-                            .accessibilityLabel(Text(verbatim: L10n.f("image_lightbox_counter", "%1$d of %2$d", index + 1, count)))
-                    }
-                    Spacer(minLength: 8)
-                    shareButton
-                }
+            if count >= 2 {
+                Text(verbatim: L10n.f("ios_image_viewer_page", "%1$d / %2$d", index + 1, count))
+                    .font(.custom(RaftFont.mono, size: 13, relativeTo: .footnote))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .frame(height: 32)
+                    .raftGlass(Capsule())
+                    .contentTransition(.numericText())
+                    .accessibilityLabel(Text(verbatim: L10n.f("image_lightbox_counter", "%1$d of %2$d", index + 1, count)))
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { counterFrame = $0 }
+                    .padding(.top, 6)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 6)
             Spacer(minLength: 0)
             infoBar
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { capsuleFrame = $0 }
                 .padding(.horizontal, 16)
         }
     }
 
     @ViewBuilder private var shareButton: some View {
-        let label = Text(L10n.t("common_share", "Share"))
+        let title = L10n.t("common_share", "Share")
         if let file = files[current.id] {
             ShareLink(item: file) {
-                Image(systemName: "square.and.arrow.up")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
-                    .raftGlass(Circle(), interactive: true)
+                Label(title, systemImage: "square.and.arrow.up")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(label)
         } else {
-            ZStack {
-                if unavailable.contains(current.id) {
-                    Image(systemName: "square.and.arrow.up")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.4))
-                } else {
-                    ProgressView().controlSize(.small).tint(.white)
-                }
+            // Not downloaded yet (or unavailable): the same item, disabled, so the bar keeps its shape.
+            Button {} label: {
+                Label(title, systemImage: "square.and.arrow.up")
             }
-            .frame(width: 44, height: 44)
-            .raftGlass(Circle())
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(label)
-            .accessibilityAddTraits([.isButton])
+            .disabled(true)
             .accessibilityValue(unavailable.contains(current.id) ? Text(L10n.t("thread_image_preview_unavailable", "Image unavailable")) : Text(L10n.t("ios_loading", "Loading")))
         }
     }
+
+    private static let infoBarHeight: CGFloat = 60
 
     private var infoBar: some View {
         HStack(spacing: 10) {
@@ -431,7 +530,7 @@ struct ImageViewerView: View {
         }
         .padding(.leading, 14)
         .padding(.trailing, 8)
-        .frame(height: 60)
+        .frame(height: Self.infoBarHeight)
         .raftGlass(Capsule())
     }
 
@@ -630,5 +729,55 @@ struct DarkAlertPresenter: UIViewControllerRepresentable {
 
     static func dismantleUIViewController(_ controller: UIViewController, coordinator: Coordinator) {
         coordinator.alert?.dismiss(animated: false)
+    }
+}
+
+private struct WindowMetrics: Equatable {
+    var size: CGSize = .zero
+    var safeArea: UIEdgeInsets = .zero
+}
+
+/// The window's size and safe area (Duo folded: the system's status column on the trailing
+/// edge, where Close and Share go too), which a SwiftUI view that ignores the safe area cannot read.
+private struct WindowSafeAreaReader: UIViewRepresentable {
+    let report: (WindowMetrics) -> Void
+
+    func makeUIView(context: Context) -> ReaderView {
+        let view = ReaderView()
+        view.isUserInteractionEnabled = false
+        view.report = report
+        return view
+    }
+
+    func updateUIView(_ view: ReaderView, context: Context) {
+        view.report = report
+    }
+
+    final class ReaderView: UIView {
+        var report: ((WindowMetrics) -> Void)?
+        private var last: WindowMetrics?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            measure()
+        }
+
+        override func safeAreaInsetsDidChange() {
+            super.safeAreaInsetsDidChange()
+            measure()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            measure()
+        }
+
+        private func measure() {
+            guard let window else { return }
+            let metrics = WindowMetrics(size: window.bounds.size, safeArea: window.safeAreaInsets)
+            guard metrics != last else { return }
+            last = metrics
+            DispatchQueue.main.async { [weak self] in self?.report?(metrics) }
+        }
     }
 }
