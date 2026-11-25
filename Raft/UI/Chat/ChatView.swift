@@ -257,6 +257,8 @@ struct ChatView: View {
     @State private var joinFlow = ChannelJoinFlow()
     /// The floating glass title's bottom + 8 (`floatingGlassHeader`): the messages start under it.
     @State private var headerInset: CGFloat = 0
+    /// "Create task from message" (43b): the message the New task sheet is open for.
+    @State private var newTaskFrom: Message?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     /// A task page whose discussion is short: it opens at the top, the head in view (§15.5).
@@ -294,8 +296,18 @@ struct ChatView: View {
             currentUserId: store.currentUserId,
             channelNames: Set(workspace.channelList.channels.map { $0.name.lowercased() }),
             directory: workspace.directory,
-            attachments: workspace.attachments
+            attachments: workspace.attachments,
+            taskScopeChannelId: taskScopeChannelId,
+            taskStore: workspace.taskStore,
+            channelIdsByName: Dictionary(workspace.channelList.channels.map { ($0.name.lowercased(), $0.id) }, uniquingKeysWith: { first, _ in first })
         )
+    }
+
+    /// A bare `#12` is a task of this channel or DM; in a task conversation, of the task's channel.
+    private var taskScopeChannelId: String? {
+        if let task { return task.channelId }
+        guard isTask else { return store.channelId }
+        return store.messages.lazy.compactMap { $0.conversationContext?.parentChannelId }.first
     }
 
     private var entries: [ChatEntry] {
@@ -404,6 +416,7 @@ struct ChatView: View {
             .topTitleOverlay(verticalBar && dmHeaderPeer == nil) { title }
             .floatingGlassHeader(floatsHeader(verticalBar: verticalBar), topInset: $headerInset, title: { title }, trailing: { taskMenu }, accessory: { banner })
             .messageInteractions(interactions) { messageId, emoji in react(messageId, emoji) }
+            .taskChat(newTaskFrom: $newTaskFrom, channelId: store.channelId, taskStore: workspace.taskStore, model: model)
             .photosPicker(isPresented: $pickingPhotos, selection: $photoItems, maxSelectionCount: 10, matching: .images)
             .onChange(of: photoItems) { _, items in
                 guard !items.isEmpty else { return }
@@ -819,7 +832,11 @@ struct ChatView: View {
         case .date(let text):
             DateLine(text: text).padding(.top, 16)
         case .system(let message):
-            SystemMessageRow(message: message)
+            SystemMessageRow(message: message, context: context)
+                .landingFrame(landingTarget == entry.id) { targetFrame = $0 }
+                .padding(.top, 16)
+        case .taskHandoff(let message, let handoff):
+            TaskHandoffRow(message: message, handoff: handoff, context: context) { model.openTaskRef($0, store: workspace.taskStore) }
                 .landingFrame(landingTarget == entry.id) { targetFrame = $0 }
                 .padding(.top, 16)
         case .message(let message, let continuation):
@@ -996,6 +1013,10 @@ struct ChatView: View {
         ]
         if isTask { items.removeAll { $0.id == "reply" || $0.id == "link" } }
         if isPreview { items.removeAll { $0.id == "reply" || $0.id == "react" } }
+        TaskMessageMenu.insert(
+            into: &items,
+            offered: TaskMessageMenu.offersCreateTask(kind: store.kind, isPreview: isPreview, canWrite: workspace.taskStore.canWrite(channelId: store.channelId), message: message)
+        ) { [interactions] in presentAfterOverlay(interactions) { newTaskFrom = message } }
         if !isPreview, let save = workspace.saved.menuItem(for: message) {
             items.insert(save, at: items.first?.id == "reply" ? 1 : 0)
         }

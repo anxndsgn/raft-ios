@@ -401,7 +401,7 @@ final class ActivityStore {
     #endif
 
     /// Where a row leads: the conversation at its first mention / unread / latest message, or the
-    /// thread. Object rows (apps) and task conversations are not part of v1.
+    /// thread, or a task's page. Object rows (apps) are not part of v1.
     func route(for item: InboxItem) -> AppRoute? {
         let focus = item.firstMentionMessageId ?? item.firstUnreadMessageId ?? item.latestMessageId
         switch item.kind {
@@ -423,7 +423,16 @@ final class ActivityStore {
                 focusMessageId: focus
             ))
         case "task":
-            // The task's own conversation, where its status notices are posted.
+            // The task page (§15.8-4), found by its channel and number.
+            if let number = item.taskNumber, let channelId = item.parentChannelId {
+                return .task(TaskRef(
+                    channelId: channelId,
+                    number: number,
+                    conversationChannelId: item.threadChannelId,
+                    channelName: item.parentChannelName
+                ))
+            }
+            // Without a number: the task's own conversation, where its status notices are posted.
             guard let conversationId = item.threadChannelId else { return nil }
             return .conversation(ConversationRef(
                 channelId: conversationId,

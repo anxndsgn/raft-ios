@@ -10,6 +10,8 @@ struct ChatEntry: Identifiable, Hashable {
         case message(Message, continuation: Bool)
         case pending(PendingSend, continuation: Bool)
         case system(Message)
+        /// A task hand-off line, drawn as its actor's message with the hand-off card (§15.8-3).
+        case taskHandoff(Message, TaskHandoff)
     }
 
     let id: String
@@ -23,6 +25,7 @@ enum ChatTimeline {
         var result: [ChatEntry] = []
         var previous: (sender: String, date: Date)?
         var lastDay: Date?
+        let handoffs = TaskHandoffTimeline.handoffs(messages)
 
         func dateLine(for date: Date) {
             let day = calendar.startOfDay(for: date)
@@ -41,6 +44,11 @@ enum ChatTimeline {
         for message in messages {
             let date = message.createdDate ?? previous?.date ?? Date()
             dateLine(for: date)
+            if let handoff = handoffs[message.id] {
+                result.append(ChatEntry(id: "m:\(message.id)", kind: .taskHandoff(message, handoff)))
+                previous = nil
+                continue
+            }
             if message.senderType == "system" || message.messageType == "system" {
                 result.append(ChatEntry(id: "m:\(message.id)", kind: .system(message)))
                 previous = nil
@@ -102,6 +110,16 @@ struct ChatContext {
     var channelNames: Set<String>
     var directory: DirectoryStore
     var attachments: AttachmentStore
+    /// The channel a bare `#12` belongs to (the conversation, or a task conversation's channel).
+    var taskScopeChannelId: String? = nil
+    /// Statuses for task chips and hand-off cards; nil: `#12` stays a plain ref chip.
+    var taskStore: TaskStore? = nil
+    /// Lowercased channel name → id, for `#channel:#12`.
+    var channelIdsByName: [String: String] = [:]
+
+    var taskRefs: TaskRefLookup? {
+        taskStore.map { TaskRefLookup(scopeChannelId: taskScopeChannelId, channelIdsByName: channelIdsByName, store: $0) }
+    }
 }
 
 /// The taps a row hands back to its screen.
@@ -216,7 +234,7 @@ struct MessageRowView: View {
         #if DEBUG
         .task {
             // Preview gallery 12b: Ruby's message in the long-press menu.
-            guard PreviewGallery.screen == "12b", interactive, row.id == "m3" else { return }
+            guard (PreviewGallery.screen == "12b" && row.id == "m3") || (PreviewGallery.screen == "43b" && row.id == "k3"), interactive else { return }
             try? await Task.sleep(for: .milliseconds(700))
             actions.longPress(frameBox.frame)
         }
@@ -321,7 +339,8 @@ struct MessageRowView: View {
                     mentions: row.mentions,
                     currentUserId: context.currentUserId,
                     channelNames: context.channelNames,
-                    color: row.state == .sent ? .raftTextPrimary : .raftTextSecondary
+                    color: row.state == .sent ? .raftTextPrimary : .raftTextSecondary,
+                    taskRefs: context.taskRefs
                 )
                 .fixedSize(horizontal: false, vertical: true)
                 .animation(.easeOut(duration: 0.15), value: row.state)
@@ -659,14 +678,28 @@ struct SendingLine: View {
 
 struct SystemMessageRow: View {
     let message: Message
+    /// With task refs: `#5` in "1 new task created: #5" is a task chip that opens it (§15.8-2).
+    var context: ChatContext?
 
     var body: some View {
-        Text(verbatim: PlainText.preview(message.content))
-            .raftFont(.footnote)
-            .foregroundStyle(Color.raftTextTertiary)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, 32)
+        Group {
+            if let taskRefs = context?.taskRefs {
+                MessageText(
+                    content: message.content.replacingOccurrences(of: "\n", with: " "),
+                    font: .footnote,
+                    color: .raftTextTertiary,
+                    taskRefs: taskRefs,
+                    linkColor: .raftTextPrimary
+                )
+            } else {
+                Text(verbatim: PlainText.preview(message.content))
+                    .raftFont(.footnote)
+            }
+        }
+        .foregroundStyle(Color.raftTextTertiary)
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 32)
     }
 }
 

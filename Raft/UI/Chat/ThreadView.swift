@@ -371,7 +371,7 @@ struct ThreadView: View {
         switch entry.kind {
         case .date(let text):
             DateLine(text: text).padding(.top, first ? 0 : 16)
-        case .system(let message):
+        case .system(let message), .taskHandoff(let message, _):
             SystemMessageRow(message: message)
                 .landingFrame(landingTarget == entry.id) { targetFrame = $0 }
                 .padding(.top, first ? 0 : 16)

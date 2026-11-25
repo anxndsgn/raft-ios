@@ -516,7 +516,8 @@ struct ThreadAndActivityStoreTests {
         await store.load()
         let task = try #require(store.items.first)
         #expect(task.taskNumber == 1 && task.taskTitle == "Fix the login" && task.taskStatus == "closed")
-        #expect(store.route(for: task) == .conversation(ConversationRef(channelId: "tc1", title: "raft-customized", kind: .task, focusMessageId: "n1", subtitle: "#1 Fix the login")))
+        // The task page by channel and number (§15.8-4).
+        #expect(store.route(for: task) == .task(TaskRef(channelId: "c1", number: 1, conversationChannelId: "tc1", channelName: "raft-customized")))
         // No conversation to open: not tappable.
         #expect(store.route(for: store.items[1]) == nil)
     }
