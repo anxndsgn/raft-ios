@@ -349,6 +349,8 @@ struct RaftField: View {
                 .foregroundStyle(Color.raftTextSecondary)
                 .padding(.leading, 4)
                 .padding(.bottom, 6)
+                // The field itself carries the label; VoiceOver would otherwise read it twice.
+                .accessibilityHidden(true)
             HStack(spacing: 8) {
                 Group {
                     if isSecure && !reveal {
@@ -368,7 +370,7 @@ struct RaftField: View {
                 .onSubmit(onSubmit)
                 .focused(focus)
                 .accessibilityLabel(Text(verbatim: label))
-                .accessibilityValue(error.map { Text(verbatim: $0) } ?? Text(verbatim: ""))
+                .accessibilityValue(Text(verbatim: Self.accessibilityValue(text: text, placeholder: placeholder, masked: isSecure && !reveal, error: error)))
                 if isSecure {
                     Button {
                         reveal.toggle()
@@ -392,6 +394,14 @@ struct RaftField: View {
                 ErrorLine(text: error).padding(.top, 8)
             }
         }
+    }
+
+    /// What VoiceOver reads as the field's value: the typed text (one bullet per character while a
+    /// password is hidden), or the placeholder while it is empty, followed by the error if there is one.
+    static func accessibilityValue(text: String, placeholder: String, masked: Bool, error: String? = nil) -> String {
+        let content = text.isEmpty ? placeholder : (masked ? String(repeating: "•", count: text.count) : text)
+        guard let error, !error.isEmpty else { return content }
+        return content.isEmpty ? error : "\(content), \(error)"
     }
 
     private var ring: some View {
