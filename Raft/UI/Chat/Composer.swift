@@ -149,12 +149,19 @@ final class ComposerModel {
 // MARK: Composer panel (§2.8)
 
 /// The Join panel that stands in for the composer while a channel is previewed (§11 26): it
-/// morphs into the collapsed composer once joined.
+/// morphs into the collapsed composer once joined. A task page (42i) sets its own line ("Join
+/// #x to work on this task"), or a line alone ("This channel is archived.", no button).
 struct ComposerJoin {
     /// "#research".
     var channelName: String
     var isJoining = false
     var failed = false
+    /// Replaces "You're previewing #name" (nil: that line).
+    var message: String? = nil
+    /// Replaces "Join channel" on the button (nil: that title).
+    var buttonTitle: String? = nil
+    /// False: the line alone, centred (nothing to join).
+    var showsButton = true
     let join: () -> Void
 }
 
@@ -163,6 +170,8 @@ struct ComposerPanel: View {
         case channel(String)
         case directMessage(String)
         case thread
+        /// A task's discussion (42): "Message this task", no As task.
+        case task
     }
 
     let mode: Mode
@@ -185,6 +194,7 @@ struct ComposerPanel: View {
         case .channel(let name): L10n.f("thread_composer_placeholder_channel", "Message #%1$@", name)
         case .directMessage(let name): L10n.f("thread_composer_placeholder_dm", "Message @%1$@", name)
         case .thread: L10n.t("thread_composer_placeholder_reply", "Reply in thread")
+        case .task: L10n.t("ios_task_composer_ph", "Message this task")
         }
     }
 
@@ -290,16 +300,26 @@ struct ComposerPanel: View {
     private var tallJoin: Bool { join != nil && typeSize.isAccessibilitySize }
 
     private var joinPadding: EdgeInsets {
-        guard join != nil else { return EdgeInsets() }
+        guard let join else { return EdgeInsets() }
         return tallJoin
             ? EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12)
-            : EdgeInsets(top: 0, leading: 18, bottom: 0, trailing: 6)
+            : EdgeInsets(top: 0, leading: 18, bottom: 0, trailing: join.showsButton ? 6 : 18)
     }
 
     /// 26 (XIN 5464): one row the size of the collapsed composer: "You're previewing #name" (or
     /// the failure line) and the 36pt pink Join channel. Accessibility sizes: two rows.
     @ViewBuilder private func joinContent(_ join: ComposerJoin) -> some View {
-        if tallJoin {
+        if !join.showsButton {
+            // A line alone (a task's archived channel or older task, 42i): centred, two lines at most.
+            joinMessage(join)
+                .lineLimit(tallJoin ? nil : 2)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: tallJoin ? nil : 48)
+                .padding(.vertical, tallJoin ? 2 : 6)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("composer-readonly-line")
+        } else if tallJoin {
             VStack(spacing: 10) {
                 joinMessage(join)
                     .multilineTextAlignment(.center)
@@ -351,7 +371,7 @@ struct ComposerPanel: View {
             }
             .foregroundStyle(Color.raftDanger)
         } else {
-            Text(L10n.f("ios_join_previewing", "You’re previewing %1$@", join.channelName))
+            Text(join.message ?? L10n.f("ios_join_previewing", "You’re previewing %1$@", join.channelName))
                 .raftFont(.footnote)
                 .foregroundStyle(Color.raftTextSecondary)
         }
@@ -361,7 +381,7 @@ struct ComposerPanel: View {
     /// a spinner and keeps the width.
     private func joinButton(_ join: ComposerJoin, height: CGFloat, fullWidth: Bool) -> some View {
         Button(action: join.join) {
-            Text(L10n.t("thread_action_join_channel", "Join channel"))
+            Text(join.buttonTitle ?? L10n.t("thread_action_join_channel", "Join channel"))
                 .font(.custom(RaftFont.semibold, size: 15, relativeTo: .subheadline))
                 .foregroundStyle(Color.raftInk)
                 .fixedSize()
@@ -372,7 +392,7 @@ struct ComposerPanel: View {
         }
         .buttonStyle(PinkPillButtonStyle())
         .allowsHitTesting(!join.isJoining)
-        .accessibilityLabel(Text(L10n.t("thread_action_join_channel", "Join channel")))
+        .accessibilityLabel(Text(join.buttonTitle ?? L10n.t("thread_action_join_channel", "Join channel")))
         .accessibilityHint(Text(L10n.f("ios_join_hint", "Join %1$@ to send messages", join.channelName)))
         .accessibilityValue(join.isJoining ? Text(L10n.t("ios_join_loading", "Joining")) : Text(verbatim: ""))
         .accessibilityIdentifier("join-channel")
