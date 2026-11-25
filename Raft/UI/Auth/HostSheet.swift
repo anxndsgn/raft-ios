@@ -27,7 +27,7 @@ struct HostCapsule: View {
                 Group {
                     if isCustom {
                         Text(verbatim: value)
-                            .font(.custom(RaftFont.mono, size: 14, relativeTo: .subheadline))
+                            .font(.custom(RaftFont.monoBold, size: 14, relativeTo: .subheadline))
                     } else {
                         Text(verbatim: value)
                             .raftFont(.grotesk(RaftFont.semibold, 15, relativeTo: .subheadline))
