@@ -13,9 +13,10 @@ enum AuthRoute: Hashable {
 @MainActor
 @Observable
 final class AppModel {
-    let core: CoreServices
-    let session: SessionStore
-    let servers: ServerStore
+    /// Rebuilt when the sign-in page switches hosts (`switchHost`).
+    private(set) var core: CoreServices
+    private(set) var session: SessionStore
+    private(set) var servers: ServerStore
     let preferences: AppPreferences
     private(set) var workspace: Workspace?
 
@@ -35,25 +36,94 @@ final class AppModel {
     /// Built once per signed-in person and server; keyed so a change rebuilds it.
     @ObservationIgnored private var workspaceKey: String?
     @ObservationIgnored let webAuthenticator = WebAuthenticator()
+    /// The host choice (Official / Custom) and the debug switch, saved on this device.
+    @ObservationIgnored let environmentStore: EnvironmentStore
     @ObservationIgnored private let network = NetworkMonitor()
     @ObservationIgnored private var toastTask: Task<Void, Never>?
     /// Preview gallery: no network, no socket.
     @ObservationIgnored let isPreview: Bool
 
-    init(core: CoreServices, preferences: AppPreferences = AppPreferences(), isPreview: Bool = false) {
+    init(
+        core: CoreServices,
+        preferences: AppPreferences = AppPreferences(),
+        environmentStore: EnvironmentStore = EnvironmentStore(),
+        isPreview: Bool = false
+    ) {
         self.core = core
+        self.environmentStore = environmentStore
         self.preferences = preferences
         self.isPreview = isPreview
-        session = SessionStore(core: core)
+        let session = SessionStore(core: core)
+        self.session = session
         servers = ServerStore(sessionStore: session)
     }
 
     static func live() -> AppModel {
         KeychainStore().clearIfFreshInstall()
-        return AppModel(core: CoreServices.make(environment: EnvironmentStore().current))
+        let store = EnvironmentStore()
+        #if DEBUG
+        applyHostFromEnvironment(store)
+        #endif
+        return AppModel(core: CoreServices.make(environment: store.current), environmentStore: store)
     }
 
+    #if DEBUG
+    /// `RAFT_CUSTOM_HOST=<web address>,<API address>`: start on that custom host (saved as if
+    /// chosen on the Host sheet, without the check), so a check can begin on a custom host's
+    /// sign-in page without signing out of the official one.
+    private static func applyHostFromEnvironment(_ store: EnvironmentStore) {
+        guard let raw = ProcessInfo.processInfo.environment["RAFT_CUSTOM_HOST"] else { return }
+        let parts = raw.split(separator: ",").map(String.init)
+        guard parts.count == 2,
+              case .success(let web) = HostAddress.normalize(parts[0]),
+              case .success(let api) = HostAddress.normalize(parts[1]) else { return }
+        store.useCustom(web: web, api: api)
+    }
+    #endif
+
     var environment: RaftEnvironment { core.environment }
+
+    // MARK: Host
+
+    /// Switches to `next` (the official host or a verified custom one): saves the choice, then
+    /// rebuilds the core on it. That host's own session, if it has one, is restored from the
+    /// Keychain, so going back to a host you were signed in to goes straight into the app; the
+    /// host left keeps its session for later.
+    func switchHost(to next: RaftEnvironment) async {
+        if next.kind == .custom {
+            environmentStore.useCustom(web: next.webURL, api: Self.customAPIAddress(of: next))
+        } else {
+            environmentStore.useOfficial()
+        }
+        guard next != core.environment, !isPreview else { return }
+        await workspace?.stop()
+        workspace = nil
+        workspaceKey = nil
+        homePath = []
+        activityPath = []
+        settingsPath = []
+        authPath = []
+        tab = .home
+        session.stop()
+        let nextCore = CoreServices.make(environment: next)
+        let nextSession = SessionStore(core: nextCore)
+        // Read the Keychain before showing it: no launch-screen flash while `.restoring`.
+        await nextSession.start()
+        core = nextCore
+        session = nextSession
+        servers = ServerStore(sessionStore: nextSession)
+        syncWorkspace()
+    }
+
+    /// The API address a custom environment was made from (its REST base without `/api/`).
+    nonisolated static func customAPIAddress(of environment: RaftEnvironment) -> URL {
+        var components = URLComponents(url: environment.apiBaseURL, resolvingAgainstBaseURL: false)
+        var path = components?.path ?? ""
+        while path.hasSuffix("/") { path.removeLast() }
+        if path.lowercased().hasSuffix("/api") { path.removeLast(4) }
+        components?.path = path
+        return components?.url ?? environment.apiBaseURL
+    }
 
     // MARK: Lifecycle
 
