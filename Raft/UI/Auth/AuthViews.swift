@@ -51,8 +51,19 @@ struct LoginView: View {
     @State private var showsLegalError = false
     @State private var safariURL: URL?
     @State private var errorHaptic = 0
+    @State private var showsHost = false
     @FocusState private var emailFocused: Bool
     @FocusState private var passwordFocused: Bool
+    @State private var pageRoom: CGFloat = 0
+    @State private var contentHeight: CGFloat = 0
+    @State private var capsuleHeight: CGFloat = 34
+    /// Tighter vertical spacing when the page would not fit above the host capsule otherwise.
+    @State private var compact = false
+
+    /// Space between the host capsule and the page above it.
+    private static let capsuleGap: CGFloat = 12
+    /// How much `compact` takes out of the page's fixed spacing (logo, form, divider).
+    private static let compactSavings: CGFloat = (52 - 16) + (22 - 14) + (32 - 20) + (16 - 10) * 2 + (12 - 4)
 
     private var session: SessionStore { model.session }
 
@@ -71,44 +82,40 @@ struct LoginView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                if session.sessionExpired {
-                    ErrorLine(text: L10n.t("error_session_expired", "Your session expired. Sign in again to continue."))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.top, 12)
-                        .padding(.bottom, -12)
-                        .accessibilityIdentifier("session-expired")
-                }
-                Image("RaftMark")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 64, height: 58)
-                    .padding(.top, 52)
-                    .padding(.bottom, 22)
-                    .accessibilityLabel(Text(verbatim: "Raft"))
-                    .accessibilityAddTraits(.isImage)
-                Text(L10n.t("auth_web_login_button", "Sign in to Raft"))
-                    .raftFont(.authTitle)
-                    .foregroundStyle(Color.raftTextPrimary)
-                    .multilineTextAlignment(.center)
-                    .accessibilityAddTraits(.isHeader)
-                Text(L10n.t("ios_login_subtitle", "Where humans and AI agents build together."))
-                    .raftFont(.callout)
-                    .foregroundStyle(Color.raftTextSecondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.top, 6)
-                form.padding(.top, 32)
-            }
-            .padding(.horizontal, 24)
-            .padding(.bottom, 32)
-            // Signing out is busy too, but the form shows as it will stay (no greyed-out frame).
-            .disabled(session.busy && !model.signingOut)
+        // The page ends above the host capsule, so at rest nothing sits under it: on a short screen
+        // it scrolls (clipped above the capsule) and rests clear at the end. While typing, the
+        // keyboard covers the capsule and the page takes the room down to the keyboard.
+        VStack(spacing: 0) {
+            ScrollView { page }
+                .scrollBounceBehavior(.basedOnSize)
+            Color.clear
+                .frame(height: emailFocused || passwordFocused ? 0 : capsuleHeight + Self.capsuleGap)
+                .accessibilityHidden(true)
         }
-        .scrollBounceBehavior(.basedOnSize)
+        .background {
+            // The room above the capsule with the keyboard down, so typing never changes the spacing.
+            Color.clear
+                .ignoresSafeArea(.keyboard, edges: .bottom)
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
+                    pageRoom = height
+                    updateCompact()
+                }
+        }
         .background(Color.raftCanvas.ignoresSafeArea())
+        .overlay(alignment: .bottom) {
+            // Its own layer that ignores the keyboard: the keyboard covers it rather than lifting it.
+            HostCapsule(environment: model.environment) { showsHost = true }
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { capsuleHeight = $0; updateCompact() }
+                .padding(.horizontal, 24)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+                .ignoresSafeArea(.keyboard, edges: .bottom)
+                .disabled(session.busy)
+        }
         .toolbar(.hidden, for: .navigationBar)
         .safariSheet($safariURL)
+        .sheet(isPresented: $showsHost) {
+            HostSheet(current: model.environment, saved: model.environmentStore.customAddresses)
+        }
         .sensoryFeedback(.error, trigger: errorHaptic)
         .onChange(of: session.failure) { _, failure in
             guard let failure else { return }
@@ -121,6 +128,51 @@ struct LoginView: View {
         }
         .onChange(of: email) { clearError() }
         .onChange(of: password) { clearError() }
+    }
+
+    /// Compact when the page at its regular spacing would not fit the viewport. Measured against the
+    /// regular height either way, so the switch cannot flip back and forth.
+    private func updateCompact() {
+        guard pageRoom > 0, contentHeight > 0 else { return }
+        let regular = contentHeight + (compact ? Self.compactSavings : 0)
+        let wants = regular > pageRoom - capsuleHeight - Self.capsuleGap + 0.5
+        if wants != compact { compact = wants }
+    }
+
+    private var page: some View {
+        VStack(spacing: 0) {
+            if session.sessionExpired {
+                ErrorLine(text: L10n.t("error_session_expired", "Your session expired. Sign in again to continue."))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 12)
+                    .padding(.bottom, -12)
+                    .accessibilityIdentifier("session-expired")
+            }
+            Image("RaftMark")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 64, height: 58)
+                .padding(.top, compact ? 16 : 52)
+                .padding(.bottom, compact ? 14 : 22)
+                .accessibilityLabel(Text(verbatim: "Raft"))
+                .accessibilityAddTraits(.isImage)
+            Text(L10n.t("auth_web_login_button", "Sign in to Raft"))
+                .raftFont(.authTitle)
+                .foregroundStyle(Color.raftTextPrimary)
+                .multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader)
+            Text(L10n.t("ios_login_subtitle", "Where humans and AI agents build together."))
+                .raftFont(.callout)
+                .foregroundStyle(Color.raftTextSecondary)
+                .multilineTextAlignment(.center)
+                .padding(.top, 6)
+            form.padding(.top, compact ? 20 : 32)
+        }
+        .padding(.horizontal, 24)
+        .padding(.bottom, compact ? 4 : 12)
+        // Signing out is busy too, but the form shows as it will stay (no greyed-out frame).
+        .disabled(session.busy && !model.signingOut)
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { contentHeight = $0; updateCompact() }
     }
 
     private func clearError() {
@@ -181,12 +233,12 @@ struct LoginView: View {
             PrimaryButton(title: L10n.t("auth_action_sign_in", "Sign in"), isLoading: session.busy && !model.signingOut, action: submit)
                 .padding(.top, 14)
                 .accessibilityIdentifier("sign-in-button")
-            orDivider.padding(.vertical, 16)
+            orDivider.padding(.vertical, compact ? 10 : 16)
             SecondaryButton(title: L10n.t("settings_step_up_web_continue", "Continue in browser"), systemImage: "safari") {
                 Task { await session.signInWithBrowser(using: model.webAuthenticator) }
             }
             .accessibilityIdentifier("browser-sign-in")
-            Text(L10n.t("ios_browser_hint", "Opens app.raft.build in a secure browser sheet"))
+            Text(L10n.f("ios_browser_hint", "Opens %1$@ in a secure browser sheet", model.environment.webDisplayHost))
                 .raftFont(.caption)
                 .foregroundStyle(Color.raftTextTertiary)
                 .frame(maxWidth: .infinity)

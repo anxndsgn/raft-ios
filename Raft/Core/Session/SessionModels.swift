@@ -154,23 +154,25 @@ struct StoredSession: Sendable, Hashable, Codable, CustomStringConvertible, Cust
     }
 }
 
-/// Keychain layout: one session per environment plus one installation id for the app.
+/// Keychain layout: one session per host (`RaftEnvironment.sessionKey`: `session.production`,
+/// `session.staging`, `session.custom.<api base>`) plus one installation id for the app. Switching
+/// hosts leaves the other hosts' sessions where they are.
 struct SessionVault: Sendable {
     let secure: any SecureStore
 
-    static func sessionKey(_ environment: RaftEnvironment.Kind) -> String { "session.\(environment.rawValue)" }
+    static func sessionKey(_ environment: RaftEnvironment) -> String { environment.sessionKey }
     static let installationKey = "installation-id"
 
-    func load(_ environment: RaftEnvironment.Kind) -> StoredSession? {
+    func load(_ environment: RaftEnvironment) -> StoredSession? {
         guard let data = try? secure.data(for: Self.sessionKey(environment)) else { return nil }
         return try? JSONDecoder().decode(StoredSession.self, from: data)
     }
 
-    func save(_ session: StoredSession, environment: RaftEnvironment.Kind) throws {
+    func save(_ session: StoredSession, environment: RaftEnvironment) throws {
         try secure.set(try JSONEncoder().encode(session), for: Self.sessionKey(environment))
     }
 
-    func clear(_ environment: RaftEnvironment.Kind) {
+    func clear(_ environment: RaftEnvironment) {
         try? secure.remove(Self.sessionKey(environment))
     }
 

@@ -18,7 +18,7 @@ struct CoreServices: Sendable {
     ) -> CoreServices {
         let transport = HTTPTransport(session: urlSession, appInfo: appInfo, environment: { environment })
         let session = SessionManager(
-            environment: environment.kind,
+            environment: environment,
             store: SessionVault(secure: secure),
             refresher: HTTPTokenRefresher(transport: transport)
         )
