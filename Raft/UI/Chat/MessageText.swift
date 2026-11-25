@@ -11,6 +11,9 @@ struct ChipAttribute: TextAttribute {
         case reference
         /// Inline code: fill only.
         case code
+        /// A task ref (`#12`, `#ship-mobile:#12`, §15.8): the status's soft fill, ink ring; nil
+        /// while the status loads.
+        case task(TaskStatus?)
     }
 
     var kind: Kind
@@ -60,6 +63,10 @@ struct ChipTextRenderer: TextRenderer {
         case .channel: .raftChannelChip
         case .reference: .raftRefChip
         case .code: dark ? Color(hex: 0x32322F) : Color(hex: 0xF3F3F3)
+        case .task(let status?): status.softFill
+        // Loading: the neutral ref fill. In dark the chip's text is light (`raftTextPrimary`, the
+        // link tint), so the neutral is the dark fill there.
+        case .task(nil): dark ? TaskStatus.unknown.softFill : .raftRefChip
         }
     }
 }
@@ -75,19 +82,42 @@ struct MessageText: View {
     var font: RaftFont?
     var color: Color = .raftTextPrimary
     var lineLimit: Int?
+    /// Task refs become status chips that open the task (§15.8); nil: plain `#482` chips.
+    var taskRefs: TaskRefLookup?
+    /// The colour of links and task chips' text; nil: `color`.
+    var linkColor: Color?
 
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.openURL) private var openURL
     @AppStorage(MessageTextSize.storageKey) private var level: MessageTextSize = defaultMessageTextSize
     @ScaledMetric(relativeTo: .body) private var scaledBody: CGFloat = 17
 
     var body: some View {
         let font = self.font ?? level.bodyFont(scale: scaledBody / 17)
-        MessageTextBuilder(content: content, mentions: mentions, currentUserId: currentUserId, channelNames: channelNames, font: font, color: color)
+        var builder = MessageTextBuilder(content: content, mentions: mentions, currentUserId: currentUserId, channelNames: channelNames, font: font, color: color)
+        builder.taskRefs = taskRefs
+        builder.dark = scheme == .dark
+        builder.displayScale = displayScale
+        return builder
             .text
             .lineSpacing(font.lineSpacing)
             .lineLimit(lineLimit)
             .textRenderer(ChipTextRenderer(dark: scheme == .dark))
-            .tint(color)
+            .tint(linkColor ?? color)
+            .task(id: taskRefs.map { "\($0.scopeChannelId ?? "")|\(content)" }) {
+                guard let taskRefs, let store = taskRefs.store else { return }
+                for ref in MessageTextBuilder.taskRefs(in: content, lookup: taskRefs) where store.status(channelId: ref.channelId, number: ref.number) == nil {
+                    store.resolveRef(channelId: ref.channelId, number: ref.number)
+                }
+            }
+            .accessibilityActions {
+                if let taskRefs {
+                    ForEach(MessageTextBuilder.taskRefs(in: content, lookup: taskRefs), id: \.self) { ref in
+                        Button(taskRefs.accessibilityLabel(ref)) { openURL(ref.url) }
+                    }
+                }
+            }
     }
 }
 
@@ -101,6 +131,11 @@ struct MessageTextBuilder {
     /// False for one-line previews (Home Unread cards, Activity rows): code, `#482` refs,
     /// channels and `@you` render as plain text there; pills only appear in the chat body.
     var pills: Bool = true
+    /// Task refs become status chips linking to the task; nil: `#482` stays a stone chip.
+    var taskRefs: TaskRefLookup?
+    /// For the task chips' status square bitmap.
+    var dark = false
+    var displayScale: CGFloat = 3
 
     /// Mono pills (code, `#482`): 13pt next to 17pt body text, in step with the text size level.
     /// `font.size` is the unscaled level size; the pills' `relativeTo` adds Dynamic Type.
@@ -112,7 +147,7 @@ struct MessageTextBuilder {
     /// chip leave its leading pad on the previous line, drawn as an empty ring.
     private var thin: String { "\u{202F}" }
 
-    var text: Text {
+    @MainActor var text: Text {
         // Agents often end a message with blank lines; they would show as empty space.
         let content = self.content.trimmingCharacters(in: .whitespacesAndNewlines)
         let parsed = (try? AttributedString(
@@ -143,19 +178,56 @@ struct MessageTextBuilder {
         return result
     }
 
-    private func base(_ text: String, strong: Bool) -> Text {
-        Text(verbatim: text)
-            .font(strong ? font.weighted(.bold, groteskName: RaftFont.bold) : font.font)
-            .tracking(font.tracking)
-            .foregroundStyle(color)
+    /// The runs of `content` that are plain text (not code, not links), as `text` reads them.
+    static func plainRuns(_ content: String, pills: Bool = true) -> [String] {
+        let content = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parsed = (try? AttributedString(
+            markdown: content,
+            options: .init(allowsExtendedAttributes: false, interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible)
+        )) ?? AttributedString(content)
+        return parsed.runs.compactMap { run in
+            let intent = run.inlinePresentationIntent ?? []
+            if (intent.contains(.code) && pills) || run.link != nil { return nil }
+            return String(parsed[run.range].characters)
+        }
     }
 
-    /// Splits `@mentions` and `#channels` out of plain text.
-    private func tokens(_ piece: String, strong: Bool) -> Text {
-        var result = Text(verbatim: "")
+    /// The task refs `content` shows as task chips, in order, without repeats.
+    static func taskRefs(in content: String, lookup: TaskRefLookup) -> [TaskRefTarget] {
+        var result: [TaskRefTarget] = []
+        for run in plainRuns(content) {
+            for segment in segments(run) {
+                let target: TaskRefTarget?
+                switch segment {
+                case .sigil("#", let word):
+                    target = TaskRefSyntax.number(word).flatMap { n in lookup.scopeChannelId.map { TaskRefTarget(channelId: $0, number: n, label: "#" + word) } }
+                case .qualifiedTask(let channel, let number):
+                    target = lookup.channelId(named: channel).map { TaskRefTarget(channelId: $0, number: number, label: "#\(channel):#\(number)") }
+                default:
+                    target = nil
+                }
+                if let target, !result.contains(target) { result.append(target) }
+            }
+        }
+        return result
+    }
+
+    /// One piece of plain text split at `@` / `#` words (at a word boundary) and `#channel:#12`.
+    enum Segment: Equatable {
+        case text(String)
+        /// `@word` / `#word`: a chip when `classify` takes it, else plain text.
+        case sigil(Character, String)
+        /// `#channel:#12`: task 12 of `#channel`.
+        case qualifiedTask(channel: String, number: Int)
+    }
+
+    static func segments(_ piece: String) -> [Segment] {
+        var result: [Segment] = []
         var buffer = ""
+        func flush() {
+            if !buffer.isEmpty { result.append(.text(buffer)); buffer = "" }
+        }
         var index = piece.startIndex
-        let mentionNames = Dictionary(mentions.map { ($0.name.lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
         while index < piece.endIndex {
             let character = piece[index]
             let atBoundary = index == piece.startIndex || piece[piece.index(before: index)].isWhitespace || "([{".contains(piece[piece.index(before: index)])
@@ -165,9 +237,15 @@ struct MessageTextBuilder {
                 // A trailing dot ends the sentence, not the name.
                 while end > piece.index(after: index), piece[piece.index(before: end)] == "." { end = piece.index(before: end) }
                 let word = String(piece[piece.index(after: index)..<end])
-                if !word.isEmpty, let chip = classify(character, word, mentionNames) {
-                    if !buffer.isEmpty { result = result + base(buffer, strong: strong); buffer = "" }
-                    result = result + chip
+                if character == "#", case let (number, after)? = TaskRefSyntax.qualified(channel: word, in: piece, from: end) {
+                    flush()
+                    result.append(.qualifiedTask(channel: word, number: number))
+                    index = after
+                    continue
+                }
+                if !word.isEmpty {
+                    flush()
+                    result.append(.sigil(character, word))
                     index = end
                     continue
                 }
@@ -175,11 +253,82 @@ struct MessageTextBuilder {
             buffer.append(character)
             index = piece.index(after: index)
         }
-        if !buffer.isEmpty { result = result + base(buffer, strong: strong) }
+        flush()
         return result
     }
 
-    private func classify(_ sigil: Character, _ word: String, _ mentionNames: [String: MessageMention]) -> Text? {
+    private func base(_ text: String, strong: Bool) -> Text {
+        Text(verbatim: text)
+            .font(strong ? font.weighted(.bold, groteskName: RaftFont.bold) : font.font)
+            .tracking(font.tracking)
+            .foregroundStyle(color)
+    }
+
+    /// Splits `@mentions`, `#channels` and task refs out of plain text.
+    @MainActor private func tokens(_ piece: String, strong: Bool) -> Text {
+        var result = Text(verbatim: "")
+        var buffer = ""
+        let mentionNames = Dictionary(mentions.map { ($0.name.lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
+        func flush() {
+            if !buffer.isEmpty { result = result + base(buffer, strong: strong); buffer = "" }
+        }
+        for segment in Self.segments(piece) {
+            switch segment {
+            case .text(let text):
+                buffer += text
+            case .sigil(let sigil, let word):
+                if let chip = classify(sigil, word, mentionNames) {
+                    flush()
+                    result = result + chip
+                } else {
+                    buffer += String(sigil) + word
+                }
+            case .qualifiedTask(let channel, let number):
+                let label = "#\(channel):#\(number)"
+                guard pills else {
+                    buffer += label
+                    continue
+                }
+                flush()
+                if let taskRefs, let channelId = taskRefs.channelId(named: channel) {
+                    result = result + taskChip(TaskRefTarget(channelId: channelId, number: number, label: label), taskRefs)
+                } else {
+                    result = result + referenceChip(label)
+                }
+            }
+        }
+        flush()
+        return result
+    }
+
+    private func referenceChip(_ label: String) -> Text {
+        Text(verbatim: thin + label + thin)
+            .font(.custom(RaftFont.monoBold, size: monoSize, relativeTo: font.relativeTo))
+            .foregroundStyle(Color.raftInk)
+            .customAttribute(ChipAttribute(kind: .reference))
+    }
+
+    /// `[■ #12]`: the status square (a clear one while loading, so the width holds), then the
+    /// label; the text runs link to the task (`TaskRefLink`), which the chat's `openURL` opens.
+    @MainActor private func taskChip(_ target: TaskRefTarget, _ lookup: TaskRefLookup) -> Text {
+        let status = lookup.status(channelId: target.channelId, number: target.number)
+        let chip = ChipAttribute(kind: .task(status))
+        let mono = Font.custom(RaftFont.monoBold, size: monoSize, relativeTo: font.relativeTo)
+        func linked(_ text: String) -> Text {
+            var value = AttributedString(text)
+            value.link = target.url
+            return Text(value).font(mono).customAttribute(chip)
+        }
+        let image = TaskRefChipImage.image(status: status, dark: dark, scale: displayScale)
+        // The square's centre on the digits' centre (about 0.35 em above the baseline).
+        let offset = monoSize * 0.35 - image.size.height / 2
+        let square = Text(Image(uiImage: image).renderingMode(.original))
+            .baselineOffset(offset)
+            .customAttribute(chip)
+        return linked(thin) + square + linked(target.label + thin)
+    }
+
+    @MainActor private func classify(_ sigil: Character, _ word: String, _ mentionNames: [String: MessageMention]) -> Text? {
         if sigil == "@" {
             let mention = mentionNames[word.lowercased()]
             let isMe = mention.map { $0.id == currentUserId } ?? false
@@ -196,10 +345,10 @@ struct MessageTextBuilder {
         }
         guard pills else { return nil }
         if word.allSatisfy(\.isNumber) {
-            return Text(verbatim: thin + "#" + word + thin)
-                .font(.custom(RaftFont.monoBold, size: monoSize, relativeTo: font.relativeTo))
-                .foregroundStyle(Color.raftInk)
-                .customAttribute(ChipAttribute(kind: .reference))
+            if let taskRefs, let number = TaskRefSyntax.number(word), let scope = taskRefs.scopeChannelId {
+                return taskChip(TaskRefTarget(channelId: scope, number: number, label: "#" + word), taskRefs)
+            }
+            return referenceChip("#" + word)
         }
         guard channelNames.contains(word.lowercased()) else { return nil }
         return Text(verbatim: thin + "#" + word + thin)

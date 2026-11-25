@@ -166,6 +166,8 @@ private struct Fixtures {
                 .messageSearch,
                 .conversation(ConversationRef(channelId: "c-mobile", title: "ship-mobile", kind: .channel, focusMessageId: "m4")),
             ]
+        case _ where TaskPreviewGalleryWP4.screens.contains(screen):
+            TaskPreviewGalleryWP4.install(screen, model: model, workspace: workspace)
         default:
             break
         }
