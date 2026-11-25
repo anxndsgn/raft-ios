@@ -134,9 +134,9 @@ struct TestCore {
         self.server = server
         secure = InMemorySecureStore()
         let store = SessionVault(secure: secure)
-        if let existing { try? store.save(existing, environment: server.environment.kind) }
+        if let existing { try? store.save(existing, environment: server.environment) }
         let transport = server.transport
-        session = SessionManager(environment: server.environment.kind, store: store, refresher: HTTPTokenRefresher(transport: transport))
+        session = SessionManager(environment: server.environment, store: store, refresher: HTTPTokenRefresher(transport: transport))
         sleeps = SleepRecorder()
         var client = RaftHTTPClient(transport: transport, credentials: session)
         client.sleep = sleeps.sleep

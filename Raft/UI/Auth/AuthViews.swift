@@ -51,6 +51,7 @@ struct LoginView: View {
     @State private var showsLegalError = false
     @State private var safariURL: URL?
     @State private var errorHaptic = 0
+    @State private var showsHost = false
     @FocusState private var emailFocused: Bool
     @FocusState private var passwordFocused: Bool
 
@@ -101,14 +102,26 @@ struct LoginView: View {
                 form.padding(.top, 32)
             }
             .padding(.horizontal, 24)
-            .padding(.bottom, 32)
+            // Room for the host capsule (34 high, at the bottom of the safe area).
+            .padding(.bottom, 32 + 34)
             // Signing out is busy too, but the form shows as it will stay (no greyed-out frame).
             .disabled(session.busy && !model.signingOut)
         }
         .scrollBounceBehavior(.basedOnSize)
         .background(Color.raftCanvas.ignoresSafeArea())
+        .overlay(alignment: .bottom) {
+            // Its own layer that ignores the keyboard: the keyboard covers it rather than lifting it.
+            HostCapsule(environment: model.environment) { showsHost = true }
+                .padding(.horizontal, 24)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+                .ignoresSafeArea(.keyboard, edges: .bottom)
+                .disabled(session.busy)
+        }
         .toolbar(.hidden, for: .navigationBar)
         .safariSheet($safariURL)
+        .sheet(isPresented: $showsHost) {
+            HostSheet(current: model.environment, saved: model.environmentStore.customAddresses)
+        }
         .sensoryFeedback(.error, trigger: errorHaptic)
         .onChange(of: session.failure) { _, failure in
             guard let failure else { return }
@@ -186,7 +199,7 @@ struct LoginView: View {
                 Task { await session.signInWithBrowser(using: model.webAuthenticator) }
             }
             .accessibilityIdentifier("browser-sign-in")
-            Text(L10n.t("ios_browser_hint", "Opens app.raft.build in a secure browser sheet"))
+            Text(L10n.f("ios_browser_hint", "Opens %1$@ in a secure browser sheet", model.environment.webDisplayHost))
                 .raftFont(.caption)
                 .foregroundStyle(Color.raftTextTertiary)
                 .frame(maxWidth: .infinity)

@@ -1628,13 +1628,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Opens app.raft.build in a secure browser sheet"
+            "value" : "Opens %1$@ in a secure browser sheet"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在安全的浏览器窗口中打开 app.raft.build"
+            "value" : "在安全的浏览器窗口中打开 %1$@"
           }
         }
       }
@@ -1959,6 +1959,366 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "忘记密码？"
+          }
+        }
+      }
+    },
+    "ios_host_a11y_hint" : {
+      "comment" : "gen-strings: Raft/UI/Auth/HostSheet.swift",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens host settings"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开服务地址设置"
+          }
+        }
+      }
+    },
+    "ios_host_a11y_label" : {
+      "comment" : "gen-strings: Raft/UI/Auth/HostSheet.swift",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Host, %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务地址，%1$@"
+          }
+        }
+      }
+    },
+    "ios_host_api_address" : {
+      "comment" : "gen-strings: Raft/UI/Auth/HostSheet.swift",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API address"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "API 地址"
+          }
+        }
+      }
+    },
+    "ios_host_api_address_hint" : {
+      "comment" : "gen-strings: Raft/UI/Auth/HostSheet.swift",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Where the app sends requests. Ask whoever runs your host if you’re not sure."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 向这个地址发请求。不确定就问管理这个服务的人。"
+          }
+        }
+      }
+    },
+    "ios_host_apple_note" : {
+      "comment" : "gen-strings: Raft/UI/Auth/HostSheet.swift",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in with Apple works on the official host only."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 Apple 登录只支持官方服务地址。"
+          }
+        }
+      }
+    },
+    "ios_host_connect" : {
+      "comment" : "gen-strings: Raft/UI/Auth/HostSheet.swift",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect and save"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接并保存"
+          }
+        }
+      }
+    },
+    "ios_host_connecting" : {
+      "comment" : "gen-strings: Raft/UI/Auth/HostSheet.swift",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connecting…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在连接…"
+          }
+        }
+      }
+    },
+    "ios_host_custom" : {
+      "comment" : "gen-strings: Raft/UI/Auth/HostSheet.swift",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Custom"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自定义"
+          }
+        }
+      }
+    },
+    "ios_host_done" : {
+      "comment" : "gen-strings: Raft/UI/Auth/HostSheet.swift",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完成"
+          }
+        }
+      }
+    },
+    "ios_host_error_empty" : {
+      "comment" : "gen-strings: Raft/UI/Auth/HostSheet.swift",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter an address."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请填写地址。"
+          }
+        }
+      }
+    },
+    "ios_host_error_format" : {
+      "comment" : "gen-strings: Raft/UI/Auth/HostSheet.swift",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That doesn’t look like a web address. Start with https://."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "地址格式不对，请以 https:// 开头。"
+          }
+        }
+      }
+    },
+    "ios_host_error_not_raft" : {
+      "comment" : "gen-strings: Raft/UI/Auth/HostSheet.swift",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That address isn’t a Raft host. Check the API address."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个地址不是 Raft 服务，请检查 API 地址。"
+          }
+        }
+      }
+    },
+    "ios_host_error_tls" : {
+      "comment" : "gen-strings: Raft/UI/Auth/HostSheet.swift",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t make a secure connection to that address."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法与这个地址建立安全连接。"
+          }
+        }
+      }
+    },
+    "ios_host_error_unreachable" : {
+      "comment" : "gen-strings: Raft/UI/Auth/HostSheet.swift",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t reach that address. Check the address and your connection, then try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连不上这个地址。请检查地址和网络后再试。"
+          }
+        }
+      }
+    },
+    "ios_host_footer" : {
+      "comment" : "gen-strings: Raft/UI/Auth/HostSheet.swift",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved on this iPhone only. Official and custom hosts keep separate sign-ins, so switching back won’t sign you out."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只保存在这台 iPhone 上。官方和自定义的登录状态各自保留，切回来不用重新登录。"
+          }
+        }
+      }
+    },
+    "ios_host_limits" : {
+      "comment" : "gen-strings: Raft/UI/Auth/HostSheet.swift",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Email sign-in works on any host. Browser sign-in needs your host to allow returning to the app."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "邮箱登录在任何服务地址都能用。浏览器登录需要你的服务允许跳回 App。"
+          }
+        }
+      }
+    },
+    "ios_host_official" : {
+      "comment" : "gen-strings: Raft/UI/Auth/HostSheet.swift",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Official"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "官方"
+          }
+        }
+      }
+    },
+    "ios_host_title" : {
+      "comment" : "gen-strings: Raft/UI/Auth/HostSheet.swift",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Host"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务地址"
+          }
+        }
+      }
+    },
+    "ios_host_web_address" : {
+      "comment" : "gen-strings: Raft/UI/Auth/HostSheet.swift",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Web address"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网页地址"
+          }
+        }
+      }
+    },
+    "ios_host_web_address_hint" : {
+      "comment" : "gen-strings: Raft/UI/Auth/HostSheet.swift",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The address you open Raft at in a browser."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你在浏览器里打开 Raft 的地址。"
           }
         }
       }

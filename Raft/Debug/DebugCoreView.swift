@@ -45,7 +45,7 @@ struct DebugCoreView: View {
                 get: { model.environmentKind },
                 set: { kind in Task { await model.switchEnvironment(to: kind) } }
             )) {
-                ForEach(RaftEnvironment.Kind.allCases, id: \.self) { kind in
+                ForEach(RaftEnvironment.Kind.builtIn, id: \.self) { kind in
                     Text(verbatim: RaftEnvironment.of(kind).displayName).tag(kind)
                 }
             }

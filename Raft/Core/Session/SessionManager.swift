@@ -75,7 +75,7 @@ struct HTTPTokenRefresher: TokenRefreshing {
 ///   `X-Slock-Auth-Refresh-Attempt-Id`, which the server answers from its receipt.
 /// - Refused refresh: the session is cleared and `.expired` is published.
 actor SessionManager: CredentialProvider {
-    let environment: RaftEnvironment.Kind
+    let environment: RaftEnvironment
     private let store: SessionVault
     private let refresher: any TokenRefreshing
     private let installationId: String
@@ -86,7 +86,7 @@ actor SessionManager: CredentialProvider {
     /// Refresh attempts made (tests and diagnostics).
     private(set) var refreshCount = 0
 
-    init(environment: RaftEnvironment.Kind, store: SessionVault, refresher: any TokenRefreshing) {
+    init(environment: RaftEnvironment, store: SessionVault, refresher: any TokenRefreshing) {
         self.environment = environment
         self.store = store
         self.refresher = refresher
