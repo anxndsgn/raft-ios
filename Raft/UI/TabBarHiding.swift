@@ -556,12 +556,31 @@ private enum BarVisual {
         view.layer.mask = mask
     }
 
+    /// Ends the bar's appearance animations (the blur-in of a bar shown again) so it is simply
+    /// there. Only animations that end: the bar also runs open-ended ones that are part of how
+    /// it looks at rest, and those stay. The selection lens's punch-out (`DestOutView`, which
+    /// cuts the glass and icons under the lens) follows the lens by such an animation from a
+    /// frame left on the first item: stripped, the hole sat on the first tab (Duo folded:
+    /// Home's icon gone after a push from a chat page in another tab, the selected icon faded,
+    /// the capsule's glass missing).
     static func removeAnimations(_ view: UIView) {
         func strip(_ layer: CALayer) {
-            layer.removeAllAnimations()
+            for key in layer.animationKeys() ?? [] {
+                guard let animation = layer.animation(forKey: key), endsOnItsOwn(animation) else { continue }
+                layer.removeAnimation(forKey: key)
+            }
             layer.sublayers?.forEach(strip)
         }
         strip(view.layer)
+    }
+
+    /// An animation that finishes and goes away: not one kept on the layer (`isRemovedOnCompletion`
+    /// false) or one that never ends (repeats forever, or a duration no transition has).
+    private static func endsOnItsOwn(_ animation: CAAnimation) -> Bool {
+        guard animation.isRemovedOnCompletion else { return false }
+        if animation.repeatCount == .infinity || animation.repeatDuration == .infinity { return false }
+        if animation.duration >= 1_000 || animation.speed == 0 { return false }
+        return true
     }
 
     static func reset(_ view: UIView) {
