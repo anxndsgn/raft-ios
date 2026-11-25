@@ -86,6 +86,8 @@ private struct RaftNavigationTitle<Trailing: View>: ViewModifier {
                 // scroll edge); with horizontal bars it floats over the content (Colo 5725) and
                 // the soft edge fades content under the status bar.
                 .scrollEdgeEffectHidden(glass && vertical, for: .top)
+                // The plain title's block: the soft edge fades content scrolled under it.
+                .scrollEdgeEffectStyle(vertical && !glass ? .soft : nil, for: .top)
                 .floatingGlassHeader(glass && !vertical, topInset: $topInset, title: { navTitle }, trailing: trailing, accessory: { EmptyView() })
         }
     }
@@ -548,9 +550,20 @@ struct TopTitleBlock<Title: View>: View {
     /// (82 on the Duo folded, which no bar can give back). The block moves up into that row so its
     /// bottom, the subtitle's, is where the content starts: no blank band under the title, and
     /// the soft edge ends at the subtitle. Never higher than the window's safe-area top (taller
-    /// titles at large Dynamic Type push the content down instead). Measured before this
-    /// padding: no feedback.
-    private var lift: CGFloat { min(max(insets.windowTop - insets.originY, -height), 0) }
+    /// titles at large Dynamic Type push the content down instead).
+    /// Once the page scrolls, the system drops the bar's row from the page's top safe area (Duo
+    /// folded: 82 → 24) though the bar stays where it was, and the block's origin follows. The
+    /// block keeps its place, below the bar's row rather than its own origin, so the title
+    /// stays put and the content's top inset with it (the soft edge still ends at the
+    /// subtitle); before, it went up to the screen's top and over the content. The origin comes
+    /// from SwiftUI's layout (the reader's UIView is not laid out again when only its position
+    /// changes) and is measured before this padding: no feedback.
+    private var lift: CGFloat {
+        let origin = origin ?? insets.originY
+        let anchor = max(origin, insets.navigationBarBottom ?? origin)
+        return min(max(insets.windowTop, anchor - height), anchor) - origin
+    }
+    @State private var origin: CGFloat?
 
     /// Set by the page's `topTitleOverlay`: the title is drawn there, over the page, and this
     /// block only holds its place.
@@ -565,6 +578,9 @@ struct TopTitleBlock<Title: View>: View {
             .ignoresSafeArea(.container, edges: .horizontal)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             .padding(.top, lift)
+            // The padding grows the block from its origin (or shrinks it there), so this never
+            // feeds back.
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY.rounded() } action: { origin = $0 }
             .background(alignment: .top) {
                 BarInsetsReader { insets = $0 }
                     .frame(height: 1)

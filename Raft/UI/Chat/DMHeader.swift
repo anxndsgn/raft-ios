@@ -194,6 +194,10 @@ struct BarInsets: Equatable {
     /// The top of the horizontal navigation bar in the window (the status bar's bottom), when
     /// there is one. The window's safe-area top already includes the bar itself.
     var navigationBarTop: CGFloat?
+    /// The bottom of that navigation bar in the window, horizontal or not (Duo folded with the
+    /// vertical bar: the empty 58pt band ends at 82). Unlike the page's top safe area it stays
+    /// put while the page scrolls.
+    var navigationBarBottom: CGFloat?
     /// The bar's top in the window (before its own top padding).
     var originY: CGFloat = 20
 }
@@ -235,14 +239,14 @@ struct BarInsetsReader: UIViewRepresentable {
             DispatchQueue.main.async { [weak self] in self?.measure() }
         }
 
-        /// The navigation bar's top in the window, if this view is under a shown navigation bar.
-        private func navigationBarTop(in window: UIWindow) -> CGFloat? {
+        /// The navigation bar's frame in the window, if this view is under a shown navigation bar.
+        private func navigationBarFrame(in window: UIWindow) -> CGRect? {
             var responder: UIResponder? = self
             while let r = responder {
                 if let vc = r as? UIViewController, let nav = vc.navigationController {
                     let bar = nav.navigationBar
                     guard !nav.isNavigationBarHidden, !bar.isHidden, bar.bounds.height > 0 else { return nil }
-                    return bar.convert(bar.bounds, to: window).minY.rounded()
+                    return bar.convert(bar.bounds, to: window)
                 }
                 responder = r.next
             }
@@ -260,11 +264,13 @@ struct BarInsetsReader: UIViewRepresentable {
             let left = max(frame.minX - bounds.minX, safe.left - inWindow.minX, 0)
             let right = max(bounds.maxX - frame.maxX, safe.right - (window.bounds.maxX - inWindow.maxX), 0)
             let rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
+            let bar = navigationBarFrame(in: window)
             let value = BarInsets(
                 leading: (rtl ? right : left).rounded(),
                 trailing: (rtl ? left : right).rounded(),
                 windowTop: window.safeAreaInsets.top,
-                navigationBarTop: navigationBarTop(in: window),
+                navigationBarTop: bar.map { $0.minY.rounded() },
+                navigationBarBottom: bar.map { $0.maxY.rounded() },
                 originY: inWindow.minY.rounded()
             )
             guard value != last else { return }
