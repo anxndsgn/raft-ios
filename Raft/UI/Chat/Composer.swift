@@ -267,8 +267,10 @@ struct ComposerPanel: View {
             } else {
                 let tray = expanded && !model.attachments.isEmpty
                 if tray {
+                    // Full panel width: the tray's own content margins inset the thumbnails to
+                    // the field's text (16), so they scroll out to the panel's edge.
                     AttachmentTray(model: model, retry: retryUpload)
-                        .padding(EdgeInsets(top: 10, leading: 16, bottom: 8, trailing: 10))
+                        .padding(EdgeInsets(top: 10, leading: 0, bottom: 8, trailing: 0))
                         .transition(.opacity)
                 }
                 // +, field, As task and send are always laid out together against the panel's
@@ -699,28 +701,42 @@ private struct ComposerBarInsets: ViewModifier {
 struct AttachmentTray: View {
     @Bindable var model: ComposerModel
     let retry: (UUID) -> Void
+    @Environment(\.colorScheme) private var scheme
 
+    /// The composer field's text inset (`ComposerLayout`, expanded): the first thumbnail lines up
+    /// with the text under it.
+    static let textInset: CGFloat = 16
+
+    /// §13 (Colo, XIN 5820): leading-aligned, one image too. A horizontal scroll view centres
+    /// content narrower than itself, so the content is aligned to the leading edge
+    /// (`.alignment` anchor) and the view itself fills the width from the leading edge. The 8pt
+    /// above and the trailing margin leave room for the ✕, which overhangs its tile by 6pt
+    /// (the scroll view clips at its bounds).
     var body: some View {
         HStack(spacing: 8) {
             ScrollView(.horizontal) {
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
                     ForEach(model.attachments) { item in
                         tile(item)
                     }
                 }
                 .padding(.top, 8)
-                .padding(.trailing, 8)
             }
             .scrollIndicators(.hidden)
+            .contentMargins(.horizontal, Self.textInset, for: .scrollContent)
+            .defaultScrollAnchor(.leading, for: .alignment)
+            .frame(maxWidth: .infinity, alignment: .leading)
             if model.isUploading {
                 ProgressView().controlSize(.mini).tint(.raftInk)
+                    .padding(.trailing, 10)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.bottom, 10)
         .overlay(alignment: .bottom) {
             Rectangle().fill(Color.raftHairline).frame(height: 0.5)
+                .padding(.horizontal, 10)
         }
-        .padding(.leading, -6)
     }
 
     @ViewBuilder private func tile(_ item: ComposerModel.DraftAttachment) -> some View {
@@ -743,16 +759,23 @@ struct AttachmentTray: View {
                     retry(item.id)
                 } label: {
                     VStack(spacing: 2) {
-                        Image(systemName: "exclamationmark.circle").font(.system(size: 16, weight: .semibold))
-                        Text(L10n.t("thread_composer_attachment_upload_failed", "Upload failed"))
-                            .font(.custom(RaftFont.semibold, size: 10, relativeTo: .caption2))
+                        Image(systemName: "exclamationmark.circle").font(.system(size: 18, weight: .semibold))
+                        // The short word fits a 64pt tile; the full "Upload failed" is the label.
+                        Text(L10n.t("ios_composer_upload_failed_short", "Failed"))
+                            .font(.custom(RaftFont.semibold, size: 11, relativeTo: .caption2))
                             .multilineTextAlignment(.center)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.85)
                     }
-                    .foregroundStyle(Color.raftDanger)
+                    .padding(.horizontal, 4)
+                    .foregroundStyle(Color(uiColor: .systemRed))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.raftCard.opacity(0.85), in: .rect(cornerRadius: 10, style: .continuous))
+                    // The thumbnail stays visible under a scrim: white 72% (black 55% in dark).
+                    .background(scheme == .dark ? Color.black.opacity(0.55) : Color.white.opacity(0.72), in: .rect(cornerRadius: 10, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(Text(L10n.t("thread_composer_attachment_upload_failed", "Upload failed")))
+                .accessibilityHint(Text(L10n.t("ios_composer_retry_upload_hint", "Retries the upload")))
             } else if item.state == .uploading, item.isImage, item.thumbnail != nil {
                 ProgressView().controlSize(.small).tint(.raftInk)
             }

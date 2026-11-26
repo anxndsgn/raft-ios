@@ -94,6 +94,21 @@ struct MessageText: View {
     @Environment(\.openURL) private var openURL
     @AppStorage(MessageTextSize.storageKey) private var level: MessageTextSize = defaultMessageTextSize
     @ScaledMetric(relativeTo: .body) private var scaledBody: CGFloat = 17
+    /// 12b-B (XIN 5817): the message body's leading, between lines only (none above the first
+    /// line, so the 2pt from the name row holds; no extra paragraph spacing).
+    @ScaledMetric(relativeTo: .body) private var bodyLeading: CGFloat = 5
+    /// 12b-B: callout and footnote text in the stream (system notices, hand-off reasons).
+    @ScaledMetric(relativeTo: .footnote) private var smallLeading: CGFloat = 3
+
+    private func leading(_ font: RaftFont) -> CGFloat {
+        guard self.font != nil else { return bodyLeading }
+        guard font.family == .system else { return font.lineSpacing }
+        switch font.relativeTo {
+        case .body: return bodyLeading
+        case .callout, .subheadline, .footnote: return smallLeading
+        default: return font.lineSpacing
+        }
+    }
 
     var body: some View {
         #if RAFT_PERF
@@ -106,7 +121,7 @@ struct MessageText: View {
         builder.displayScale = displayScale
         return builder
             .text
-            .lineSpacing(font.lineSpacing)
+            .lineSpacing(leading(font))
             .lineLimit(lineLimit)
             .textRenderer(ChipTextRenderer(dark: scheme == .dark))
             .tint(linkColor ?? color)
@@ -435,9 +450,27 @@ enum PlainText {
         MessageMarkup.plain(content)
     }
 
-    /// One line for list previews.
+    /// The file count when `content` is only the body sent for files alone: "[1 attachment]",
+    /// "[N attachments]" (ours, `ConversationStore.wireContent`, and the web's
+    /// `message.composer.attachmentsOnlyBody`) or "[N 个附件]".
+    nonisolated static func attachmentsOnlyCount(_ content: String) -> Int? {
+        let text = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.hasPrefix("["), text.hasSuffix("]") else { return nil }
+        let inner = text.dropFirst().dropLast()
+        guard let space = inner.firstIndex(of: " "), let count = Int(inner[..<space]), count > 0 else { return nil }
+        let word = inner[inner.index(after: space)...]
+        return word == "attachment" || word == "attachments" || word == "个附件" ? count : nil
+    }
+
+    /// One line for list previews (channel and DM lists, Activity, thread previews, search,
+    /// Saved). The files-only body reads without its brackets: "1 attachment", "3 个附件".
     static func preview(_ content: String?) -> String {
         guard let content else { return "" }
+        if let count = attachmentsOnlyCount(content) {
+            return count == 1
+                ? L10n.t("ios_attachment_one_a11y", "1 attachment")
+                : L10n.f("ios_attachments_count_a11y", "%1$d attachments", count)
+        }
         // Markers CommonMark leaves as text (bold next to CJK punctuation, a server-cut "**…").
         var text = from(content)
             .replacingOccurrences(of: "\n", with: " ")

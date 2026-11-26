@@ -294,6 +294,55 @@ struct ConversationStoreTests {
         #expect(core.server.count("POST v2/messages") == 0)
     }
 
+    /// The server refuses a blank `content` (`content_required`) even with files, so a files-only
+    /// send carries the web client's "[N attachments]" body; text is sent as typed.
+    @Test func filesOnlySendCarriesANonBlankContent() async {
+        let core = TestCore(session: sampleSession())
+        core.server.on("GET messages/channel/c1", .json(200, pageJSON([])))
+        core.server.on("POST v2/messages") { request, _ in
+            let content = request.json?["content"]?.stringValue ?? ""
+            guard !content.trimmingCharacters(in: .whitespaces).isEmpty else {
+                return .json(400, #"{"error":"Message content is required","code":"content_required"}"#)
+            }
+            let randomId = request.json?["randomId"]?.stringValue ?? ""
+            return .json(201, #"{"message":\#(messageJSON(id: "m2", seq: 2, senderId: "u-1", content: content, randomId: randomId))}"#)
+        }
+        let store = conversationStore(core)
+        await store.start()
+        let randomId = store.enqueue("", hasAttachments: true, attachmentNames: ["a.png", "b.png"]) ?? ""
+        // The pending row itself shows no text.
+        #expect(store.pending.first?.content == "")
+        await store.deliver(randomId, attachmentIds: ["att-1", "att-2"])
+        #expect(store.pending.isEmpty)
+        let sent = core.server.requests("POST v2/messages").first?.json
+        let content = sent?["content"]?.stringValue ?? ""
+        #expect(content.hasPrefix("[2 "))
+        #expect(sent?["attachmentIds"]?.arrayValue?.compactMap(\.stringValue) == ["att-1", "att-2"])
+        #expect(ConversationStore.wireContent("hi", attachmentCount: 2) == "hi")
+        #expect(ConversationStore.wireContent("", attachmentCount: 0) == "")
+    }
+
+    /// Rows hide the files-only body, ours or the web's, only when the message has that many files.
+    @Test func attachmentsOnlyBodyIsRecognisedWithItsFiles() {
+        #expect(ConversationStore.isAttachmentsOnlyBody(ConversationStore.wireContent("", attachmentCount: 2), attachmentCount: 2))
+        #expect(ConversationStore.isAttachmentsOnlyBody("[1 attachment]", attachmentCount: 1))
+        #expect(ConversationStore.isAttachmentsOnlyBody("[3 attachments]", attachmentCount: 3))
+        #expect(ConversationStore.isAttachmentsOnlyBody("[2 个附件]", attachmentCount: 2))
+        #expect(!ConversationStore.isAttachmentsOnlyBody("[1 attachment]", attachmentCount: 0))
+        #expect(!ConversationStore.isAttachmentsOnlyBody("[2 attachments]", attachmentCount: 1))
+        #expect(!ConversationStore.isAttachmentsOnlyBody("[1 attachment] see this", attachmentCount: 1))
+        #expect(!ConversationStore.isAttachmentsOnlyBody("[two attachments]", attachmentCount: 2))
+    }
+
+    /// One-line previews show the files-only body without brackets, from the existing a11y keys.
+    @Test func previewsReadTheFilesOnlyBodyWithoutBrackets() {
+        #expect(PlainText.preview("[1 attachment]") == "1 attachment")
+        #expect(PlainText.preview("[3 attachments]") == "3 attachments")
+        #expect(PlainText.preview(" [2 个附件] ") == "2 attachments")
+        #expect(PlainText.preview("[1 attachment] and more") == "[1 attachment] and more")
+        #expect(PlainText.preview("hello") == "hello")
+    }
+
     @Test func failedSendStaysPendingAndRetriesWithTheSameRandomId() async {
         let core = TestCore(session: sampleSession())
         core.server.on("GET messages/channel/c1", .json(200, pageJSON([])))
