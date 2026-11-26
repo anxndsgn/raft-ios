@@ -96,6 +96,8 @@ final class StreamTrack {
     let corrections = ScrollCorrectionGate()
     /// The held end's corrections from the geometry (`EndHold`): one target, no second opinion.
     var endHold = EndHold()
+    /// The stream motion last followed (`StreamFollow`).
+    var motionKey: StreamMotionKey?
 }
 
 /// What the chat derives from its store, kept until the inputs change: the page's body runs on
@@ -407,6 +409,8 @@ struct ChatView: View {
     @State private var derived = ChatDerived()
     /// The typing rows and the replies that take their place (build 6 §6).
     @State private var typingHandoff = TypingHandoff()
+    /// The rows drawn this far below their place, going to 0 on S (`StreamFollow`).
+    @State private var followOffset: CGFloat = 0
     /// The newest message's seq when the stream stopped being pinned: what came after it is the
     /// jump-to-latest count (build 6 §2).
     @State private var unpinnedAfterSeq: Int64?
@@ -803,6 +807,7 @@ struct ChatView: View {
                         StreamEnd(content: g.frame(in: .named(AnchoredLanding.space)).maxY, screen: g.frame(in: .global).maxY)
                     } action: { old, new in
                         streamEnd = new
+                        followGrowth(old: old.content, new: new.content)
                         if new.content != old.content || opening { settleOnEnd(force: false) }
                         checkEndSettled()
                         updateJumpShown()
@@ -812,8 +817,11 @@ struct ChatView: View {
             .coordinateSpace(name: AnchoredLanding.space)
             .padding(.bottom, 12)
             // Typing rows, others' messages and a streamed reply's growth push in on S; pinned,
-            // the stream follows them on it (the bottom size-change anchor) (build 6 §2, §6).
+            // the stream follows them on it (the bottom size-change anchor, drawn on S by
+            // `followOffset`) (build 6 §2, §6).
             .animation(.streamPush, value: StreamMotionKey(slots: typingHandoff.slots, messages: store.messages, currentUserId: store.currentUserId))
+            // Drawn only: the layout and the scroll geometry stay where they are.
+            .visualEffect { [followOffset] content, _ in content.offset(y: followOffset) }
             .opacity(isHidden ? 0 : 1)
         }
         .contentMargins(.top, headerInset, for: .scrollContent)
@@ -940,12 +948,41 @@ struct ChatView: View {
         // thread with the vertical bar) is held too: the bottom size-change anchor moves the end
         // with it, and this only corrects what the anchor left (build 6 §2: no re-pin afterwards).
         // The end's offset (the estimate until the end is laid out), through `EndHold`.
-        let target = endTop(visible: new.visible) ?? new.maxTop
+        let target = holdTarget(old: old, new: new)
         guard let correction = track.endHold.correction(top: new.top, target: target), track.corrections.allow() else { return }
         switch correction {
         case .offset(let y): position.scrollTo(y: y)
         case .lastRow: if let last = entries.last?.id { position.scrollTo(id: last, anchor: .bottom) }
         }
+    }
+
+    /// The end grew under the pinned stream by a stream motion (a typing row, a reply, its
+    /// streamed text): the anchor moved the stream in one frame; it is drawn where it was and
+    /// goes up on S (`StreamFollow`).
+    private func followGrowth(old: CGFloat, new: CGFloat) {
+        let key = StreamMotionKey(slots: typingHandoff.slots, messages: store.messages, currentUserId: store.currentUserId)
+        let motion = track.motionKey != nil && track.motionKey != key
+        track.motionKey = key
+        let pinned = holdsBottom && scrollIdle && !landing && !opening && store.phase == .loaded
+            && !store.isLoadingOlder && !holdingForOlder
+        guard let grew = StreamFollow.growth(old: old, new: new, visible: geometry.visible, motion: motion, pinned: pinned) else { return }
+        var still = Transaction(animation: nil)
+        still.disablesAnimations = true
+        withTransaction(still) { followOffset += grew }
+        Task { @MainActor in
+            withAnimation(.streamPush) { followOffset = 0 }
+        }
+    }
+
+    /// Where `holdBottom` holds the visible top: the end's offset. The content's height is
+    /// reported before the end marker's new place: when it changed (an arrival, a reply growing
+    /// in place) and the marker stood at the old end, the marker's last report is stale and the
+    /// end is now at the content's end (the marker's offset would pull the stream back to the old
+    /// end and leave the reply under the composer, build 6 §6).
+    private func holdTarget(old: StreamGeometry, new: StreamGeometry) -> CGFloat {
+        guard let target = endTop(visible: new.visible), let streamEnd else { return new.maxTop }
+        if new.contentHeight != old.contentHeight, abs(streamEnd.content + 12 - old.contentHeight) < 1 { return new.maxTop }
+        return target
     }
 
     /// The visible-top content y that puts the last row's end (and the list's 12pt bottom

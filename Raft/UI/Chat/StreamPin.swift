@@ -229,6 +229,21 @@ struct TypingSlotItem<Reply: View>: View {
     }
 }
 
+/// The stream following what pushed in at its end, on S (build 6 §2, §6). Pinned, the bottom
+/// size-change anchor keeps the end on the composer as the content grows: laid out at once, the
+/// whole stream moved in one frame. The rows are drawn where they were (moved down by the growth)
+/// in that frame, then go up on S; the layout and the scroll geometry are not touched (the
+/// stream's corrections read them).
+enum StreamFollow {
+    /// The growth at the end to follow: a stream motion (`StreamMotionKey` changed) that grew
+    /// the content by less than a screen while pinned; nil otherwise (a load, a jump, estimates).
+    static func growth(old: CGFloat, new: CGFloat, visible: CGFloat, motion: Bool, pinned: Bool) -> CGFloat? {
+        let grew = new - old
+        guard motion, pinned, grew >= 0.5, grew < visible else { return nil }
+        return grew
+    }
+}
+
 /// Limits how often a message's streamed text is applied (§6: at most 10 height updates a second).
 struct UpdateThrottle {
     static let interval: TimeInterval = 0.1
@@ -251,48 +266,47 @@ struct UpdateThrottle {
 /// asked for by id only while the end is not laid out (no target yet), never as a second opinion
 /// on a known end: the offset hold and a by-id re-anchor 12pt apart undid each other forever.
 ///
-/// An offset request that lands somewhere else (the scroll view resolved it past the end) is not
-/// asked again from where it landed: until the target or the position changes otherwise, the
-/// stream stays put instead of asking for the same thing in every layout pass.
+/// The end is asked for at most once from each place: when the stream comes back to a place it
+/// already asked from (the scroll view resolved the request somewhere else, past the end), it
+/// stays there instead of asking for the same thing in every layout pass. Reaching the target, or
+/// a new target, starts afresh. Several requests can be in flight (a reading can be where an
+/// earlier one landed), so it is the place asked from that counts, not the next reading.
 struct EndHold {
     enum Correction: Equatable {
         case offset(CGFloat)
         case lastRow
     }
 
-    private var requested: CGFloat?
-    private var unreachable: (target: CGFloat, landed: CGFloat)?
+    /// The target asked for and the places it was asked from.
+    private var asked: (target: CGFloat, from: [CGFloat])?
     private var askedLastRow = false
 
     /// `target`: the visible-top content y that puts the end on the composer; nil while the end
     /// is not laid out.
     mutating func correction(top: CGFloat, target: CGFloat?) -> Correction? {
         guard let target else {
-            requested = nil
+            asked = nil
             guard !askedLastRow else { return nil }
             askedLastRow = true
             return .lastRow
         }
         askedLastRow = false
-        if let requested {
-            self.requested = nil
-            // The first reading after a request is where it landed.
-            if abs(requested - target) < 0.5, abs(top - target) >= 0.5 { unreachable = (target, top) }
-        }
-        guard abs(top - target) >= 0.5 else {
-            unreachable = nil
-            return nil
-        }
-        if let unreachable, abs(unreachable.target - target) < 0.5, abs(unreachable.landed - top) < 0.5 { return nil }
-        requested = target
-        return .offset(target)
+        return mayRequest(top: top, target: target) ? .offset(target) : nil
     }
 
-    /// A request made outside `correction` (the settle on the bar, measured on screen): skipped
-    /// when that target already landed here instead; else remembered like one of its own.
+    /// Whether to ask for `target` from `top` (also for requests made outside `correction`: the
+    /// settle on the bar, measured on screen); remembered when it may.
     mutating func mayRequest(top: CGFloat, target: CGFloat) -> Bool {
-        if let unreachable, abs(unreachable.target - target) < 0.5, abs(unreachable.landed - top) < 0.5 { return false }
-        requested = target
+        guard abs(top - target) >= 0.5 else {
+            asked = nil
+            return false
+        }
+        if let asked, abs(asked.target - target) < 0.5 {
+            guard !asked.from.contains(where: { abs($0 - top) < 0.5 }) else { return false }
+            self.asked?.from.append(top)
+        } else {
+            asked = (target, [top])
+        }
         return true
     }
 

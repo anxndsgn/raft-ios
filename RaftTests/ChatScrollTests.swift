@@ -163,12 +163,10 @@ struct EndHoldTests {
         // Every layout pass: the hold, then (resting past the end) the settle; both on the end's
         // offset. Before, the settle was a by-id re-anchor here and this never ended.
         for _ in 0..<100 {
-            let before = view.top
             if let correction = hold.correction(top: view.top, target: DuoScrollView.target) { view.apply(correction) }
             if view.top > maxTop + visible / 2, hold.mayRequest(top: view.top, target: DuoScrollView.target) {
                 view.apply(.offset(DuoScrollView.target))
             }
-            if view.top == before { break }
         }
         #expect(view.requests <= 2)
     }
@@ -181,14 +179,39 @@ struct EndHoldTests {
         #expect(hold.correction(top: 1640, target: 1611) == .offset(1611))
     }
 
-    @Test func anUnreachableTargetIsAskedAgainOnceSomethingChanges() {
+    @Test func anUnreachableTargetIsAskedOnceFromEachPlace() {
         var hold = EndHold()
         #expect(hold.correction(top: 1683, target: 1611) == .offset(1611))
-        // It landed past the end: not asked again from there.
+        // It landed past the end: asked once from there, then not again.
+        #expect(hold.correction(top: 1705, target: 1611) == .offset(1611))
         #expect(hold.correction(top: 1705, target: 1611) == nil)
-        #expect(hold.correction(top: 1705, target: 1611) == nil)
+        #expect(hold.correction(top: 1683, target: 1611) == nil)
+        #expect(hold.mayRequest(top: 1705, target: 1611) == false)
         // The end moved (a new row): asked for.
         #expect(hold.correction(top: 1705, target: 1660) == .offset(1660))
+    }
+
+    /// Two places the scroll view alternates between, neither the target: the asks stop.
+    @Test func anAlternationEnds() {
+        var hold = EndHold()
+        var top: CGFloat = 1705
+        var asks = 0
+        for _ in 0..<20 {
+            if hold.correction(top: top, target: 1611) != nil { asks += 1 }
+            top = top == 1705 ? 1599 : 1705
+        }
+        #expect(asks == 2)
+    }
+
+    /// The reply that grew under a pinned stream (build 6 §6, preview trace): a request for the
+    /// stale end (1992) landed after the one for the new end (2060.7) was made. The reading where
+    /// the stale one landed is not taken for where the new one did: the new end is asked again.
+    @Test func aReadingFromAnEarlierRequestDoesNotStopTheHold() {
+        var hold = EndHold()
+        #expect(hold.correction(top: 2061, target: 1992) == .offset(1992))
+        #expect(hold.correction(top: 2140, target: 2060.7) == .offset(2060.7))
+        #expect(hold.correction(top: 1992, target: 2060.7) == .offset(2060.7))
+        #expect(hold.correction(top: 2060.7, target: 2060.7) == nil)
     }
 
     @Test func theLastRowIsAskedForOnceWhileTheEndIsNotLaidOut() {
@@ -196,5 +219,24 @@ struct EndHoldTests {
         #expect(hold.correction(top: 0, target: nil) == .lastRow)
         #expect(hold.correction(top: 300, target: nil) == nil)
         #expect(hold.correction(top: 300, target: 900) == .offset(900))
+    }
+}
+
+/// What the pinned stream follows on S (`StreamFollow`, build 6 §6).
+struct StreamFollowTests {
+    @Test func aReplyGrowingUnderThePinnedStreamIsFollowed() {
+        // The preview trace: the typing row's place grew into a three-line reply.
+        #expect(StreamFollow.growth(old: 2702, new: 2770, visible: 722, motion: true, pinned: true) == 68)
+    }
+
+    @Test func notPinnedOrNotAMotionIsNotFollowed() {
+        #expect(StreamFollow.growth(old: 2702, new: 2770, visible: 722, motion: true, pinned: false) == nil)
+        // Estimates settling, a load above: no stream motion.
+        #expect(StreamFollow.growth(old: 2702, new: 2770, visible: 722, motion: false, pinned: true) == nil)
+    }
+
+    @Test func shrinkingOrAScreenOrMoreIsNotFollowed() {
+        #expect(StreamFollow.growth(old: 2770, new: 2702, visible: 722, motion: true, pinned: true) == nil)
+        #expect(StreamFollow.growth(old: 2000, new: 2800, visible: 722, motion: true, pinned: true) == nil)
     }
 }
