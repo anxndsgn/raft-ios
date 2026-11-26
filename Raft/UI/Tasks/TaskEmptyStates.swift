@@ -47,7 +47,7 @@ enum TaskListStrings {
     static var noMatchTitle: String { L10n.t("ios_tasks_nomatch_title", "No tasks match") }
     static var noMatchDetail: String { L10n.t("ios_tasks_nomatch_detail", "Try different filters, or clear them.") }
     static var loadError: String { L10n.t("ios_tasks_load_error", "Couldn’t load tasks") }
-    static var serverFootnote: String { L10n.t("ios_tasks_server_footnote", "Tasks from DMs and agent task boards aren’t shown here.") }
+    static var serverFootnote: String { L10n.t("ios_tasks_server_footnote", "Tasks created in DMs aren’t shown here.") }
     static var clearAll: String { L10n.t("ios_tasks_clear_all", "Clear all") }
     static func channelEmpty(_ name: String) -> String { L10n.f("ios_tasks_channel_empty", "No tasks in %1$@", name) }
     static var titlePlaceholder: String { L10n.t("ios_task_field_title_ph", "Task title") }

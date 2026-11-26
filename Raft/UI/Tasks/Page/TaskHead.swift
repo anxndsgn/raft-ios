@@ -12,6 +12,15 @@ struct TaskHeadSection: View {
     var showsDiscussionLine = true
 
     var body: some View {
+        VerticalBarReader { vertical in body(verticalBar: vertical) }
+    }
+
+    /// The title's top edge sits 16 below the capsule's bottom with horizontal bars (the page's
+    /// content starts 8 below it, `floatingGlassHeader`), 8 with the vertical bar (the capsule's
+    /// `TopTitleBlock` keeps 8 under it), Colo: on first opening and after coming back alike.
+    static func topPadding(verticalBar: Bool) -> CGFloat { verticalBar ? 0 : 8 }
+
+    private func body(verticalBar: Bool) -> some View {
         VStack(spacing: 0) {
             Group {
                 if let task = model.task {
@@ -21,7 +30,7 @@ struct TaskHeadSection: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.top, 16)
+            .padding(.top, Self.topPadding(verticalBar: verticalBar))
             if showsDiscussionLine, model.task != nil {
                 DateLine(text: L10n.t("ios_task_discussion", "Discussion"))
                     .padding(.top, 8)

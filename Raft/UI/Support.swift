@@ -133,10 +133,9 @@ private struct FloatingGlassHeader<Title: View, Trailing: View, Accessory: View>
         // Never branch on `enabled` around `content`: a fold would rebuild the page.
         content
             // Stated both ways, never left to `.automatic`: a page that does not hide the bar
-            // says so. With `.automatic` the hidden bar of a popped page (the task page, which
-            // swaps its body from the head-only page to the chat once loaded) stayed on the root
-            // under it: Tasks lost its title, filter and + after Back or a swipe back, and the
-            // list jumped up under the status bar once the pop ended.
+            // says so. (A page must not swap a body carrying this modifier while it is being
+            // pushed: SwiftUI then leaves the bar hidden on the page underneath. The task page
+            // waits for its push to end, `TaskPageScreen.pushSettled`.)
             .toolbarVisibility(enabled ? .hidden : .visible, for: .navigationBar)
             .onChange(of: enabled ? height + 8 : 0, initial: true) { _, inset in topInset = inset }
             .overlay(alignment: .top) {

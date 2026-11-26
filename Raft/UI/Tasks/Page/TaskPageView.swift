@@ -16,6 +16,12 @@ struct TaskPageView: View {
 private struct TaskPageScreen: View {
     @State private var model: TaskPageModel
     @Environment(Workspace.self) private var workspace
+    /// The push that shows the page has finished. Until then the page keeps the body it opened
+    /// with (`TaskHeadOnlyPage`): a body swapped out while the push still runs (head only → chat
+    /// once the task and its discussion are known, which a cached task is at once) left SwiftUI's
+    /// navigation bar hidden on the page underneath. After Back or a swipe back Tasks had no
+    /// title, filter or +, and its list sat under the status bar.
+    @State private var pushSettled = false
 
     init(ref: TaskRef, tasks: TaskStore) {
         _model = State(initialValue: TaskPageModel(ref: ref, tasks: tasks))
@@ -29,15 +35,52 @@ private struct TaskPageScreen: View {
             .sensoryFeedback(.error, trigger: model.errorTick)
             .task { await model.load() }
             .task(id: model.taskId) { await model.loadHistoryCount() }
+            .background {
+                AppearanceSettled { pushSettled = true }
+                    .frame(width: 0, height: 0)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
     }
 
     @ViewBuilder private var content: some View {
         if model.isDeleted {
             TaskDeletedView(number: model.number)
-        } else if let conversation = model.conversationRef, model.task != nil {
+        } else if pushSettled, let conversation = model.conversationRef, model.task != nil {
             ChatView(store: workspace.conversation(for: conversation), ref: conversation, task: TaskPageContext(model: model))
         } else {
             TaskHeadOnlyPage(model: model)
+        }
+    }
+}
+
+/// Calls `settled` once the page is on screen and its transition has ended (`viewDidAppear`).
+private struct AppearanceSettled: UIViewControllerRepresentable {
+    let settled: () -> Void
+
+    func makeUIViewController(context: Context) -> Controller { Controller(settled: settled) }
+    func updateUIViewController(_ controller: Controller, context: Context) {}
+
+    final class Controller: UIViewController {
+        private let settled: () -> Void
+
+        init(settled: @escaping () -> Void) {
+            self.settled = settled
+            super.init(nibName: nil, bundle: nil)
+        }
+
+        required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+        override func loadView() {
+            let view = UIView()
+            view.isUserInteractionEnabled = false
+            view.backgroundColor = .clear
+            self.view = view
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            settled()
         }
     }
 }
