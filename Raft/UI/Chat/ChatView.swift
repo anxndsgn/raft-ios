@@ -863,9 +863,11 @@ struct ChatView: View {
         // Older messages loading above keep the bottom too (the size-change anchor is the bottom then).
         guard holdsBottom, scrollIdle, !landing, store.phase == .loaded,
               new.visible > 0, new.contentHeight > new.visible else { return }
-        // Once open, a change of the visible height alone (the keyboard, the composer growing) is
-        // left to the animated re-pin on focus.
-        guard opening || new.contentHeight != old.contentHeight || new.visible == old.visible else { return }
+        // Once open, a change of the visible height alone while writing (the keyboard, the
+        // composer growing) is left to the animated re-pin on focus. Not writing, it is held: back
+        // from a thread with the vertical bar (Duo folded) only the visible height changes as the
+        // page settles, and the end stood about 50pt above the composer.
+        guard opening || new.contentHeight != old.contentHeight || new.visible == old.visible || !composerFocused else { return }
         let target = endTop(visible: new.visible) ?? new.maxTop
         guard abs(new.top - target) >= 0.5 else { return }
         position.scrollTo(y: target)
