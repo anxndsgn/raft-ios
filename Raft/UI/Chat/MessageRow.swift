@@ -16,12 +16,34 @@ struct ChatEntry: Identifiable, Hashable {
 
     let id: String
     let kind: Kind
+
+    /// A message sent from this device (pending, failed, or the server's copy of it): `p:` ids.
+    var isLocalSend: Bool { id.hasPrefix("p:") }
+}
+
+extension Array where Element == ChatEntry {
+    /// The row id of a server message: `m:<id>`, or `p:<randomId>` for one sent from here.
+    func entryId(forMessage messageId: String) -> String {
+        for entry in self {
+            switch entry.kind {
+            case .message(let message, _), .system(let message), .taskHandoff(let message, _):
+                if message.id == messageId { return entry.id }
+            default:
+                continue
+            }
+        }
+        return "m:\(messageId)"
+    }
 }
 
 enum ChatTimeline {
     /// Date lines between days; a message from the same author within 5 minutes of the previous
     /// one continues it (no avatar, no header).
-    static func entries(messages: [Message], pending: [PendingSend], currentUserId: String, calendar: Calendar = .current) -> [ChatEntry] {
+    ///
+    /// `localSends`: the `randomId`s sent from this device (`ConversationStore.localSendIds`).
+    /// The server's copy of one keeps its pending row's id (`p:<randomId>`): the row turns sent
+    /// in place (same view, its image and height kept) instead of being replaced by a new row.
+    static func entries(messages: [Message], pending: [PendingSend], currentUserId: String, localSends: Set<String> = [], calendar: Calendar = .current) -> [ChatEntry] {
         var result: [ChatEntry] = []
         var previous: (sender: String, date: Date)?
         var lastDay: Date?
@@ -56,11 +78,14 @@ enum ChatTimeline {
             }
             let sender = "\(message.senderType):\(message.senderId)"
             let continuation = continues(sender, date) && !message.isDeleted
-            result.append(ChatEntry(id: "m:\(message.id)", kind: .message(message, continuation: continuation)))
+            let id = message.randomId.flatMap { localSends.contains($0) ? "p:\($0)" : nil } ?? "m:\(message.id)"
+            result.append(ChatEntry(id: id, kind: .message(message, continuation: continuation)))
             previous = (sender, date)
         }
         let me = "user:\(currentUserId)"
-        for item in pending {
+        // A pending row whose server copy is already in (both for a moment): one row, the copy.
+        let confirmed = Set(messages.compactMap(\.randomId))
+        for item in pending where !confirmed.contains(item.randomId) {
             dateLine(for: item.createdAt)
             let continuation = continues(me, item.createdAt)
             result.append(ChatEntry(id: "p:\(item.randomId)", kind: .pending(item, continuation: continuation)))
@@ -89,17 +114,17 @@ enum ChatTimeline {
 /// The last timeline built and its input: rebuilt only when the messages, the pending sends,
 /// the user or the day change (a page's body is evaluated far more often than that).
 @MainActor final class TimelineMemo {
-    private var input: (messages: [Message], pending: [PendingSend], user: String, day: Date)?
+    private var input: (messages: [Message], pending: [PendingSend], user: String, localSends: Set<String>, day: Date)?
     private var value: [ChatEntry] = []
     private(set) var builds = 0
 
-    func entries(messages: [Message], pending: [PendingSend], currentUserId: String) -> [ChatEntry] {
+    func entries(messages: [Message], pending: [PendingSend], currentUserId: String, localSends: Set<String> = []) -> [ChatEntry] {
         let day = Calendar.current.startOfDay(for: Date())
-        if let input, input.day == day, input.user == currentUserId, input.messages == messages, input.pending == pending {
+        if let input, input.day == day, input.user == currentUserId, input.messages == messages, input.pending == pending, input.localSends == localSends {
             return value
         }
-        value = ChatTimeline.entries(messages: messages, pending: pending, currentUserId: currentUserId)
-        input = (messages, pending, currentUserId, day)
+        value = ChatTimeline.entries(messages: messages, pending: pending, currentUserId: currentUserId, localSends: localSends)
+        input = (messages, pending, currentUserId, localSends, day)
         builds += 1
         return value
     }
@@ -241,6 +266,12 @@ struct MessageRowView: View {
                 ZStack(alignment: .topTrailing) {
                     Color.clear.frame(width: column, height: 1)
                     if isSaved { SavedMark().padding(.top, 1).transition(SavedMark.transition) }
+                    // No header (no time slot): the sending mark stands here. On every own row,
+                    // so it fades out (not cut) when the server's copy replaces the pending one.
+                    if row.isMine {
+                        PendingMark(active: row.state == .pending, since: row.pending?.createdAt ?? row.date)
+                            .padding(.top, 4)
+                    }
                 }
                 .frame(width: column, alignment: .topTrailing)
                 .animation(.spring(duration: 0.25, bounce: 0.3), value: isSaved)
@@ -250,11 +281,15 @@ struct MessageRowView: View {
             }
             VStack(alignment: .leading, spacing: 0) {
                 if !continuation { header }
-                bodyText
+                // Not confirmed yet: the text and files at 0.55, back to 1 with S once sent; the
+                // row's height never changes for it (send-flow b6 #1).
+                bodyText.sendDimmed(row.state != .sent && row.state != .deleted)
                 if !row.attachments.isEmpty {
                     attachmentList.padding(.top, 8)
+                        .sendDimmed(row.state != .sent && row.state != .deleted)
                 } else if !row.pendingAttachmentNames.isEmpty {
                     pendingAttachments.padding(.top, 6)
+                        .sendDimmed(row.state != .sent && row.state != .deleted)
                 }
                 if !row.reactions.isEmpty {
                     reactionRow.padding(.top, 6)
@@ -263,16 +298,15 @@ struct MessageRowView: View {
                     ThreadPreviewBox(thread: thread, context: context, open: actions.openThread)
                         .padding(.top, 8)
                 }
+                // Only a failure adds a line, opened with S.
                 if row.isFailed {
                     FailedLine(retry: actions.retry)
                         .padding(.top, 6)
                         .transition(.opacity)
-                } else if row.state == .pending {
-                    SendingLine()
-                        .padding(.top, 6)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .animation(.raftSend, value: row.isFailed)
         }
         .padding(.horizontal, horizontalPadding)
         .background {
@@ -370,13 +404,21 @@ struct MessageRowView: View {
         }
     }
 
+    /// The time; while sending, a clock in its place (a spinner after 2s), the time's width kept.
     @ViewBuilder private var timeLabel: some View {
         if let date = row.date {
+            let sending = row.state == .pending
             Text(verbatim: RaftFormat.clock(date))
                 .raftFont(.monoCaption)
                 .foregroundStyle(Color.raftTextTertiary)
                 .lineLimit(1)
                 .fixedSize()
+                .animation(.raftSend) { $0.opacity(sending ? 0 : 1) }
+                .overlay(alignment: .leading) {
+                    if row.isMine {
+                        PendingMark(active: sending, since: row.pending?.createdAt ?? date)
+                    }
+                }
         }
     }
 
@@ -414,11 +456,10 @@ struct MessageRowView: View {
                     mentions: row.mentions,
                     currentUserId: context.currentUserId,
                     channelNames: context.channelNames,
-                    color: row.state == .sent ? .raftTextPrimary : .raftTextSecondary,
+                    color: .raftTextPrimary,
                     taskRefs: context.taskRefs
                 )
                 .fixedSize(horizontal: false, vertical: true)
-                .animation(.easeOut(duration: 0.15), value: row.state)
                 .accessibilityLabel(Text(verbatim: a11yBody))
                 .accessibilityHint(row.isFailed ? Text(L10n.t("ios_retry_hint", "Double-tap to retry")) : Text(verbatim: ""))
             }
@@ -455,7 +496,8 @@ struct MessageRowView: View {
                     date: row.date,
                     store: context.attachments,
                     fallbackOpen: actions.openAttachment,
-                    interactive: interactive
+                    // Not sent yet: the files are local, there is nothing to open.
+                    interactive: interactive && row.state == .sent
                 )
             }
             ForEach(row.attachments.filter { !$0.isImage }) { attachment in
@@ -736,19 +778,98 @@ struct FailedLine: View {
     }
 }
 
-/// Under a message this device has sent and the server has not confirmed yet; the row turns
-/// normal (or failed) in place.
-struct SendingLine: View {
+/// A message this device has sent and the server has not confirmed yet: a 12pt clock in the
+/// time's place, a small spinner once it has taken more than 2s (send-flow b6 #1). No line of
+/// its own: the row's height is the sent row's. Fades out with S when the row turns sent.
+struct PendingMark: View {
+    var active: Bool
+    var since: Date?
+
+    @State private var slow = false
+
+    /// How long a send runs before its clock turns into a spinner.
+    static let spinnerDelay: TimeInterval = 2
+
+    /// The wait before the spinner shows, for a send started at `since` (nil: the full delay).
+    static func spinnerWait(since: Date?, now: Date = Date()) -> TimeInterval {
+        guard let since else { return spinnerDelay }
+        return max(0, spinnerDelay - now.timeIntervalSince(since))
+    }
+
     var body: some View {
-        HStack(spacing: 5) {
-            Image(systemName: "clock").font(.system(size: 12))
-            Text(L10n.t("ios_message_sending", "Sending…"))
-                .raftFont(.caption)
+        ZStack {
+            if slow {
+                ProgressView()
+                    .scaleEffect(0.6)
+                    .frame(width: 12, height: 12)
+            } else {
+                Image(systemName: "clock")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.raftTextTertiary)
+            }
         }
-        .foregroundStyle(Color.raftTextTertiary)
-        .padding(.vertical, 2)
+        .frame(width: 12, height: 12)
+        .animation(.raftSend) { $0.opacity(active ? 1 : 0) }
         .accessibilityHidden(true)
-        .accessibilityIdentifier("message-sending")
+        .accessibilityIdentifier(active ? "message-sending" : "")
+        .task(id: active) {
+            guard active else {
+                slow = false
+                return
+            }
+            let wait = Self.spinnerWait(since: since)
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            if !Task.isCancelled { slow = true }
+        }
+    }
+}
+
+/// A row just sent from here pushes in (send-flow b6 #5): opacity 0 → 1 and 12pt below → in
+/// place, with S. Run when the row first appears, not as an insertion transition: the row is
+/// added below the visible end, and the lazy stack creates it only once the list's hold scrolls
+/// it into view, outside the send's transaction, so a transition never ran. Only for a pending
+/// row created within `window` (a row scrolled back into view does not push in again); the
+/// state lives with the row, which stays the same view when the server's copy replaces it.
+struct SentRowPushIn: ViewModifier {
+    let createdAt: Date?
+    @State private var shown: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static let window: TimeInterval = 0.6
+
+    static func pushesIn(createdAt: Date?, now: Date = Date()) -> Bool {
+        guard let createdAt else { return false }
+        let age = now.timeIntervalSince(createdAt)
+        return age >= 0 && age < window
+    }
+
+    init(createdAt: Date?) {
+        self.createdAt = createdAt
+        _shown = State(initialValue: !Self.pushesIn(createdAt: createdAt))
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .offset(y: shown || reduceMotion ? 0 : 12)
+            .onAppear {
+                guard !shown else { return }
+                withAnimation(.raftSend) { shown = true }
+            }
+    }
+}
+
+extension View {
+    /// `SentRowPushIn` for a pending row (nil: never).
+    func sentRowPushIn(_ createdAt: Date?) -> some View {
+        modifier(SentRowPushIn(createdAt: createdAt))
+    }
+}
+
+extension View {
+    /// A row's text or files while it is not confirmed (sending, failed): 0.55, back to 1 with S.
+    func sendDimmed(_ dimmed: Bool) -> some View {
+        animation(.raftSend) { $0.opacity(dimmed ? 0.55 : 1) }
     }
 }
 

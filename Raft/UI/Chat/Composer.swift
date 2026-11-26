@@ -20,9 +20,13 @@ final class ComposerModel {
         var mimeType: String
         var data: Data
         var thumbnail: UIImage?
+        /// The image as the sent row draws it (`LocalSendImages.preview`), decoded after it is added.
+        var preview: UIImage?
         var state: State
 
         var isImage: Bool { mimeType.hasPrefix("image/") }
+        /// Its id in the pending row (`LocalSendImages`).
+        var localId: String { "local:\(id.uuidString.lowercased())" }
     }
 
     var text = ""
@@ -99,6 +103,42 @@ final class ComposerModel {
             )
             attachments.append(draft)
             upload(draft.id, channelId: channelId, api: api, readOnly: readOnly)
+            if draft.isImage { decodePreview(draft.id, data: file.data) }
+        }
+    }
+
+    private func decodePreview(_ id: UUID, data: Data) {
+        Task {
+            let preview = await Task.detached(priority: .userInitiated) { LocalSendImages.preview(data) }.value
+            guard let preview, let index = attachments.firstIndex(where: { $0.id == id }) else { return }
+            attachments[index].preview = preview
+        }
+    }
+
+    /// The files as the pending row shows them: each image's preview is put in
+    /// `LocalSendImages` under its `local:` id (decoded now if it was not yet).
+    func localAttachments() -> [MessageAttachment] {
+        attachments.map { item in
+            var size: CGSize?
+            if item.isImage, let preview = item.preview ?? LocalSendImages.preview(item.data) {
+                LocalSendImages.shared.set(preview, for: item.localId)
+                size = preview.size
+            }
+            return MessageAttachment(
+                id: item.localId,
+                filename: item.filename,
+                mimeType: item.mimeType,
+                sizeBytes: Int64(item.data.count),
+                width: size.map { Int($0.width.rounded()) },
+                height: size.map { Int($0.height.rounded()) }
+            )
+        }
+    }
+
+    /// Once uploaded: the server's ids draw the same local images (`LocalSendImages.alias`).
+    func aliasUploads() {
+        for item in attachments {
+            if case .uploaded(let id) = item.state { LocalSendImages.shared.alias(id, to: item.localId) }
         }
     }
 
@@ -236,14 +276,14 @@ struct ComposerPanel: View {
                 focus.wrappedValue = true
             }
         }
-        .animation(.smooth(duration: 0.25), value: model.attachments.count)
+        .animation(.raftSend, value: model.attachments.count)
     }
 
     private func setExpanded(_ target: Bool) {
         guard target != expanded else { return }
         let animation: Animation = reduceMotion
             ? .easeInOut(duration: 0.2)
-            : (target ? .spring(response: 0.35, dampingFraction: 0.86) : .smooth(duration: 0.25))
+            : (target ? .spring(response: 0.35, dampingFraction: 0.86) : .raftSend)
         withAnimation(animation) { expanded = target }
     }
 
@@ -271,7 +311,9 @@ struct ComposerPanel: View {
                     // the field's text (16), so they scroll out to the panel's edge.
                     AttachmentTray(model: model, retry: retryUpload)
                         .padding(EdgeInsets(top: 10, leading: 0, bottom: 8, trailing: 0))
-                        .transition(.opacity)
+                        // Sent (or emptied): gone at once as the panel collapses, never fading
+                        // over the field (send-flow b6 #5).
+                        .transition(.asymmetric(insertion: .opacity, removal: .identity))
                 }
                 // +, field, As task and send are always laid out together against the panel's
                 // current width, so in every frame of the morph (and if focus lands before

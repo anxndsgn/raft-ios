@@ -34,7 +34,10 @@ enum ChatRows {
             date: pending.createdAt,
             text: pending.content,
             mentions: pending.mentions,
-            pendingAttachmentNames: pending.attachmentNames,
+            // Drawn as the sent message will be (images from `LocalSendImages`, file cards);
+            // names alone only for a row without them.
+            attachments: pending.attachments,
+            pendingAttachmentNames: pending.attachments.isEmpty ? pending.attachmentNames : [],
             state: state,
             pending: pending
         )
@@ -105,7 +108,7 @@ final class StreamTrack {
 /// channel lookups and the avatar needs walked (and date-parsed) every loaded message each time.
 @MainActor
 final class ChatDerived {
-    private var entriesInput: (messages: [Message], pending: [PendingSend], user: String, day: Date)?
+    private var entriesInput: (messages: [Message], pending: [PendingSend], user: String, localSends: Set<String>, day: Date)?
     private var entriesValue: [ChatEntry] = []
     private var channelsInput: [Channel]?
     private var channelsValue: (names: Set<String>, idsByName: [String: String]) = ([], [:])
@@ -114,14 +117,14 @@ final class ChatDerived {
     private var idsInput: [Message]?
     private var idsValue: [String] = []
 
-    func entries(messages: [Message], pending: [PendingSend], currentUserId: String) -> [ChatEntry] {
+    func entries(messages: [Message], pending: [PendingSend], currentUserId: String, localSends: Set<String> = []) -> [ChatEntry] {
         // The day is part of the input: date lines read "Today" / "Yesterday".
         let day = Calendar.current.startOfDay(for: Date())
-        if let input = entriesInput, input.day == day, input.user == currentUserId, input.messages == messages, input.pending == pending {
+        if let input = entriesInput, input.day == day, input.user == currentUserId, input.messages == messages, input.pending == pending, input.localSends == localSends {
             return entriesValue
         }
-        entriesValue = ChatTimeline.entries(messages: messages, pending: pending, currentUserId: currentUserId)
-        entriesInput = (messages, pending, currentUserId, day)
+        entriesValue = ChatTimeline.entries(messages: messages, pending: pending, currentUserId: currentUserId, localSends: localSends)
+        entriesInput = (messages, pending, currentUserId, localSends, day)
         return entriesValue
     }
 
@@ -483,7 +486,7 @@ struct ChatView: View {
     }
 
     private var entries: [ChatEntry] {
-        derived.entries(messages: store.messages, pending: store.pending, currentUserId: store.currentUserId)
+        derived.entries(messages: store.messages, pending: store.pending, currentUserId: store.currentUserId, localSends: store.localSendIds)
     }
 
     private var isEmpty: Bool {
@@ -699,7 +702,7 @@ struct ChatView: View {
             return
         }
         didFocus = true
-        let id = "m:\(focus)"
+        let id = entries.entryId(forMessage: focus)
         landing = true
         targetFrame = nil
         landingTarget = id
@@ -1161,37 +1164,51 @@ struct ChatView: View {
     }
 
     @ViewBuilder private func entryView(_ entry: ChatEntry) -> some View {
-        switch entry.kind {
-        case .date(let text):
-            DateLine(text: text).padding(.top, 16)
-        case .system(let message):
-            SystemMessageRow(message: message, context: context)
-                .landingFrame(landingTarget == entry.id) { targetFrame = $0 }
-                .padding(.top, 16)
-        case .taskHandoff(let message, let handoff):
-            TaskHandoffRow(message: message, handoff: handoff, context: context) { model.openTaskRef($0, store: workspace.taskStore) }
-                .landingFrame(landingTarget == entry.id) { targetFrame = $0 }
-                .padding(.top, 16)
-        case .message(let message, let continuation):
-            let row = ChatRows.row(message, directory: workspace.directory, currentUserId: store.currentUserId, thread: store.threads[message.id])
+        // A message or this device's pending send: one view for both (not two branches), so the
+        // server's copy of a send (same entry id, `ChatTimeline.entries`) turns the same row sent
+        // in place: its opacity, its image and its height carry over.
+        if let item = messageRow(entry) {
             MessageRowView(
-                row: row,
+                row: item.row,
                 context: context,
-                continuation: continuation,
+                continuation: item.continuation,
                 showsAddReaction: !isPreview,
                 highlighted: interactions.highlightedId == entry.id,
-                interactive: !message.isDeleted,
-                actions: actions(for: row)
+                interactive: !item.deleted,
+                actions: actions(for: item.row)
             )
             .equatable()
             .accessibilityFocused($focusedEntry, equals: entry.id)
             .landingFrame(landingTarget == entry.id) { targetFrame = $0 }
-            .padding(.top, continuation ? 6 : 16)
+            .padding(.top, item.continuation ? 6 : 16)
+            .sentRowPushIn(item.row.pending?.createdAt)
+        } else {
+            switch entry.kind {
+            case .date(let text):
+                DateLine(text: text).padding(.top, 16)
+            case .system(let message):
+                SystemMessageRow(message: message, context: context)
+                    .landingFrame(landingTarget == entry.id) { targetFrame = $0 }
+                    .padding(.top, 16)
+            case .taskHandoff(let message, let handoff):
+                TaskHandoffRow(message: message, handoff: handoff, context: context) { model.openTaskRef($0, store: workspace.taskStore) }
+                    .landingFrame(landingTarget == entry.id) { targetFrame = $0 }
+                    .padding(.top, 16)
+            case .message, .pending:
+                EmptyView()
+            }
+        }
+    }
+
+    /// The row of a message or pending entry: (row, continuation, deleted).
+    private func messageRow(_ entry: ChatEntry) -> (row: MessageRowModel, continuation: Bool, deleted: Bool)? {
+        switch entry.kind {
+        case .message(let message, let continuation):
+            (ChatRows.row(message, directory: workspace.directory, currentUserId: store.currentUserId, thread: store.threads[message.id]), continuation, message.isDeleted)
         case .pending(let pending, let continuation):
-            let row = ChatRows.row(pending, me: me)
-            MessageRowView(row: row, context: context, continuation: continuation, actions: actions(for: row))
-                .equatable()
-                .padding(.top, continuation ? 6 : 16)
+            (ChatRows.row(pending, me: me), continuation, false)
+        default:
+            nil
         }
     }
 
@@ -1319,18 +1336,27 @@ struct ChatView: View {
             return
         }
         let draft = composer
-        composer = ComposerModel()
+        let files = draft.localAttachments()
         sendTick += 1
-        // The row shows on the tap, marked as sending; uploads and the request follow.
-        guard let randomId = store.enqueue(
-            draft.text,
-            mentions: draft.resolvedMentions,
-            hasAttachments: !draft.attachments.isEmpty,
-            attachmentNames: draft.attachments.map(\.filename),
-            asTask: draft.asTask
-        ) else { return }
+        // The row shows on the tap, marked as sending; uploads and the request follow. One S
+        // transaction (send-flow b6 #5): the composer collapses, its tray goes at once, the row
+        // pushes in from 12pt below.
+        var sent: String?
+        withAnimation(.raftSend) {
+            composer = ComposerModel()
+            sent = store.enqueue(
+                draft.text,
+                mentions: draft.resolvedMentions,
+                hasAttachments: !draft.attachments.isEmpty,
+                attachmentNames: draft.attachments.map(\.filename),
+                attachments: files,
+                asTask: draft.asTask
+            )
+        }
+        guard let randomId = sent else { return }
         Task {
             await draft.waitForUploads()
+            draft.aliasUploads()
             await store.deliver(randomId, attachmentIds: draft.uploadedIds)
         }
         revealSent()

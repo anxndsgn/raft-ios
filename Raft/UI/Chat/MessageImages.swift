@@ -63,6 +63,56 @@ final class RaftImageCache {
     #endif
 }
 
+// MARK: Images this device sends
+
+/// The send flow's one motion (send-flow b6, "S"): the composer collapsing, the new row pushing
+/// in, a sent row coming to full opacity, a failure line opening.
+extension Animation {
+    static let raftSend = Animation.spring(duration: 0.3, bounce: 0)
+}
+
+/// Images this device sends, by attachment id: the pending row draws them from the tap (`local:`
+/// ids), and once uploaded the server's ids point to the same image, so the sent row keeps
+/// drawing it at the same size, with no download, no placeholder and no swap. The newest 60.
+@MainActor
+final class LocalSendImages {
+    static let shared = LocalSendImages()
+
+    private var images: [String: UIImage] = [:]
+    private var order: [String] = []
+    private let limit = 60
+
+    func image(for id: String) -> UIImage? { images[id] }
+
+    func set(_ image: UIImage, for id: String) {
+        if images[id] == nil { order.append(id) }
+        images[id] = image
+        while order.count > limit { images[order.removeFirst()] = nil }
+    }
+
+    /// The uploaded file `id` is the local image `localId`.
+    func alias(_ id: String, to localId: String) {
+        guard let image = images[localId] else { return }
+        set(image, for: id)
+    }
+
+    static func isLocal(_ id: String) -> Bool { id.hasPrefix("local:") }
+
+    /// The image drawn in rows: oriented, at most `maxPixel` on its long side (a row draws it at
+    /// most 240×320pt). Nil for data the system cannot decode.
+    nonisolated static func preview(_ data: Data, maxPixel: CGFloat = 960) -> UIImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixel,
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return UIImage(cgImage: cgImage)
+    }
+}
+
 // MARK: Layout (31a)
 
 /// Sizes of the in-message images: the first at most 240 wide (height by its ratio, 120–320, 4:3
@@ -120,6 +170,11 @@ struct MessageImageGroup: View {
     @State private var loadedFirstSize: CGSize?
 
     private func firstSize(_ first: MessageAttachment) -> CGSize {
+        // Sent from here: the local image's own ratio, before and after the server has it (its
+        // width and height can be missing, or not oriented), so the row never changes height.
+        if let local = LocalSendImages.shared.image(for: first.id)?.size, local.width > 0, local.height > 0 {
+            return MessageImageLayout.first(width: Int(local.width.rounded()), height: Int(local.height.rounded()), column: MessageImageLayout.maxWidth)
+        }
         if let w = first.width, let h = first.height, w > 0, h > 0 {
             return MessageImageLayout.first(width: w, height: h, column: MessageImageLayout.maxWidth)
         }
@@ -147,7 +202,9 @@ struct MessageImageGroup: View {
                     alignment: .leading,
                     spacing: MessageImageLayout.spacing
                 ) {
-                    ForEach(Array(rest.enumerated()), id: \.element.id) { offset, attachment in
+                    // By position: a sent message's files change id when the server's copy
+                    // replaces its pending row, and the tiles stay (their images are kept).
+                    ForEach(Array(rest.enumerated()), id: \.offset) { offset, attachment in
                         let index = offset + 1
                         tile(attachment, index: index, size: MessageImageLayout.tile, overflow: index == MessageImageLayout.maxShown - 1 ? MessageImageLayout.overflow(count: images.count) : 0)
                     }
@@ -206,7 +263,8 @@ struct MessageImageTile: View {
         self.open = open
         // From memory when it was seen before: a row scrolled back into view draws its image in
         // its first frame, not the skeleton for a frame while the load task starts.
-        _image = State(initialValue: MessageImageLayout.thumbnailURL(attachment).flatMap { RaftImageCache.shared.image(for: $0) })
+        _image = State(initialValue: LocalSendImages.shared.image(for: attachment.id)
+            ?? MessageImageLayout.thumbnailURL(attachment).flatMap { RaftImageCache.shared.image(for: $0) })
     }
 
     var body: some View {
@@ -274,6 +332,14 @@ struct MessageImageTile: View {
     }
 
     private func load() async {
+        // Sent from here: the local image, never downloaded.
+        if let local = LocalSendImages.shared.image(for: attachment.id) {
+            if image !== local { image = local }
+            onImage(local)
+            viewer?.noteThumbnail(local, for: attachment.id)
+            return
+        }
+        guard !LocalSendImages.isLocal(attachment.id) else { return }
         var url = MessageImageLayout.thumbnailURL(attachment)
         if let cached = url.flatMap({ RaftImageCache.shared.image(for: $0) }) {
             image = cached
