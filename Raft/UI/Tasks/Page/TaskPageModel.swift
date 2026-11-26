@@ -137,6 +137,9 @@ struct TaskHistoryLine: Identifiable, Equatable {
         case fields([String])
         /// Chip → chip, with the backlog reason under it.
         case status(from: TaskStatus, to: TaskStatus, reason: String?)
+        /// A message linked to the task (`message_linked`): its sender and excerpt, quoted;
+        /// `messageId` opens it in the task's channel (nil when deleted or not given).
+        case message(sender: String?, excerpt: String?, messageId: String?)
     }
 
     var id: String
@@ -170,6 +173,7 @@ struct TaskHistoryLine: Identifiable, Equatable {
         case "assignee_changed": return L10n.t("ios_task_hist_assignee", "Changed assignee")
         case "reopened": return L10n.t("ios_task_hist_reopened", "Reopened task")
         case "closed": return L10n.t("ios_task_hist_closed", "Closed task")
+        case "message_linked": return L10n.t("ios_task_hist_message_linked", "Linked a message")
         default:
             // "priority_changed" → "Priority changed".
             let words = type.replacingOccurrences(of: "_", with: " ")
@@ -226,17 +230,38 @@ struct TaskHistoryLine: Identifiable, Equatable {
             let given = payload["assigneeName"]?.stringValue
             let who = given.flatMap { $0.isEmpty ? nil : $0 } ?? name(TaskActor(type: type, id: id))
             return .text(L10n.f("ios_task_hist_assigned", "Assigned to %1$@", who))
+        case "message_linked":
+            return message(payload) ?? Detail.none
         default:
-            return raw(payload)
+            return message(payload) ?? raw(payload)
         }
     }
 
-    /// `key: value · key: value`, skipping nulls and `false` (sorted by key).
+    /// The linked message: `payload.message` (`excerpt`, `senderName`, `messageId`, `deleted`),
+    /// else the payload's own `messageId`. Nil when the payload names no message.
+    static func message(_ payload: JSONValue) -> Detail? {
+        let message = payload["message"]?.objectValue.map(JSONValue.object)
+        let id = trimmed(message?["messageId"]?.stringValue) ?? trimmed(payload["messageId"]?.stringValue)
+        guard message != nil || id != nil else { return nil }
+        // A deleted message: the title alone.
+        if message?["deleted"]?.boolValue == true { return Detail.none }
+        let excerpt = trimmed(message?["excerpt"]?.stringValue)?
+            .replacingOccurrences(of: "\n", with: " ")
+        let sender = trimmed(message?["senderName"]?.stringValue)
+        if excerpt == nil && id == nil { return Detail.none }
+        return .message(sender: sender, excerpt: excerpt, messageId: id)
+    }
+
+    /// Any other event: `key: value · key: value` of its plain values (sorted by key), skipping
+    /// nulls, `false`, ids and nested objects or lists, so no row ever shows raw JSON.
     static func raw(_ payload: JSONValue) -> Detail {
         guard let object = payload.objectValue else { return .none }
         let parts = object.keys.sorted().compactMap { key -> String? in
             guard let value = object[key], !value.isNull, value.boolValue != false else { return nil }
-            return "\(key): \(display(value) ?? "")"
+            if value.objectValue != nil || value.arrayValue != nil { return nil }
+            if key == "id" || key.hasSuffix("Id") || key.hasSuffix("_id") { return nil }
+            guard let text = display(value), !text.isEmpty else { return nil }
+            return "\(key): \(text)"
         }
         return parts.isEmpty ? .none : .text(parts.joined(separator: " · "))
     }

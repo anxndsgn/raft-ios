@@ -652,3 +652,120 @@ struct StoreEventDecodingTests {
         #expect(RealtimeEvent.decode(name: "rooms:join_failed", args: []) == .roomsJoinFailed)
     }
 }
+
+// MARK: Activity read state (mark as read / Mark all read)
+
+@MainActor
+struct ActivityReadStateTests {
+    static func row(_ id: String, unread: Int, mention: Bool = false, seq: Int64 = 5, at: String = "2026-11-25T10:00:00.000Z") -> String {
+        #"{"kind":"channel","channelId":"\#(id)","channelName":"\#(id)","channelType":"channel","lastMessageId":"m\#(seq)","lastMessageAt":"\#(at)","latestActivitySeq":\#(seq),"unreadCount":\#(unread),"hasMention":\#(mention)}"#
+    }
+
+    static func page(_ rows: [String]) -> String {
+        #"{"items":[\#(rows.joined(separator: ","))],"hasMore":false,"totalUnreadCount":3}"#
+    }
+
+    func makeWorkspace(_ core: TestCore) -> Workspace {
+        core.server.on("GET channels", .json(200, channelsJSON))
+        core.server.on("GET channels/dm", .json(200, dmsJSON))
+        core.server.on("GET channels/unread", .json(200, #"{"channels":{},"threadUnread":{}}"#))
+        return Workspace(serverId: "srv-1", currentUserId: "u-1", api: core.api, preferences: .inMemory(readOnly: false), realtime: FakeRealtime())
+    }
+
+    @Test func markAsReadShowsAtOnceAndSurvivesAStaleReload() async throws {
+        let core = TestCore(session: sampleSession())
+        let workspace = makeWorkspace(core)
+        let stale = Self.page([Self.row("c1", unread: 2, mention: true), Self.row("c2", unread: 1)])
+        core.server.on("GET channels/inbox", .json(200, stale))
+        await workspace.activity.load()
+        #expect(workspace.activity.unreadRowCount == 2)
+        core.server.latency = 0.05
+        core.server.on("POST channels/c1/read-all", .json(200, "{}"))
+        let item = workspace.activity.items[0]
+        let write = Task { try await workspace.setActivityRow(item, read: true) }
+        // Before the server answers: read, no mention, the badge count down.
+        try await Task.sleep(for: .milliseconds(10))
+        #expect(workspace.activity.items[0].unreadCount == 0)
+        #expect(!workspace.activity.items[0].hasMention)
+        #expect(workspace.activity.unreadRowCount == 1)
+        try await write.value
+        // The reload after the write still says unread: kept read.
+        #expect(core.server.count("GET channels/inbox") == 2)
+        #expect(workspace.activity.items[0].unreadCount == 0)
+        #expect(workspace.activity.unreadRowCount == 1)
+        // Realtime-triggered refreshes with the same stale page keep it read too.
+        await workspace.activity.load()
+        #expect(workspace.activity.items[0].unreadCount == 0)
+        // Newer activity in that conversation is real: unread again.
+        core.server.on("GET channels/inbox", .json(200, Self.page([Self.row("c1", unread: 1, seq: 6, at: "2026-11-25T10:05:00.000Z"), Self.row("c2", unread: 1)])))
+        await workspace.activity.load()
+        #expect(workspace.activity.items[0].unreadCount == 1)
+    }
+
+    @Test func aFailedWriteRollsBack() async {
+        let core = TestCore(session: sampleSession())
+        let workspace = makeWorkspace(core)
+        core.server.on("GET channels/inbox", .json(200, Self.page([Self.row("c1", unread: 2, mention: true), Self.row("c2", unread: 1)])))
+        await workspace.activity.load()
+        core.server.on("POST channels/c1/read-all", .json(500, "{}"))
+        let item = workspace.activity.items[0]
+        await #expect(throws: (any Error).self) { try await workspace.setActivityRow(item, read: true) }
+        #expect(workspace.activity.items[0] == item)
+        #expect(workspace.activity.unreadRowCount == 2)
+        #expect(workspace.activity.localStates.isEmpty)
+        // Not re-read: nothing to keep.
+        #expect(core.server.count("GET channels/inbox") == 1)
+    }
+
+    @Test func underUnreadAReadRowLeavesAndComesBackOnFailure() async {
+        let core = TestCore(session: sampleSession())
+        let workspace = makeWorkspace(core)
+        core.server.on("GET channels/inbox", .json(200, Self.page([Self.row("c1", unread: 2), Self.row("c2", unread: 1)])))
+        await workspace.activity.setFilter(.unread)
+        let store = workspace.activity
+        let first = store.items[0]
+        let undo = store.markLocally(first, read: true)
+        #expect(store.items.map(\.id) == ["channel:c2"])
+        // A stale reload does not bring it back.
+        await store.load()
+        #expect(store.items.map(\.id) == ["channel:c2"])
+        store.undo(undo)
+        #expect(store.items.map(\.id) == ["channel:c1", "channel:c2"])
+    }
+
+    @Test func markAllReadClearsEveryRowAndRollsBack() async throws {
+        let core = TestCore(session: sampleSession())
+        let workspace = makeWorkspace(core)
+        core.server.on("GET channels/inbox", .json(200, Self.page([Self.row("c1", unread: 2, mention: true), Self.row("c2", unread: 1)])))
+        await workspace.activity.load()
+        core.server.on("POST channels/inbox/read-all", .json(500, "{}"))
+        await #expect(throws: (any Error).self) { try await workspace.markAllActivityRead() }
+        #expect(workspace.activity.unreadRowCount == 2)
+        core.server.on("POST channels/inbox/read-all", .json(200, "{}"))
+        try await workspace.markAllActivityRead()
+        // The server's page still says unread: every row stays read.
+        #expect(workspace.activity.unreadRowCount == 0)
+        #expect(workspace.activity.items.allSatisfy { !$0.hasMention })
+    }
+
+    @Test func markUnreadAndTheServerCatchingUp() async {
+        let core = TestCore(session: sampleSession())
+        let store = ActivityStore(api: core.api, currentUserId: "u-1")
+        core.server.on("GET channels/inbox", .json(200, Self.page([Self.row("c1", unread: 0)])))
+        await store.load()
+        store.markLocally(store.items[0], read: false)
+        #expect(store.unreadRowCount == 1)
+        await store.load()
+        #expect(store.unreadRowCount == 1)
+        // The server agrees: the local state is dropped.
+        core.server.on("GET channels/inbox", .json(200, Self.page([Self.row("c1", unread: 1)])))
+        await store.load()
+        #expect(store.localStates.isEmpty)
+        // An old local state no longer overrides the server.
+        store.markLocally(store.items[0], read: true)
+        store.now = { Date().addingTimeInterval(ActivityStore.localStateHold + 1) }
+        await store.load()
+        #expect(store.unreadRowCount == 1)
+        #expect(store.localStates.isEmpty)
+    }
+}

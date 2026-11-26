@@ -236,10 +236,9 @@ extension View {
             }
             .safeAreaBar(edge: .top, spacing: 0) {
                 if verticalBar {
-                    TopTitleBlock { TaskGlassTitle(model: model, typeSize: typeSize, action: scrollToHead) }
+                    TopTitleBlock(bottom: 8) { TaskGlassTitle(model: model, typeSize: typeSize, action: scrollToHead) }
                 }
             }
-            .scrollEdgeEffectHidden(verticalBar, for: .top)
             .topTitleOverlay(verticalBar) { TaskGlassTitle(model: model, typeSize: typeSize, action: scrollToHead) }
             .floatingGlassHeader(!verticalBar, topInset: topInset) {
                 TaskGlassTitle(model: model, typeSize: typeSize, action: scrollToHead)
@@ -291,9 +290,12 @@ private struct TaskHeadOnlyPage: View {
             .contentMargins(.top, headerInset, for: .scrollContent)
             .scrollPosition($position)
             .background(Color.raftCanvas.ignoresSafeArea())
-            // Soft under the status bar; hidden with the vertical bar (`taskPageChrome`).
+            // Soft under the status bar, and under the title's block with the vertical bar.
             .scrollEdgeEffectStyle(.soft, for: .top)
-            .scrollEdgeEffectHidden(true, for: .bottom)
+            // With the vertical bar (Duo folded) the head runs on below the bar standing in for
+            // the composer: faded there, as the task page's discussion (`ChatView`).
+            .scrollEdgeEffectStyle(vertical ? .soft : nil, for: .bottom)
+            .scrollEdgeEffectHidden(!vertical, for: .bottom)
             .safeAreaBar(edge: .bottom) {
                 if let join = bar {
                     ComposerPanel(mode: .task, model: composer, focus: $composerFocused, send: {}, join: join)

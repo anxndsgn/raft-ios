@@ -360,13 +360,28 @@ final class TaskStore {
         if result.phase != .loaded { result.phase = .loading }
     }
 
+    /// A load cancelled by its caller (the list's `.task` ends when the page is covered by a push
+    /// or a tab switch) is not a failure: it leaves no banner, and a list that was still loading
+    /// goes back to idle so the next appearance loads it again.
     private func fail(_ result: inout TaskListResult, _ error: Error) {
+        if Self.isCancellation(error) {
+            if result.phase == .loading { result.phase = .idle }
+            return
+        }
         let text = ErrorText.describe(error)
         if result.phase == .loaded {
             result.errorWhileLoaded = text
         } else {
             result.phase = .failed(text)
         }
+    }
+
+    /// `CancellationError` (what the HTTP client makes of `URLError.cancelled`) or a raw
+    /// `URLError.cancelled`.
+    nonisolated static func isCancellation(_ error: Error) -> Bool {
+        if error is CancellationError { return true }
+        if let url = error as? URLError, url.code == .cancelled { return true }
+        return false
     }
 
     private static func unique(_ tasks: [TaskItem]) -> [TaskItem] {

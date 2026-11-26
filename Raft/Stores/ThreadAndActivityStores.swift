@@ -314,6 +314,28 @@ final class ActivityStore {
     @ObservationIgnored var pageSize = 30
     @ObservationIgnored let refreshCoalescer = Coalescer(delay: .seconds(3))
     @ObservationIgnored private var loadGeneration = 0
+    @ObservationIgnored var now: () -> Date = { Date() }
+
+    /// A row read (or made unread) here, by row id: how it was set and the row's latest activity
+    /// then. The inbox can answer with the old state for a while after the write (the card came
+    /// back unread on the reload that followed Mark as read, until a manual refresh), so a page
+    /// that still disagrees is corrected, unless the row has newer activity (that is real) or
+    /// `localStateHold` has passed. Dropped once the server agrees.
+    struct LocalState: Equatable {
+        var read: Bool
+        var activitySeq: Int64?
+        var activityAt: String?
+        var since: Date
+    }
+    @ObservationIgnored private(set) var localStates: [String: LocalState] = [:]
+    static let localStateHold: TimeInterval = 60
+
+    /// What a local change replaced, to put back if the write fails.
+    struct Undo {
+        fileprivate var rows: [(index: Int, item: InboxItem)]
+        fileprivate var states: [String: LocalState?]
+        fileprivate var totalUnreadCount: Int?
+    }
 
     init(api: RaftAPI, currentUserId: String) {
         self.api = api
@@ -338,7 +360,7 @@ final class ActivityStore {
         do {
             let page = try await api.inbox(filter: filter.rawValue, limit: pageSize, offset: 0)
             guard generation == loadGeneration else { return }
-            items = page.items
+            items = reconciled(page.items)
             hasMore = page.hasMore
             totalUnreadCount = page.totalUnreadCount
             phase = .loaded
@@ -362,10 +384,95 @@ final class ActivityStore {
             let page = try await api.inbox(filter: filter.rawValue, limit: pageSize, offset: items.count)
             guard generation == loadGeneration else { return }
             let known = Set(items.map(\.id))
-            items += page.items.filter { !known.contains($0.id) }
+            items += reconciled(page.items.filter { !known.contains($0.id) })
             hasMore = page.hasMore
         } catch {
             errorMessage = ErrorText.describe(error)
+        }
+    }
+
+    // MARK: Local read state
+
+    /// Mark as read / unread on one row, at once: it loses (or gets) its unread look, the tab's
+    /// dot follows, and under Unread a read row leaves the list. `undo(_:)` puts it back.
+    @discardableResult
+    func markLocally(_ item: InboxItem, read: Bool) -> Undo {
+        var undo = Undo(rows: [], states: [:], totalUnreadCount: totalUnreadCount)
+        undo.states[item.id] = .some(localStates[item.id])
+        localStates[item.id] = LocalState(read: read, activitySeq: item.latestActivitySeq, activityAt: item.activityAt, since: now())
+        if let index = items.firstIndex(where: { $0.id == item.id }) {
+            let held = items[index]
+            undo.rows.append((index, held))
+            if read, let total = totalUnreadCount { totalUnreadCount = max(total - held.unreadCount, 0) }
+            if let changed = Self.applying(read: read, to: held, filter: filter) {
+                items[index] = changed
+            } else {
+                items.remove(at: index)
+            }
+        }
+        return undo
+    }
+
+    /// Mark all read, at once: every row read (Unread empties).
+    @discardableResult
+    func markAllLocally() -> Undo {
+        var undo = Undo(rows: [], states: [:], totalUnreadCount: totalUnreadCount)
+        let stamp = now()
+        for (index, item) in items.enumerated() where item.unreadCount > 0 || item.hasMention {
+            undo.rows.append((index, item))
+            undo.states[item.id] = .some(localStates[item.id])
+            localStates[item.id] = LocalState(read: true, activitySeq: item.latestActivitySeq, activityAt: item.activityAt, since: stamp)
+        }
+        items = items.compactMap { Self.applying(read: true, to: $0, filter: filter) }
+        totalUnreadCount = 0
+        return undo
+    }
+
+    /// The write failed: the rows as they were (back in their places), and their local states.
+    func undo(_ undo: Undo) {
+        for (id, state) in undo.states {
+            localStates[id] = state
+        }
+        for (index, original) in undo.rows {
+            if let current = items.firstIndex(where: { $0.id == original.id }) {
+                items[current] = original
+            } else {
+                items.insert(original, at: min(index, items.count))
+            }
+        }
+        totalUnreadCount = undo.totalUnreadCount
+    }
+
+    /// `item` read or unread; nil when it leaves the list (read, under Unread).
+    private static func applying(read: Bool, to item: InboxItem, filter: Filter) -> InboxItem? {
+        var item = item
+        if read {
+            if filter == .unread { return nil }
+            item.unreadCount = 0
+            item.hasMention = false
+        } else {
+            item.unreadCount = max(item.unreadCount, 1)
+        }
+        return item
+    }
+
+    /// A page from the server with this device's recent read changes kept (`LocalState`).
+    private func reconciled(_ page: [InboxItem]) -> [InboxItem] {
+        guard !localStates.isEmpty else { return page }
+        let stamp = now()
+        return page.compactMap { item in
+            guard let state = localStates[item.id] else { return item }
+            var newer = (item.latestActivitySeq ?? 0) > (state.activitySeq ?? 0)
+            if let at = item.activityAt, let then = state.activityAt,
+               let date = RaftDate.parse(at), let before = RaftDate.parse(then), date > before {
+                newer = true
+            }
+            let agrees = state.read ? item.unreadCount == 0 : item.unreadCount > 0
+            if newer || agrees || stamp.timeIntervalSince(state.since) > Self.localStateHold {
+                localStates[item.id] = nil
+                return item
+            }
+            return Self.applying(read: state.read, to: item, filter: filter)
         }
     }
 

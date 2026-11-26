@@ -78,16 +78,16 @@ private struct RaftNavigationTitle<Trailing: View>: ViewModifier {
                 }
                 .safeAreaBar(edge: .top, spacing: 0) {
                     if vertical {
-                        TopTitleBlock { navTitle }
+                        TopTitleBlock(bottom: glass ? 8 : 6) { navTitle }
                     }
                 }
                 .topTitleOverlay(vertical) { navTitle }
-                // The glass title: content runs to the top under it with the vertical bar (no
-                // scroll edge); with horizontal bars it floats over the content (Colo 5725) and
-                // the soft edge fades content under the status bar.
-                .scrollEdgeEffectHidden(glass && vertical, for: .top)
-                // The plain title's block: the soft edge fades content scrolled under it.
-                .scrollEdgeEffectStyle(vertical && !glass ? .soft : nil, for: .top)
+                // With the vertical bar the title's block is the page's top bar: the system's soft
+                // edge fades content scrolled under it (the glass capsule too, Colo: Duo folded,
+                // no fill or mask of our own). With horizontal bars the glass title floats over
+                // the content (Colo 5725) and the page's own soft edge fades content under the
+                // status bar.
+                .scrollEdgeEffectStyle(vertical ? .soft : nil, for: .top)
                 .floatingGlassHeader(glass && !vertical, topInset: $topInset, title: { navTitle }, trailing: trailing, accessory: { EmptyView() })
         }
     }
@@ -132,7 +132,12 @@ private struct FloatingGlassHeader<Title: View, Trailing: View, Accessory: View>
     func body(content: Content) -> some View {
         // Never branch on `enabled` around `content`: a fold would rebuild the page.
         content
-            .toolbar(enabled ? .hidden : .automatic, for: .navigationBar)
+            // Stated both ways, never left to `.automatic`: a page that does not hide the bar
+            // says so. With `.automatic` the hidden bar of a popped page (the task page, which
+            // swaps its body from the head-only page to the chat once loaded) stayed on the root
+            // under it: Tasks lost its title, filter and + after Back or a swipe back, and the
+            // list jumped up under the status bar once the pop ended.
+            .toolbarVisibility(enabled ? .hidden : .visible, for: .navigationBar)
             .onChange(of: enabled ? height + 8 : 0, initial: true) { _, inset in topInset = inset }
             .overlay(alignment: .top) {
                 if enabled { header }
@@ -538,6 +543,10 @@ struct HeaderTitleButtonStyle: ButtonStyle {
 /// glass title) the capsule carries its own glass. Its height is the title's real height
 /// (Dynamic Type), so the content's top inset follows it.
 struct TopTitleBlock<Title: View>: View {
+    /// Below the title: 6 under a plain title (the soft edge ends at the subtitle); 8 under a
+    /// glass capsule, as the floating capsule's content inset with horizontal bars (Colo: the
+    /// band is 8 + 44 + 8 on the Duo folded).
+    var bottom: CGFloat = 6
     @ViewBuilder var title: () -> Title
     /// Kept clear on both sides of the screen, whatever the side safe areas (Colo 5682): the
     /// back button's 44 + 16 + 8. The title is centred on the screen, not on the content
@@ -573,7 +582,7 @@ struct TopTitleBlock<Title: View>: View {
         placedTitle
             .padding(.horizontal, Self.sideReserve)
             .padding(.top, 8)
-            .padding(.bottom, 6)
+            .padding(.bottom, bottom)
             .frame(maxWidth: .infinity)
             .ignoresSafeArea(.container, edges: .horizontal)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }

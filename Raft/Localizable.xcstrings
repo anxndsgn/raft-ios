@@ -4969,6 +4969,24 @@
         }
       }
     },
+    "ios_task_hist_message_linked" : {
+      "comment" : "gen-strings: Raft/UI/Tasks/Page/TaskPageModel.swift:176",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linked a message"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关联了一条消息"
+          }
+        }
+      }
+    },
     "ios_task_hist_reopened" : {
       "comment" : "gen-strings: Raft/UI/Tasks/Page/TaskPageModel.swift:171",
       "extractionState" : "manual",

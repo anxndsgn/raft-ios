@@ -7,6 +7,7 @@ import SwiftUI
 struct TaskHistoryView: View {
     let ref: TaskRef
     @Environment(Workspace.self) private var workspace
+    @Environment(AppModel.self) private var app
 
     private enum Phase: Equatable {
         case loading
@@ -63,13 +64,21 @@ struct TaskHistoryView: View {
         case .loaded(let lines):
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
-                    TaskHistoryRow(line: line, isLast: index == lines.count - 1)
+                    TaskHistoryRow(line: line, isLast: index == lines.count - 1, openMessage: openMessage)
                 }
             }
             .padding(.horizontal, 20)
             .padding(.top, 12)
             .accessibilityIdentifier("task-history-list")
         }
+    }
+
+    /// A linked message: opened in the task's channel at that message, as Open in channel does.
+    private func openMessage(_ messageId: String) {
+        let tasks = workspace.taskStore
+        guard let task = tasks.cachedTask(channelId: ref.channelId, number: ref.number) else { return }
+        let name = workspace.channelList.channel(id: task.channelId)?.name ?? task.channelName ?? ""
+        TaskPageActions.openInChannel(task, focus: messageId, channelName: name, app: app, workspace: workspace)
     }
 
     private func load() async {
@@ -102,6 +111,7 @@ struct TaskHistoryView: View {
 private struct TaskHistoryRow: View {
     let line: TaskHistoryLine
     let isLast: Bool
+    var openMessage: (String) -> Void = { _ in }
 
     private var stamp: String {
         let who = line.actor
@@ -172,6 +182,28 @@ private struct TaskHistoryRow: View {
                 }
             }
             .padding(.top, 2)
+        case .message(let sender, let excerpt, let messageId):
+            let quote = Text(verbatim: [sender, excerpt].compactMap { $0 }.joined(separator: ": "))
+                .raftFont(.footnote)
+                .foregroundStyle(Color.raftTextSecondary)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+            if let messageId {
+                Button { openMessage(messageId) } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        quote
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Color.raftTextDisabled)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 2)
+                .accessibilityIdentifier("task-history-open-message")
+            } else if sender != nil || excerpt != nil {
+                quote.padding(.top, 2)
+            }
         case .status(let from, let to, let reason):
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {

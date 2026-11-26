@@ -342,6 +342,43 @@ struct TaskHistoryLineTests {
         #expect(other.actor == "agent")
     }
 
+    @Test func messageLinkedIsAHumanRow() {
+        let message: JSONValue = .object([
+            "deleted": .bool(false),
+            "excerpt": .string("Starting on it\nnow"),
+            "messageId": .string("m-1"),
+            "senderName": .string("Betty"),
+            "senderType": .string("agent"),
+            "seq": .number(3761),
+        ])
+        let linked = line("message_linked", ["message": message, "messageId": .string("m-1")], actorName: "Betty")
+        #expect(linked.title == "Linked a message")
+        #expect(linked.detail == .message(sender: "Betty", excerpt: "Starting on it now", messageId: "m-1"))
+        #expect(linked.marker == nil)
+        // Only the id: still tappable, no JSON.
+        #expect(line("message_linked", ["messageId": .string("m-2")]).detail == .message(sender: nil, excerpt: nil, messageId: "m-2"))
+        // Deleted: the title alone, nothing to open.
+        let deleted: JSONValue = .object(["deleted": .bool(true), "excerpt": .string("gone"), "messageId": .string("m-3")])
+        #expect(line("message_linked", ["message": deleted, "messageId": .string("m-3")]).detail == .none)
+        #expect(line("message_linked", [:]).detail == .none)
+    }
+
+    @Test func noEventShowsRawJSON() {
+        let nested = line("label_added", [
+            "label": .object(["id": .string("l1"), "name": .string("bug")]),
+            "labels": .array([.string("a")]),
+            "labelId": .string("l1"),
+            "count": .number(2),
+        ])
+        #expect(nested.title == "Label added")
+        #expect(nested.detail == .text("count: 2"))
+        let onlyNested = line("something", ["data": .object(["a": .number(1)])])
+        #expect(onlyNested.detail == .none)
+        // Any other event carrying a message reads as one.
+        let other = line("message_unlinked", ["message": .object(["excerpt": .string("hi"), "messageId": .string("m-9")])])
+        #expect(other.detail == .message(sender: nil, excerpt: "hi", messageId: "m-9"))
+    }
+
     @Test func historyHidesReceipts() async throws {
         let core = TestCore(session: sampleSession())
         core.server.on("GET tasks/t1/history", .json(200, #"{"events":[{"id":"e1","seq":1,"eventType":"created","actorType":"user","actorName":"Ann","payload":{"taskNumber":12,"status":"todo"},"createdAt":"2026-11-01T10:00:00.000Z"},{"id":"e2","seq":2,"eventType":"resource_receipt_recorded","actorType":"agent","payload":{}},{"id":"e3","seq":3,"eventType":"status_changed","actorType":"user","actorName":"Ann","payload":{"from":"todo","to":"in_progress"}}]}"#))

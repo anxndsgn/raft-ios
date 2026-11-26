@@ -286,7 +286,7 @@ struct ActivityView: View {
 
     private func markAllRead() async {
         do {
-            try await workspace.markAllActivityRead()
+            try await workspace.markAllActivityRead { change in withAnimation(.smooth(duration: 0.25)) { change() } }
         } catch {
             model.showToast(ErrorText.describe(error))
         }
@@ -294,7 +294,7 @@ struct ActivityView: View {
 
     private func setRead(_ item: InboxItem, read: Bool) async {
         do {
-            try await workspace.setActivityRow(item, read: read)
+            try await workspace.setActivityRow(item, read: read) { change in withAnimation(.smooth(duration: 0.25)) { change() } }
         } catch {
             model.showToast(ErrorText.describe(error))
         }

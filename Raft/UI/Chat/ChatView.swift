@@ -362,7 +362,7 @@ struct ChatView: View {
     /// landscape). The title then sits at the top of the content (大字号补充 A.4) instead of
     /// floating over the messages.
     private func page(verticalBar: Bool) -> some View {
-        stream
+        stream(softBottom: task != nil && verticalBar)
             .background(Color.raftCanvas.ignoresSafeArea())
             .navigationTitle(Text(verbatim: task.map { TaskStrings.taskNumber($0.model.number) } ?? peerTitle ?? store.title))
             .navigationBarTitleDisplayMode(.inline)
@@ -405,15 +405,15 @@ struct ChatView: View {
                     if let peer = dmHeaderPeer {
                         DMHeaderBar(peer: peer, name: peerTitle ?? peer.name, subtitle: dmSubtitle(peer), info: dmInfo)
                     } else if verticalBar {
-                        TopTitleBlock { title }
+                        TopTitleBlock(bottom: 8) { title }
                     }
                     if !floatsHeader(verticalBar: verticalBar) { banner }
                 }
             }
-            // A channel's glass title: content runs to the top under it with the vertical bar (no
-            // scroll edge); with horizontal bars it floats with back over the content (Colo 5725)
-            // and the soft edge fades content under the status bar only.
-            .scrollEdgeEffectHidden(dmHeaderPeer == nil && verticalBar, for: .top)
+            // A channel's glass title: with the vertical bar its block is the top bar and the
+            // stream's soft edge fades messages under it (Duo folded, Colo); with horizontal bars
+            // it floats with back over the content (Colo 5725) and the soft edge fades content
+            // under the status bar only.
             .topTitleOverlay(verticalBar && dmHeaderPeer == nil) { title }
             .floatingGlassHeader(floatsHeader(verticalBar: verticalBar), topInset: $headerInset, title: { title }, trailing: { taskMenu }, accessory: { banner })
             .messageInteractions(interactions) { messageId, emoji in react(messageId, emoji) }
@@ -617,7 +617,10 @@ struct ChatView: View {
 
     // MARK: Stream (§2.6)
 
-    private var stream: some View {
+    /// `softBottom`: the task page with the vertical bar (Duo folded). Its head and discussion
+    /// run on under the floating composer and below it to the screen's edge (it opens at the
+    /// top, not on the end), where they stood sharp: the soft edge fades them there.
+    private func stream(softBottom: Bool) -> some View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 streamContent
@@ -652,7 +655,7 @@ struct ChatView: View {
         .safeAreaBar(edge: .bottom) {
             composerBar
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { barTop = $0 }
-                .jumpToLatest(shown: (farFromEnd || store.isDetached) && !landing && store.phase == .loaded, action: scrollToLatest)
+                .jumpToLatest(shown: (showsFarFromEnd || store.isDetached) && !landing && store.phase == .loaded, action: scrollToLatest)
         }
         .composerPageBottom()
         .scrollPosition($position)
@@ -660,10 +663,11 @@ struct ChatView: View {
         .defaultScrollAnchor((isEmpty || opensAtTop || store.isLoadingOlder || store.phase != .loaded) ? .top : .bottom, for: .alignment)
         .defaultScrollAnchor((edges.atBottom || holdingForOlder) ? .bottom : .top, for: .sizeChanges)
         .scrollDismissesKeyboard(.interactively)
-        // The top scroll edge is soft; whether it shows follows the header (`page`). None at the
-        // bottom: messages pass under the composer's glass.
+        // The top scroll edge is soft. None at the bottom (messages pass under the composer's
+        // glass), except on the task page with the vertical bar (`softBottom`).
         .scrollEdgeEffectStyle(.soft, for: .top)
-        .scrollEdgeEffectHidden(true, for: .bottom)
+        .scrollEdgeEffectStyle(softBottom ? .soft : nil, for: .bottom)
+        .scrollEdgeEffectHidden(!softBottom, for: .bottom)
         .onScrollGeometryChange(for: StreamEdges.self) { geometry in
             StreamEdges(
                 nearTop: geometry.visibleRect.minY < 600,
@@ -697,6 +701,17 @@ struct ChatView: View {
         .onChange(of: edges.nearTop) { loadOlderIfNeeded() }
         .onChange(of: store.isLoadingOlder) { loadOlderIfNeeded() }
         .onChange(of: store.phase) { loadOlderIfNeeded() }
+    }
+
+    /// More than a screen from the end as laid out, for the jump-to-latest button. The scroll
+    /// geometry's content height (`farFromEnd`) is the lazy rows' estimate: on a narrow screen
+    /// (Duo folded, tall thread cards) it stayed more than a screen past the last row's real
+    /// end, so the button showed at the end on a fresh open and after its own scroll to the end.
+    /// Once the last row has been laid out, its measured end decides.
+    private var showsFarFromEnd: Bool {
+        guard farFromEnd else { return false }
+        guard let target = endTop(visible: geometry.visible) else { return true }
+        return target - geometry.top > geometry.visible
     }
 
     /// Keeps the last message at the bottom while the list is held there: while it opens and

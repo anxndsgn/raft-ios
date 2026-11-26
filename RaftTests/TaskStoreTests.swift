@@ -203,6 +203,41 @@ struct TaskStoreListTests {
         #expect(store.mine.phase == .loaded && store.mine.errorWhileLoaded != nil)
     }
 
+    @Test func cancelledLoadsAreNotFailures() async {
+        let core = TestCore(session: sampleSession())
+        let store = await makeTaskStore(core)
+        let empty = #"{"tasks":[],"next_cursor":null}"#
+        // A cancelled first load leaves the list idle (loaded again on the next appearance).
+        core.server.on("GET tasks/server", .transportFailure(.cancelled))
+        await store.loadAll()
+        #expect(store.all.phase == .idle)
+        await store.loadMine()
+        #expect(store.mine.phase == .idle)
+        // Loaded, then a reload cancelled by a push: no banner.
+        core.server.on("GET tasks/server", .json(200, empty))
+        await store.loadAll()
+        await store.loadMine()
+        core.server.on("GET tasks/server", .transportFailure(.cancelled))
+        await store.loadAll()
+        await store.loadMine()
+        #expect(store.all.phase == .loaded && store.all.errorWhileLoaded == nil)
+        #expect(store.mine.phase == .loaded && store.mine.errorWhileLoaded == nil)
+        // A real failure shows the banner; the next success clears it.
+        core.server.on("GET tasks/server", .json(500, "{}"))
+        await store.loadAll()
+        #expect(store.all.errorWhileLoaded != nil)
+        core.server.on("GET tasks/server", .json(200, empty))
+        await store.loadAll()
+        #expect(store.all.phase == .loaded && store.all.errorWhileLoaded == nil)
+    }
+
+    @Test func cancellationIsRecognised() {
+        #expect(TaskStore.isCancellation(CancellationError()))
+        #expect(TaskStore.isCancellation(URLError(.cancelled)))
+        #expect(!TaskStore.isCancellation(URLError(.timedOut)))
+        #expect(!TaskStore.isCancellation(APIError.transport("offline")))
+    }
+
     @Test func allPagesTheCursor() async {
         let core = TestCore(session: sampleSession())
         let store = await makeTaskStore(core)

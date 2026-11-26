@@ -12,10 +12,18 @@ extension Workspace {
         activity.scheduleRefresh()
     }
 
-    /// Activity's "Mark all read".
-    func markAllActivityRead() async throws {
+    /// Activity's "Mark all read": every row reads as read at once; put back if the write fails.
+    /// `applying` wraps the local change (the screen animates it).
+    func markAllActivityRead(applying: (() -> Void) -> Void = { $0() }) async throws {
         guard !preferences.readOnly else { throw StoreError.readOnly }
-        try await api.markInboxReadAll()
+        var undo: ActivityStore.Undo?
+        applying { undo = activity.markAllLocally() }
+        do {
+            try await api.markInboxReadAll()
+        } catch {
+            if let undo { applying { activity.undo(undo) } }
+            throw error
+        }
         await activity.load()
         await channelList.refreshUnread()
     }
@@ -26,14 +34,24 @@ extension Workspace {
     }
 
     /// Activity's swipe: a row read (`read-all` of its conversation) or unread again.
-    func setActivityRow(_ item: InboxItem, read: Bool) async throws {
+    /// The row changes at once (`ActivityStore.markLocally`) and is put back if the write fails;
+    /// the reload after it keeps the change while the inbox still answers with the old state.
+    /// `applying` wraps the local change (the screen animates it).
+    func setActivityRow(_ item: InboxItem, read: Bool, applying: (() -> Void) -> Void = { $0() }) async throws {
         guard !preferences.readOnly else { throw StoreError.readOnly }
         guard let scope = item.scopeChannelId else { return }
-        if read {
-            try await api.markChannelReadAll(channelId: scope)
-            channelList.noteLocallyReadAll(channelId: scope)
-        } else {
-            try await api.markChannelUnread(channelId: scope)
+        var undo: ActivityStore.Undo?
+        applying { undo = activity.markLocally(item, read: read) }
+        do {
+            if read {
+                try await api.markChannelReadAll(channelId: scope)
+                channelList.noteLocallyReadAll(channelId: scope)
+            } else {
+                try await api.markChannelUnread(channelId: scope)
+            }
+        } catch {
+            if let undo { applying { activity.undo(undo) } }
+            throw error
         }
         await activity.load()
         channelList.scheduleUnreadRefresh()

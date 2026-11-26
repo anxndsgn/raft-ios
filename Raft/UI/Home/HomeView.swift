@@ -32,6 +32,9 @@ struct HomeView: View {
         }
         .navigationTitle(Text(L10n.t("tab_home", "Home")))
         .navigationBarTitleDisplayMode(.inline)
+        // Stated, not left to `.automatic`: a popped page that hides the bar (chat, thread,
+        // message search) must not leave Home without it (`floatingGlassHeader`).
+        .toolbarVisibility(.visible, for: .navigationBar)
         .toolbar { toolbar }
         .safeAreaInset(edge: .top, spacing: 0) {
             if showsBanner {
