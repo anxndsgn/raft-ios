@@ -262,6 +262,7 @@ struct MessageContextPage: Sendable, Hashable, Decodable {
 /// `randomId?` (1–128 chars, the optimistic-send key), `mentions?` (`{ type: user | agent | external,
 /// id: UUID, name }`), `timezone?` (IANA, best effort). Refusals: 400 `invalid_request`,
 /// `content_required`, `message_too_long`, `mentions_invalid`, `mention_binding_conflict`.
+/// Files alone still need a content: see `ConversationStore.wireContent`.
 struct SendMessageBody: Encodable, Sendable, Hashable {
     static let maxContentLength = 32_000
     static let maxRandomIdLength = 128

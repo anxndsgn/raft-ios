@@ -163,10 +163,21 @@ struct MessageActionsOverlay: View {
     static let quickReactions = ["👍", "❤️", "🎉", "👀", "🔥", "😂"]
     static let spring = Animation.spring(duration: 0.35, bounce: 0.12)
 
-    /// The card's edge sits 6pt inside the row's, with 10pt of padding: the message's text stays
-    /// exactly where it was in the list (the row's own 16pt inset) and wraps the same.
-    static let cardInset: CGFloat = 6
-    static let cardPadding = EdgeInsets(top: 12, leading: 10, bottom: 12, trailing: 10)
+    /// The card's edge sits 10pt inside the row's (the screen's edges on iPhone; on the folded Duo
+    /// the content area's left edge and the side rail), with 6pt of padding: the message's text
+    /// stays exactly where it was in the list (the row's own 16pt inset) and wraps the same.
+    static let cardInset: CGFloat = 10
+    static let cardPadding = EdgeInsets(top: 12, leading: 6, bottom: 12, trailing: 6)
+    /// The menu's width: its widest row on one line, from 250 to 300. Only a row that does not
+    /// fit in 300 (long translations, large text) wraps; the others stay on one line.
+    static let menuMinWidth: CGFloat = 250
+    static let menuMaxWidth: CGFloat = 300
+    static let menuPadding: CGFloat = 6
+
+    /// The menu's outer width for rows whose widest one-line width is `widestRow`.
+    static func menuWidth(widestRow: CGFloat) -> CGFloat {
+        min(max(widestRow + menuPadding * 2, menuMinWidth), menuMaxWidth)
+    }
     /// The list row's horizontal padding (`MessageRowView`).
     static let rowPadding: CGFloat = 16
     static let reactionBarHeight: CGFloat = 56
@@ -180,6 +191,9 @@ struct MessageActionsOverlay: View {
     /// The card's opacity: at the end it fades over the row it matches, so the bars the card
     /// covered on its home frame (composer, title) come back softly instead of popping.
     @State private var cardOpacity: Double = 1
+    /// The menu's own size (its rows, wrapped at large text), once laid out; until then the
+    /// layout estimates rows × 46.
+    @State private var menuSize: CGSize?
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -197,6 +211,7 @@ struct MessageActionsOverlay: View {
                 screen: proxy.size,
                 insets: windowInsets,
                 menuRows: target.items.count,
+                menuHeight: menuSize?.height,
                 reactions: target.reactionsEnabled
             )
             let card = shown ? layout.lifted : layout.home
@@ -217,7 +232,7 @@ struct MessageActionsOverlay: View {
                     .scaleEffect(lift, anchor: .center)
                     .opacity(cardOpacity)
                     .offset(x: card.minX, y: card.minY)
-                menu
+                menu(height: layout.menuHeight, scrolls: layout.menuScrolls)
                     .scaleEffect(popScale, anchor: .topLeading)
                     .opacity(shown ? 1 : 0)
                     .offset(x: card.minX + 14, y: card.maxY + Self.gap)
@@ -246,11 +261,17 @@ struct MessageActionsOverlay: View {
         var homeContentHeight: CGFloat
         var liftedContentHeight: CGFloat
         var isCut: Bool
+        /// The menu's height on screen: its own, or what is left beside a card cut to its least
+        /// (rows wrapped at large text on a short screen), and then it scrolls.
+        var menuHeight: CGFloat
+        var menuScrolls: Bool
     }
 
     /// 12b-A2…4. The space for the card: from the safe area's top + 8 + the reaction bar (56) +
-    /// 10, to the screen's bottom − the safe area's bottom − 8 − the menu (rows × 46 + 12) − 10.
-    static func layout(rowFrame: CGRect, screen: CGSize, insets: UIEdgeInsets, menuRows: Int, reactions: Bool) -> Layout {
+    /// 10, to the screen's bottom − the safe area's bottom − 8 − the menu − 10. The menu is
+    /// `menuHeight` when it has been measured, else rows × 46 + 12; it never takes more than
+    /// leaves the card its least height (64), so all of it stays on screen.
+    static func layout(rowFrame: CGRect, screen: CGSize, insets: UIEdgeInsets, menuRows: Int, menuHeight measuredMenu: CGFloat? = nil, reactions: Bool) -> Layout {
         let padding = cardPadding
         let home = CGRect(
             x: rowFrame.minX + cardInset,
@@ -258,10 +279,14 @@ struct MessageActionsOverlay: View {
             width: max(0, rowFrame.width - cardInset * 2),
             height: rowFrame.height + padding.top + padding.bottom
         )
-        let menuHeight = CGFloat(menuRows) * 46 + 12
+        let leastCard = padding.top + padding.bottom + 40
         let top = insets.top + 8 + (reactions ? reactionBarHeight + gap : 0)
-        let bottom = screen.height - insets.bottom - 8 - menuHeight - gap
-        let space = max(padding.top + padding.bottom + 40, bottom - top)
+        let limit = screen.height - insets.bottom - 8
+        let fullMenu = measuredMenu ?? CGFloat(menuRows) * 46 + 12
+        let menuRoom = max(46 * 2 + menuPadding * 2, limit - gap - leastCard - top)
+        let menuHeight = min(fullMenu, menuRoom)
+        let bottom = limit - menuHeight - gap
+        let space = max(leastCard, bottom - top)
         let height = min(home.height, space)
         var y = home.minY
         if y + height > bottom { y = bottom - height }
@@ -274,7 +299,9 @@ struct MessageActionsOverlay: View {
             contentWidth: max(0, rowFrame.width - rowPadding * 2),
             homeContentHeight: rowFrame.height,
             liftedContentHeight: max(0, height - vertical),
-            isCut: height < home.height - 0.5
+            isCut: height < home.height - 0.5,
+            menuHeight: menuHeight,
+            menuScrolls: fullMenu > menuHeight + 0.5
         )
     }
 
@@ -385,8 +412,23 @@ struct MessageActionsOverlay: View {
         .accessibilityHidden(true)
     }
 
-    private var menu: some View {
-        VStack(spacing: 0) {
+    /// The menu, its own size; capped (`height` < its own) it scrolls inside the same glass.
+    @ViewBuilder
+    private func menu(height: CGFloat, scrolls: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+        if scrolls {
+            ScrollView(.vertical) { menuRows }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(width: menuSize?.width, height: height)
+                .clipShape(shape)
+                .raftGlass(shape)
+        } else {
+            menuRows.raftGlass(shape)
+        }
+    }
+
+    private var menuRows: some View {
+        MenuColumn {
             ForEach(target.items) { item in
                 Button {
                     close()
@@ -398,20 +440,48 @@ struct MessageActionsOverlay: View {
                             .frame(width: 24)
                         Text(verbatim: item.title)
                             .raftFont(.rowTitleMedium)
+                            .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                     }
                     .foregroundStyle(item.destructive ? Color.raftDanger : Color.raftTextPrimary)
                     .padding(.horizontal, 14)
-                    .frame(height: 46)
+                    .padding(.vertical, 11)
+                    .frame(minHeight: 46)
                     .contentShape(.rect(cornerRadius: 16))
                 }
                 .buttonStyle(MenuRowStyle())
                 .accessibilityIdentifier("message-action-\(item.id)")
             }
         }
-        .padding(6)
-        .frame(width: 250)
-        .raftGlass(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .padding(Self.menuPadding)
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+            // Retargets the lift with the same spring when it lands mid-way.
+            withAnimation(shown ? animation : nil) { menuSize = size }
+        }
+    }
+}
+
+/// The menu's rows, as wide as the widest one on a single line (`MessageActionsOverlay.menuWidth`),
+/// stacked; a row wider than the cap is offered the cap and wraps.
+private struct MenuColumn: Layout {
+    private func width(_ subviews: Subviews) -> CGFloat {
+        let widest = subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        return MessageActionsOverlay.menuWidth(widestRow: widest) - MessageActionsOverlay.menuPadding * 2
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = width(subviews)
+        let height = subviews.reduce(0) { $0 + $1.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for subview in subviews {
+            let height = subview.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil)).height
+            subview.place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: height))
+            y += height
+        }
     }
 }
 

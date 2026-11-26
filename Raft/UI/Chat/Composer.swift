@@ -758,16 +758,22 @@ struct AttachmentTray: View {
                     retry(item.id)
                 } label: {
                     VStack(spacing: 2) {
-                        Image(systemName: "exclamationmark.circle").font(.system(size: 16, weight: .semibold))
-                        Text(L10n.t("thread_composer_attachment_upload_failed", "Upload failed"))
-                            .font(.custom(RaftFont.semibold, size: 10, relativeTo: .caption2))
+                        Image(systemName: "exclamationmark.circle").font(.system(size: 18, weight: .semibold))
+                        // The short word fits a 64pt tile; the full "Upload failed" is the label.
+                        Text(L10n.t("ios_composer_upload_failed_short", "Failed"))
+                            .font(.custom(RaftFont.semibold, size: 11, relativeTo: .caption2))
                             .multilineTextAlignment(.center)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.85)
                     }
+                    .padding(.horizontal, 4)
                     .foregroundStyle(Color.raftDanger)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color.raftCard.opacity(0.85), in: .rect(cornerRadius: 10, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(Text(L10n.t("thread_composer_attachment_upload_failed", "Upload failed")))
+                .accessibilityHint(Text(L10n.t("ios_composer_retry_upload_hint", "Retries the upload")))
             } else if item.state == .uploading, item.isImage, item.thumbnail != nil {
                 ProgressView().controlSize(.small).tint(.raftInk)
             }

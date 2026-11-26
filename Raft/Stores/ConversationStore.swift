@@ -426,7 +426,7 @@ final class ConversationStore {
         guard let item = pending.first(where: { $0.randomId == randomId }) else { return }
         let body = SendMessageBody(
             channelId: item.channelId,
-            content: item.content,
+            content: Self.wireContent(item.content, attachmentCount: item.attachmentIds.count),
             attachmentIds: item.attachmentIds,
             asTask: item.asTask,
             randomId: item.randomId,
@@ -445,6 +445,15 @@ final class ConversationStore {
                 pending[index].state = .failed(ErrorText.describe(error))
             }
         }
+    }
+
+    /// The `content` sent for a row. The server refuses a blank one (`content_required`, also
+    /// for a message that only carries files), so files alone go as "[1 attachment]" /
+    /// "[2 attachments]" ("[1 个附件]"), the body the web client sends
+    /// (`message.composer.attachmentsOnlyBody`).
+    static func wireContent(_ content: String, attachmentCount: Int) -> String {
+        guard content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, attachmentCount > 0 else { return content }
+        return L10n.f("ios_attachments_only_body", "[%1$d attachments]", attachmentCount)
     }
 
     /// The server's copy arrived (page or event): its pending row goes.

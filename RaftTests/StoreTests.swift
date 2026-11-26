@@ -294,6 +294,34 @@ struct ConversationStoreTests {
         #expect(core.server.count("POST v2/messages") == 0)
     }
 
+    /// The server refuses a blank `content` (`content_required`) even with files, so a files-only
+    /// send carries the web client's "[N attachments]" body; text is sent as typed.
+    @Test func filesOnlySendCarriesANonBlankContent() async {
+        let core = TestCore(session: sampleSession())
+        core.server.on("GET messages/channel/c1", .json(200, pageJSON([])))
+        core.server.on("POST v2/messages") { request, _ in
+            let content = request.json?["content"]?.stringValue ?? ""
+            guard !content.trimmingCharacters(in: .whitespaces).isEmpty else {
+                return .json(400, #"{"error":"Message content is required","code":"content_required"}"#)
+            }
+            let randomId = request.json?["randomId"]?.stringValue ?? ""
+            return .json(201, #"{"message":\#(messageJSON(id: "m2", seq: 2, senderId: "u-1", content: content, randomId: randomId))}"#)
+        }
+        let store = conversationStore(core)
+        await store.start()
+        let randomId = store.enqueue("", hasAttachments: true, attachmentNames: ["a.png", "b.png"]) ?? ""
+        // The pending row itself shows no text.
+        #expect(store.pending.first?.content == "")
+        await store.deliver(randomId, attachmentIds: ["att-1", "att-2"])
+        #expect(store.pending.isEmpty)
+        let sent = core.server.requests("POST v2/messages").first?.json
+        let content = sent?["content"]?.stringValue ?? ""
+        #expect(content.hasPrefix("[2 "))
+        #expect(sent?["attachmentIds"]?.arrayValue?.compactMap(\.stringValue) == ["att-1", "att-2"])
+        #expect(ConversationStore.wireContent("hi", attachmentCount: 2) == "hi")
+        #expect(ConversationStore.wireContent("", attachmentCount: 0) == "")
+    }
+
     @Test func failedSendStaysPendingAndRetriesWithTheSameRandomId() async {
         let core = TestCore(session: sampleSession())
         core.server.on("GET messages/channel/c1", .json(200, pageJSON([])))
