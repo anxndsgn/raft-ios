@@ -23,8 +23,12 @@ final class ImageViewerModel {
     @ObservationIgnored private var sources: [String: CGRect] = [:]
     @ObservationIgnored private var thumbnails: [String: UIImage] = [:]
 
+    /// The viewer's image has taken the thumbnail's place (the open has begun): only then is
+    /// the thumbnail hidden, so it never blinks out before the flight starts.
+    var covering = false
+
     var hiddenAttachmentId: String? {
-        guard let session, session.images.indices.contains(current) else { return nil }
+        guard covering, let session, session.images.indices.contains(current) else { return nil }
         return session.images[current].id
     }
 
@@ -32,12 +36,14 @@ final class ImageViewerModel {
         guard !images.isEmpty, session == nil else { return }
         let start = min(max(index, 0), images.count - 1)
         current = start
+        covering = false
         session = Session(images: images, start: start, sender: sender, date: date, attachments: attachments)
     }
 
     /// After the close animation.
     func dismiss() {
         session = nil
+        covering = false
     }
 
     func noteSource(_ frame: CGRect, for id: String) {
@@ -90,6 +96,31 @@ enum ImageViewerDismiss {
         let fit = CGSize(width: size.width * scale, height: size.height * scale)
         return CGRect(x: bounds.midX - fit.width / 2, y: bounds.midY - fit.height / 2, width: fit.width, height: fit.height)
     }
+}
+
+/// The open's flight out of the thumbnail (31). The viewer's layer is a `NavigationStack` (Close
+/// and Share are system toolbar items), and its first layout is a provisional one: a small frame
+/// around the window's origin (168×60 at (−84, −30) on the iPhone 18 Pro Max), before it fills
+/// the window a pass later. A flight started then took that frame as the viewer's space, so the
+/// image flew in from the bottom-right corner, off screen, instead of out of the thumbnail
+/// (XIN 5808). The flight starts once the layer fills the window; thumbnail frames (in the
+/// window) are moved into the layer's space by its live frame.
+enum ImageViewerFlight {
+    /// The layer covers the window (within a point), so its frame is the viewer's real space.
+    static func isLaidOut(layer: CGRect, window: CGSize) -> Bool {
+        guard window.width > 0, window.height > 0, layer.width > 0, layer.height > 0 else { return false }
+        return abs(layer.width - window.width) < 1 && abs(layer.height - window.height) < 1
+    }
+
+    /// A frame in the window (`.global`) in the layer's own space; nil for one never laid out.
+    static func local(_ frame: CGRect?, in layer: CGRect) -> CGRect? {
+        guard let frame, frame.width > 0, frame.height > 0 else { return nil }
+        return frame.offsetBy(dx: -layer.minX, dy: -layer.minY)
+    }
+
+    /// How long the open waits for the layer to fill the window before it starts anyway (a
+    /// window it never matches, such as a resized scene): one or two frames are the norm.
+    static let layoutTimeout: Duration = .milliseconds(150)
 }
 
 /// "Today 02:46" under the sender's name (Today / Yesterday / `MMM d`, then the time).

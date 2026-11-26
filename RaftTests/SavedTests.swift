@@ -420,6 +420,47 @@ struct ImageViewerDismissTests {
     }
 }
 
+struct ImageViewerFlightTests {
+    /// The layer's provisional first layout (measured on the iPhone 18 Pro Max, 440×956) is not
+    /// the viewer's space; only the frame that fills the window is.
+    @Test func startsOnlyOnceTheLayerFillsTheWindow() {
+        let window = CGSize(width: 440, height: 956)
+        #expect(!ImageViewerFlight.isLaidOut(layer: CGRect(x: -84.17, y: -30, width: 168.67, height: 60), window: window))
+        #expect(!ImageViewerFlight.isLaidOut(layer: .zero, window: window))
+        #expect(!ImageViewerFlight.isLaidOut(layer: CGRect(origin: .zero, size: window), window: .zero))
+        #expect(ImageViewerFlight.isLaidOut(layer: CGRect(origin: .zero, size: window), window: window))
+        #expect(ImageViewerFlight.isLaidOut(layer: CGRect(x: 0, y: 0, width: 440.4, height: 955.7), window: window))
+        // Duo folded: the window is the content column's screen, the layer ignores safe areas.
+        #expect(ImageViewerFlight.isLaidOut(layer: CGRect(x: 0, y: 0, width: 466, height: 678), window: CGSize(width: 466, height: 678)))
+    }
+
+    /// The thumbnail (window space) lands on itself in the full-screen layer; in the provisional
+    /// layer it was pushed 84 right and 30 down, and the flight's end grew from there.
+    @Test func mapsTheThumbnailIntoTheLayer() {
+        let thumb = CGRect(x: 61, y: 503.5, width: 240, height: 120)
+        #expect(ImageViewerFlight.local(thumb, in: CGRect(x: 0, y: 0, width: 440, height: 956)) == thumb)
+        let provisional = ImageViewerFlight.local(thumb, in: CGRect(x: -84, y: -30, width: 168, height: 60))
+        #expect(provisional == CGRect(x: 145, y: 533.5, width: 240, height: 120))
+        #expect(ImageViewerFlight.local(nil, in: .zero) == nil)
+        #expect(ImageViewerFlight.local(CGRect(x: 10, y: 10, width: 0, height: 40), in: .zero) == nil)
+    }
+
+    /// The thumbnail stays until the viewer's image covers it (no blank frames before the flight).
+    @MainActor @Test func hidesTheThumbnailOnlyOnceCovered() throws {
+        let json = #"[{"id":"a1","filename":"a.png","mimeType":"image/png","sizeBytes":1},{"id":"a2","filename":"b.png","mimeType":"image/png","sizeBytes":1}]"#
+        let images = try JSONDecoder().decode([MessageAttachment].self, from: Data(json.utf8))
+        let core = TestCore(session: sampleSession())
+        let viewer = ImageViewerModel()
+        viewer.open(images: images, at: 1, sender: .human(id: "u", name: "U"), date: nil, attachments: AttachmentStore(api: core.api))
+        #expect(viewer.hiddenAttachmentId == nil)
+        viewer.covering = true
+        #expect(viewer.hiddenAttachmentId == "a2")
+        viewer.dismiss()
+        #expect(viewer.hiddenAttachmentId == nil)
+        #expect(!viewer.covering)
+    }
+}
+
 struct ImageViewerFitTests {
     /// iPhone Duo folded (measured): the system's column (status, Close at x 399–437, Share) is the
     /// window's 84pt right safe area; the info capsule's top is at 584.

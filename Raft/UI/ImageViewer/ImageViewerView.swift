@@ -36,6 +36,8 @@ struct ImageViewerView: View {
     }
 
     @State private var stage: Stage = .opening
+    /// The open's animation has started (once the layer fills the window).
+    @State private var begun = false
     /// The flying image is at the page's fitted frame (else at the thumbnail's).
     @State private var expanded = false
     @State private var backdrop: Double = 0
@@ -99,8 +101,12 @@ struct ImageViewerView: View {
                 measurements
                 GeometryReader { proxy in
                     images(size: proxy.size)
-                        .onAppear { screen = proxy.frame(in: .global) }
-                        .onChange(of: proxy.size) { screen = proxy.frame(in: .global) }
+                        // The layer's live frame in the window: its first layout is provisional
+                        // (`ImageViewerFlight`), and the open starts once it fills the window.
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                            screen = frame
+                            beginIfLaidOut()
+                        }
                 }
                 .ignoresSafeArea()
                 chrome
@@ -165,8 +171,7 @@ struct ImageViewerView: View {
     }
 
     private func local(_ frame: CGRect?) -> CGRect? {
-        guard let frame, frame.width > 0, frame.height > 0 else { return nil }
-        return frame.offsetBy(dx: -screen.minX, dy: -screen.minY)
+        ImageViewerFlight.local(frame, in: screen)
     }
 
     /// Close and Share are system toolbar items: the system places them in its own column (the
@@ -214,9 +219,13 @@ struct ImageViewerView: View {
                 .scaleEffect(ImageViewerDismiss.scale(dy: drag.height, height: size.height))
                 .offset(drag)
                 .opacity(stage == .shown ? fade : 0)
-            hero(in: local)
-                .opacity(stage == .shown ? 0 : fade)
-                .allowsHitTesting(false)
+            // Not drawn before the open begins: its first frame is at the thumbnail in the
+            // layer's real space, and the flight animates from there (`ImageViewerFlight`).
+            if begun {
+                hero(in: local)
+                    .opacity(stage == .shown ? 0 : fade)
+                    .allowsHitTesting(false)
+            }
         }
     }
 
@@ -320,8 +329,7 @@ struct ImageViewerView: View {
 
     /// The thumbnail's frame in the viewer's space (nil when it was never laid out).
     private func sourceFrame(_ id: String) -> CGRect? {
-        guard let frame = viewer.source(for: id), frame.width > 0 else { return nil }
-        return frame.offsetBy(dx: -screen.minX, dy: -screen.minY)
+        ImageViewerFlight.local(viewer.source(for: id), in: screen)
     }
 
     // MARK: Open and close
@@ -337,17 +345,43 @@ struct ImageViewerView: View {
         if window.size == .zero, let key = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first?.keyWindow {
             window = WindowMetrics(size: key.bounds.size, safeArea: key.safeAreaInsets)
         }
-        updateRestInsets(fitLayout)
         #if DEBUG
         if PreviewGallery.screen == "31c" { postToast(.saved) }
         if PreviewGallery.screen == "31d" { showsDeniedAlert = true }
         #endif
+        beginIfLaidOut()
+        Task {
+            try? await Task.sleep(for: ImageViewerFlight.layoutTimeout)
+            begin()
+        }
+    }
+
+    /// The open starts once the layer fills the window (`ImageViewerFlight`).
+    private func beginIfLaidOut() {
+        guard !begun, ImageViewerFlight.isLaidOut(layer: screen, window: window.size) else { return }
+        begin()
+    }
+
+    private func begin() {
+        guard !begun else { return }
+        // The image takes the thumbnail's place (which hides now) in one update without
+        // animation, and flies from there in the next: what the flight animates from is then
+        // that frame, never a value from the layer's provisional layout.
+        var instant = Transaction()
+        instant.disablesAnimations = true
+        withTransaction(instant) {
+            begun = true
+            viewer.covering = true
+            updateRestInsets(fitLayout)
+        }
         if flies {
-            withAnimation(.spring(duration: 0.35, bounce: 0)) {
-                expanded = true
-                backdrop = 1
-            } completion: {
-                stage = .shown
+            Task { @MainActor in
+                withAnimation(.spring(duration: 0.35, bounce: 0)) {
+                    expanded = true
+                    backdrop = 1
+                } completion: {
+                    stage = .shown
+                }
             }
         } else {
             expanded = true
