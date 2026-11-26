@@ -314,7 +314,12 @@ private struct NavigationBarFade: UIViewControllerRepresentable {
             for bar in bars(nav) where bar.alpha != alpha { bar.alpha = alpha }
         }
 
-        /// An empty mask: the bar draws nothing whatever its alpha.
+        /// An empty mask: the bar draws nothing whatever its alpha. Hidden as well, until it is
+        /// unmasked: a bar still in the window, even invisible, is one the pages' scroll views
+        /// extend their top scroll edge to. During a push the incoming page's soft edge reached
+        /// the bar's bottom, 40pt past the capsule, then shrank to the status bar's as the push
+        /// ended (SwiftUI hides the bar only then). Hidden from the push's first frame, the edge
+        /// is the settled one on every frame.
         private static func setMasked(_ masked: Bool, _ nav: UINavigationController) {
             for bar in bars(nav) {
                 let isMasked = bar.layer.mask?.name == maskName
@@ -322,13 +327,19 @@ private struct NavigationBarFade: UIViewControllerRepresentable {
                     let mask = CALayer()
                     mask.name = maskName
                     bar.layer.mask = mask
+                    if !bar.isHidden {
+                        bar.isHidden = true
+                        hiddenBars.insert(ObjectIdentifier(bar))
+                    }
                 } else if !masked, isMasked {
                     bar.layer.mask = nil
+                    if hiddenBars.remove(ObjectIdentifier(bar)) != nil { bar.isHidden = false }
                 }
             }
         }
 
         private static let maskName = "raft.navigationBarFade"
+        private static var hiddenBars: Set<ObjectIdentifier> = []
 
         /// After a transition: transparent while such a page is on top, else opaque (unmasked).
         private static func settle(_ nav: UINavigationController) {
