@@ -54,8 +54,9 @@ private struct TaskPageScreen: View {
     }
 }
 
-/// Calls `settled` once the page is on screen and its transition has ended (`viewDidAppear`).
-private struct AppearanceSettled: UIViewControllerRepresentable {
+/// Calls `settled` once the page is on screen and its transition has ended (`viewDidAppear`),
+/// each time it appears (the task page; message search, which focuses its field then).
+struct AppearanceSettled: UIViewControllerRepresentable {
     let settled: () -> Void
 
     func makeUIViewController(context: Context) -> Controller { Controller(settled: settled) }

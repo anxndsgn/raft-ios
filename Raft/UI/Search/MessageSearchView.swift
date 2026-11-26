@@ -55,7 +55,8 @@ struct MessageSearchView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var store: MessageSearchStore
     @FocusState private var fieldFocused: Bool
-    @State private var didAppear = false
+    /// The field took focus when the page first opened (`focusOnOpen`).
+    @State private var focusedOnOpen = false
     @State private var announcedCount: Int?
 
     init(workspace: Workspace) {
@@ -109,23 +110,35 @@ struct MessageSearchView: View {
         .onChange(of: store.text) { store.textChanged() }
         .onChange(of: store.resultsVersion) { announceResults() }
         .resolvesAvatars(workspace.directory, avatarNeeds)
-        .onAppear {
-            #if RAFT_PERF
-            PerfMonitor.shared.mark("appear")
-            #endif
-            guard !didAppear else { return }
-            didAppear = true
-            #if DEBUG
-            if let screen = PreviewGallery.screen, ["29b", "29c"].contains(screen) { return }
-            #endif
-            Task {
-                try? await Task.sleep(for: .milliseconds(50))
-                #if RAFT_PERF
-                PerfMonitor.shared.mark("focus")
-                #endif
-                fieldFocused = true
-            }
+        #if RAFT_PERF
+        .onAppear { PerfMonitor.shared.mark("appear") }
+        #endif
+        .background {
+            AppearanceSettled { focusOnOpen() }
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
+    }
+
+    /// The field takes focus once, when the page is on screen and its open transition (the zoom
+    /// out of Home's button) has ended. Not earlier: bringing the keyboard up blocks the main
+    /// thread for a few hundred ms (about 450ms on the simulator), and inside the zoom that was a
+    /// visible stall, with the keyboard sliding in over a page still growing. Not again when the
+    /// page comes back (Back from a result).
+    private func focusOnOpen() {
+        #if RAFT_PERF
+        PerfMonitor.shared.mark("settled")
+        #endif
+        guard !focusedOnOpen else { return }
+        focusedOnOpen = true
+        #if DEBUG
+        if let screen = PreviewGallery.screen, ["29b", "29c"].contains(screen) { return }
+        #endif
+        #if RAFT_PERF
+        PerfMonitor.shared.mark("focus")
+        #endif
+        fieldFocused = true
     }
 
     // MARK: Content
