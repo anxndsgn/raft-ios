@@ -99,6 +99,9 @@ final class StreamTrack {
     let corrections = ScrollCorrectionGate()
     /// The held end's corrections from the geometry (`EndHold`): one target, no second opinion.
     var endHold = EndHold()
+    /// A send's jump to the end (§3) is in flight until then: the end marker's last report is
+    /// from far up and the hold's offset from it would pull the stream back short of the end.
+    var jumping = false
     /// The stream motion last followed (`StreamFollow`).
     var motionKey: StreamMotionKey?
 }
@@ -810,6 +813,7 @@ struct ChatView: View {
                         StreamEnd(content: g.frame(in: .named(AnchoredLanding.space)).maxY, screen: g.frame(in: .global).maxY)
                     } action: { old, new in
                         streamEnd = new
+                        if track.jumping { landJump() }
                         followGrowth(old: old.content, new: new.content)
                         if new.content != old.content || opening { settleOnEnd(force: false) }
                         checkEndSettled()
@@ -945,7 +949,7 @@ struct ChatView: View {
     /// list then jumped down when the settle in `start()` corrected it.
     private func holdBottom(old: StreamGeometry, new: StreamGeometry) {
         // Older messages loading above keep the bottom too (the size-change anchor is the bottom then).
-        guard holdsBottom, scrollIdle, !landing, store.phase == .loaded,
+        guard holdsBottom, scrollIdle, !landing, !track.jumping, store.phase == .loaded,
               new.visible > 0, new.contentHeight > new.visible else { return }
         // A change of the visible height alone (the keyboard, the composer's height, back from a
         // thread with the vertical bar) is held too: the bottom size-change anchor moves the end
@@ -1007,7 +1011,7 @@ struct ChatView: View {
     /// holds whatever the scroll geometry last reported. `force`: the settle in `start()`;
     /// otherwise only while held. Content shorter than the visible area is left where it is.
     private func settleOnEnd(force: Bool) {
-        guard holdsBottom, force || scrollIdle, !landing, store.phase == .loaded,
+        guard holdsBottom, force || scrollIdle, !landing, !track.jumping, store.phase == .loaded,
               let streamEnd, let barTop, let target = endTop(visible: geometry.visible),
               streamEnd.content + 12 > geometry.visible else { return }
         let gap = barTop - (streamEnd.screen + 12)
@@ -1021,7 +1025,7 @@ struct ChatView: View {
     /// holds the wrong place. By id the stack lays the last row out again (the marker then
     /// reports and `settleOnEnd` fixes the bar's height left by the bottom-edge anchor).
     private func reanchor() {
-        guard holdsBottom, scrollIdle, !landing, store.phase == .loaded, !isEmpty else { return }
+        guard holdsBottom, scrollIdle, !landing, !track.jumping, store.phase == .loaded, !isEmpty else { return }
         // By id only while the end is not laid out (a screen or more away, or not yet): a laid
         // out end is held by its offset, the same target as `holdBottom` (past the end too). A
         // by-id scroll lands the last row 12pt lower than that target, and the two undid each
@@ -1347,8 +1351,7 @@ struct ChatView: View {
         // transaction (send-flow b6 #5): the composer collapses, its tray goes at once, the row
         // pushes in from 12pt below.
         var sent: String?
-        withAnimation(.raftSend) {
-            composer = ComposerModel()
+        let enqueue = {
             sent = store.enqueue(
                 draft.text,
                 mentions: draft.resolvedMentions,
@@ -1358,13 +1361,36 @@ struct ChatView: View {
                 asTask: draft.asTask
             )
         }
+        let reveal = sendScroll
+        if reveal == .jump, !store.isDetached {
+            // Far up (§3): the row joins the stream and the stream is put on its end in one
+            // still transaction (`jumpToEnd`); only the composer collapses on S.
+            withAnimation(.raftSend) { composer = ComposerModel() }
+            var still = Transaction(animation: nil)
+            still.disablesAnimations = true
+            withTransaction(still) {
+                enqueue()
+                if sent != nil { jumpToEnd() }
+            }
+        } else {
+            withAnimation(.raftSend) {
+                composer = ComposerModel()
+                enqueue()
+            }
+        }
         guard let randomId = sent else { return }
         Task {
             await draft.waitForUploads()
             draft.aliasUploads()
             await store.deliver(randomId, attachmentIds: draft.uploadedIds)
         }
-        revealSent()
+        if reveal != .jump || store.isDetached { revealSent(reveal) }
+    }
+
+    /// What a send now does to the stream (§3), decided before its row joins it.
+    private var sendScroll: SendScroll {
+        let pinned = holdsBottom || isPinnedNow
+        return SendScroll.action(pinned: pinned, distance: distanceToEnd, visible: geometry.visible, overflows: geometry.contentHeight > geometry.visible || pinned)
     }
 
     /// The sent row at the bottom. At the end already: held there, and the hold puts the row on
@@ -1377,9 +1403,8 @@ struct ChatView: View {
     /// Scrolled up (build 6 §3): within 1.5 screens, scrolled to the end on S; further, put on
     /// the end at once (no animation: an animated scroll from there passed through older rows),
     /// then held, so the new row pushes in where it lands.
-    private func revealSent() {
-        let pinned = holdsBottom || isPinnedNow
-        switch SendScroll.action(pinned: pinned, distance: distanceToEnd, visible: geometry.visible, overflows: geometry.contentHeight > geometry.visible || pinned) {
+    private func revealSent(_ action: SendScroll) {
+        switch action {
         case .hold:
             holdsBottom = true
             Task {
@@ -1394,19 +1419,37 @@ struct ChatView: View {
                 scrollToLatest()
                 return
             }
-            guard let last = entries.last?.id else { return }
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) { position.scrollTo(id: last, anchor: .bottom) }
-            // Held: once the end is laid out there, the hold puts it on the composer by offset.
-            holdsBottom = true
-            Task {
-                try? await Task.sleep(for: .milliseconds(17))
-                reanchor()
-            }
+            var still = Transaction(animation: nil)
+            still.disablesAnimations = true
+            withTransaction(still) { jumpToEnd() }
         case .none:
             break
         }
+    }
+
+    /// Puts the stream on its end at once (§3, a send far up): the last row by id (the lazy stack
+    /// lays the end out there), the hold standing aside until the end marker reports from there
+    /// (its last report is from far up: the hold's offset from it pulled the stream back short of
+    /// the end, ~230pt), then onto the composer by offset; then held.
+    private func jumpToEnd() {
+        holdsBottom = true
+        track.endHold.reset()
+        // The marker's last report is from where it was last laid out: not the end's place now.
+        streamEnd = nil
+        track.jumping = true
+        if let last = entries.last?.id { position.scrollTo(id: last, anchor: .bottom) }
+        Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            // Never laid out there (a request lost): the hold's own way back to the end.
+            if track.jumping { landJump() }
+        }
+    }
+
+    /// The jump's request reached the end: the marker is laid out (it reports again). From here
+    /// the hold keeps the end on the composer by offset (what the marker's bottom by id left).
+    private func landJump() {
+        track.jumping = false
+        if streamEnd == nil { reanchor() } else { settleOnEnd(force: true) }
     }
 
     /// A swipe that began pinned took the keyboard down (`dismissDrag`): back on the end on S,
