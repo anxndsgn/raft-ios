@@ -94,6 +94,21 @@ struct MessageText: View {
     @Environment(\.openURL) private var openURL
     @AppStorage(MessageTextSize.storageKey) private var level: MessageTextSize = defaultMessageTextSize
     @ScaledMetric(relativeTo: .body) private var scaledBody: CGFloat = 17
+    /// 12b-B (XIN 5817): the message body's leading, between lines only (none above the first
+    /// line, so the 2pt from the name row holds; no extra paragraph spacing).
+    @ScaledMetric(relativeTo: .body) private var bodyLeading: CGFloat = 5
+    /// 12b-B: callout and footnote text in the stream (system notices, hand-off reasons).
+    @ScaledMetric(relativeTo: .footnote) private var smallLeading: CGFloat = 3
+
+    private func leading(_ font: RaftFont) -> CGFloat {
+        guard self.font != nil else { return bodyLeading }
+        guard font.family == .system else { return font.lineSpacing }
+        switch font.relativeTo {
+        case .body: return bodyLeading
+        case .callout, .subheadline, .footnote: return smallLeading
+        default: return font.lineSpacing
+        }
+    }
 
     var body: some View {
         #if RAFT_PERF
@@ -106,7 +121,7 @@ struct MessageText: View {
         builder.displayScale = displayScale
         return builder
             .text
-            .lineSpacing(font.lineSpacing)
+            .lineSpacing(leading(font))
             .lineLimit(lineLimit)
             .textRenderer(ChipTextRenderer(dark: scheme == .dark))
             .tint(linkColor ?? color)

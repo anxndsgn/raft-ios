@@ -23,6 +23,10 @@ struct MessageActionTarget: Identifiable {
     var items: [MessageMenuItem]
     var react: (String) -> Void
     var moreReactions: () -> Void
+    /// The row was a continued message (no avatar, no header): the card draws it the same way,
+    /// so it lifts from exactly the frame it had in the list. Filled in by `present` from the
+    /// press the row reported (`MessageInteractions.pressed`).
+    var continuation = false
 }
 
 /// The state long-press, Quick Look, the emoji keyboard and the failure alert share on one
@@ -39,18 +43,40 @@ final class MessageInteractions {
     var showsFailureDetail = false
     var highlightedId: String?
     var liftCount = 0
+    /// The message the overlay has lifted: its list row is hidden while the card stands in for
+    /// it, and shown again once the card is back on its frame (12b-A6).
+    var liftedId: String?
+    /// Not observed: the lifted row's current frame (`.global`), kept up to date by the hidden
+    /// row, so the card returns to where the row is now.
+    @ObservationIgnored var liftedFrame: CGRect?
+    /// Not observed: the row that was just long-pressed and whether it was a continued message.
+    @ObservationIgnored var pressed: (id: String, continuation: Bool)?
 
     func present(_ target: MessageActionTarget) {
         liftCount += 1
+        var target = target
+        if let pressed, pressed.id == target.row.id { target.continuation = pressed.continuation }
+        pressed = nil
+        liftedFrame = target.frame
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) { self.target = target }
     }
 
+    /// Shows the list row again under the card (no animation).
+    func unhideLifted() {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { liftedId = nil }
+    }
+
     func dismissOverlay() {
         var transaction = Transaction()
         transaction.disablesAnimations = true
-        withTransaction(transaction) { target = nil }
+        withTransaction(transaction) {
+            liftedId = nil
+            target = nil
+        }
     }
 
     func pickEmoji(for messageId: String) {
@@ -104,8 +130,9 @@ private struct MessageInteractionsModifier: ViewModifier {
                 .frame(width: 1, height: 1)
                 .accessibilityHidden(true)
             }
+            .environment(interactions)
             .fullScreenCover(item: $interactions.target) { target in
-                MessageActionsOverlay(target: target) {
+                MessageActionsOverlay(target: target, interactions: interactions) {
                     interactions.dismissOverlay()
                 }
                 .presentationBackground(.clear)
@@ -120,16 +147,36 @@ private struct MessageInteractionsModifier: ViewModifier {
     }
 }
 
-/// Dim layer, quick reactions, the lifted message and the action menu.
+/// Dim layer, quick reactions, the lifted message and the action menu (12b-A, XIN 5817).
+///
+/// The card starts on the pressed row's own frame (the row is hidden under it) and lifts in
+/// place: scale 1 → 1.02 and the lift shadow fade in. It moves only when it would not fit
+/// between the reaction bar and the menu, and then only by the overflow; a message taller than
+/// that space is cut to it (its start kept, the last 32pt fading out). Translation, lift, dim,
+/// reaction bar and menu all ride one spring; closing runs it back to the row's frame, then
+/// shows the row again.
 struct MessageActionsOverlay: View {
     let target: MessageActionTarget
+    let interactions: MessageInteractions
     let dismiss: () -> Void
 
     static let quickReactions = ["👍", "❤️", "🎉", "👀", "🔥", "😂"]
+    static let spring = Animation.spring(duration: 0.35, bounce: 0.12)
+
+    /// The card's edge sits 6pt inside the row's, with 10pt of padding: the message's text stays
+    /// exactly where it was in the list (the row's own 16pt inset) and wraps the same.
+    static let cardInset: CGFloat = 6
+    static let cardPadding = EdgeInsets(top: 12, leading: 10, bottom: 12, trailing: 10)
+    /// The list row's horizontal padding (`MessageRowView`).
+    static let rowPadding: CGFloat = 16
+    static let reactionBarHeight: CGFloat = 56
+    static let gap: CGFloat = 10
+    static let fadeHeight: CGFloat = 32
 
     @State private var shown = false
-    @State private var cardHeight: CGFloat = 0
-    @State private var menuHeight: CGFloat = 0
+    /// The row's frame the card closes to (the live one, read when closing).
+    @State private var homeFrame: CGRect?
+    @State private var closing = false
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -138,57 +185,93 @@ struct MessageActionsOverlay: View {
         return scene?.keyWindow?.safeAreaInsets ?? .zero
     }
 
+    private var animation: Animation { reduceMotion ? .easeOut(duration: 0.2) : Self.spring }
+
     var body: some View {
         GeometryReader { proxy in
-            let insets = windowInsets
-            let screen = proxy.size
-            let layout = layout(screen: screen, insets: insets)
+            let layout = Self.layout(
+                rowFrame: homeFrame ?? target.frame,
+                screen: proxy.size,
+                insets: windowInsets,
+                menuRows: target.items.count,
+                reactions: target.reactionsEnabled
+            )
+            let card = shown ? layout.lifted : layout.home
+            let contentHeight = shown ? layout.liftedContentHeight : layout.homeContentHeight
+            let lift: CGFloat = shown && !reduceMotion ? 1.02 : 1
+            let popScale: CGFloat = shown || reduceMotion ? 1 : 0.9
             ZStack(alignment: .topLeading) {
                 dimLayer
                     .onTapGesture(perform: close)
                     .accessibilityAction(.escape, close)
                 if target.reactionsEnabled {
                     reactionBar
-                        .scaleEffect(shown ? 1 : 0.85, anchor: .bottomLeading)
+                        .scaleEffect(popScale, anchor: .bottomLeading)
                         .opacity(shown ? 1 : 0)
-                        .padding(.leading, 20)
-                        .offset(y: layout.cardTop - 66)
+                        .offset(x: card.minX + 14, y: card.minY - Self.gap - Self.reactionBarHeight)
                 }
-                card(maxHeight: layout.cardMaxHeight)
-                    .scaleEffect(shown ? 1.0 : 0.98, anchor: .center)
-                    .padding(.horizontal, 10)
-                    .offset(y: layout.cardTop)
+                cardView(width: card.width, contentWidth: layout.contentWidth, contentHeight: contentHeight, cut: layout.isCut)
+                    .scaleEffect(lift, anchor: .center)
+                    .offset(x: card.minX, y: card.minY)
                 menu
-                    .scaleEffect(shown ? 1 : 0.85, anchor: .topLeading)
+                    .scaleEffect(popScale, anchor: .topLeading)
                     .opacity(shown ? 1 : 0)
-                    .padding(.leading, 20)
-                    .offset(y: layout.cardTop + min(cardHeight, layout.cardMaxHeight) + 10)
+                    .offset(x: card.minX + 14, y: card.maxY + Self.gap)
             }
-            .frame(width: screen.width, height: screen.height, alignment: .topLeading)
+            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
         }
         .ignoresSafeArea()
         .accessibilityAddTraits(.isModal)
         .onAppear {
-            withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.3, bounce: 0.2)) { shown = true }
+            withAnimation(animation) { shown = true }
+            // The row goes once the card is drawn over it (a frame later), never before.
+            Task { @MainActor in
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { interactions.liftedId = target.row.id }
+            }
         }
     }
 
-    private struct Layout {
-        var cardTop: CGFloat
-        var cardMaxHeight: CGFloat
+    struct Layout: Equatable {
+        /// The card where the row is (its first and last frame).
+        var home: CGRect
+        /// The card lifted: moved only by what does not fit, cut to the space when taller.
+        var lifted: CGRect
+        var contentWidth: CGFloat
+        var homeContentHeight: CGFloat
+        var liftedContentHeight: CGFloat
+        var isCut: Bool
     }
 
-    /// The card stays where the row was unless the bar or the menu would leave the screen.
-    private func layout(screen: CGSize, insets: UIEdgeInsets) -> Layout {
-        let menuSpace = (menuHeight > 0 ? menuHeight : CGFloat(target.items.count) * 46 + 12) + 10
-        let minTop = target.reactionsEnabled ? max(92, insets.top + 72) : insets.top + 12
-        let maxBottom = screen.height - max(menuSpace + 6, menuSpace + insets.bottom)
-        let maxHeight = max(80, maxBottom - minTop)
-        let height = min(cardHeight, maxHeight)
-        var top = target.frame.minY - 14
-        top = min(top, maxBottom - height)
-        top = max(top, minTop)
-        return Layout(cardTop: top, cardMaxHeight: maxHeight)
+    /// 12b-A2…4. The space for the card: from the safe area's top + 8 + the reaction bar (56) +
+    /// 10, to the screen's bottom − the safe area's bottom − 8 − the menu (rows × 46 + 12) − 10.
+    static func layout(rowFrame: CGRect, screen: CGSize, insets: UIEdgeInsets, menuRows: Int, reactions: Bool) -> Layout {
+        let padding = cardPadding
+        let home = CGRect(
+            x: rowFrame.minX + cardInset,
+            y: rowFrame.minY - padding.top,
+            width: max(0, rowFrame.width - cardInset * 2),
+            height: rowFrame.height + padding.top + padding.bottom
+        )
+        let menuHeight = CGFloat(menuRows) * 46 + 12
+        let top = insets.top + 8 + (reactions ? reactionBarHeight + gap : 0)
+        let bottom = screen.height - insets.bottom - 8 - menuHeight - gap
+        let space = max(padding.top + padding.bottom + 40, bottom - top)
+        let height = min(home.height, space)
+        var y = home.minY
+        if y + height > bottom { y = bottom - height }
+        if y < top { y = top }
+        let lifted = CGRect(x: home.minX, y: y, width: home.width, height: height)
+        let vertical = padding.top + padding.bottom
+        return Layout(
+            home: home,
+            lifted: lifted,
+            contentWidth: max(0, rowFrame.width - rowPadding * 2),
+            homeContentHeight: rowFrame.height,
+            liftedContentHeight: max(0, height - vertical),
+            isCut: height < home.height - 0.5
+        )
     }
 
     private var dimLayer: some View {
@@ -206,10 +289,19 @@ struct MessageActionsOverlay: View {
     }
 
     private func close() {
-        withAnimation(.easeIn(duration: 0.15)) { shown = false }
-        Task {
-            try? await Task.sleep(for: .milliseconds(150))
-            dismiss()
+        guard !closing else { return }
+        closing = true
+        // Back to where the row is now (the keyboard may have gone down meanwhile).
+        let live = interactions.liftedFrame ?? target.frame
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { homeFrame = live }
+        withAnimation(animation) {
+            shown = false
+        } completion: {
+            // The row first, under the card on the same frame; the overlay a run loop later.
+            interactions.unhideLifted()
+            Task { @MainActor in dismiss() }
         }
     }
 
@@ -251,26 +343,34 @@ struct MessageActionsOverlay: View {
         .raftGlass(Capsule(), interactive: true)
     }
 
-    private func card(maxHeight: CGFloat) -> some View {
-        MessageRowView(
+    private func cardView(width: CGFloat, contentWidth: CGFloat, contentHeight: CGFloat, cut: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        return MessageRowView(
             row: target.row,
             context: target.context,
+            continuation: target.continuation,
             showsAddReaction: false,
             interactive: false,
-            horizontalPadding: 14
+            horizontalPadding: 0
         )
         .allowsHitTesting(false)
-        .padding(.top, 14)
-        .padding(.bottom, 14)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .frame(width: contentWidth, alignment: .topLeading)
         .fixedSize(horizontal: false, vertical: true)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
-        // Hug the message: a flexible `maxHeight` frame would take the whole proposed height.
-        .frame(height: cardHeight > 0 ? min(cardHeight, maxHeight) : nil, alignment: .top)
+        // Cut to the space, the message's start kept; the last 32pt fade into the card.
+        .frame(width: contentWidth, height: contentHeight, alignment: .top)
         .clipped()
-        .background(Color.raftCanvas, in: .rect(cornerRadius: 20, style: .continuous))
-        .clipShape(.rect(cornerRadius: 20, style: .continuous))
-        .shadowLift(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(alignment: .bottom) {
+            LinearGradient(colors: [Color.raftCanvas.opacity(0), Color.raftCanvas], startPoint: .top, endPoint: .bottom)
+                .frame(height: min(Self.fadeHeight, contentHeight))
+                .opacity(cut && shown ? 1 : 0)
+        }
+        .padding(Self.cardPadding)
+        .frame(width: width, alignment: .topLeading)
+        .background(Color.raftCanvas, in: shape)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Color.black.opacity(shown ? 0.06 : 0), lineWidth: 0.5))
+        // `shadowLift`, faded in with the lift.
+        .shadow(color: Color.black.opacity(shown ? 0.18 : 0), radius: 20, y: 18)
         .accessibilityHidden(true)
     }
 
@@ -300,7 +400,6 @@ struct MessageActionsOverlay: View {
         }
         .padding(6)
         .frame(width: 250)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { menuHeight = $0 }
         .raftGlass(RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 }

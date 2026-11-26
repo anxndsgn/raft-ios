@@ -182,6 +182,9 @@ struct MessageRowView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(SavedStore.self) private var savedStore: SavedStore?
+    /// The conversation's long-press state: the row hides while the overlay's card stands in for
+    /// it (12b-A6). Only `liftedId` is read in the body.
+    @Environment(MessageInteractions.self) private var interactions: MessageInteractions?
 
     /// 12c: a sent message this person saved.
     private var isSaved: Bool { row.state == .sent && savedStore?.isSaved(row.id) == true }
@@ -242,24 +245,26 @@ struct MessageRowView: View {
                 .animation(highlighted || reduceMotion ? nil : .easeIn(duration: 0.8), value: highlighted)
         }
         .contentShape(Rectangle())
+        .opacity(interactive && interactions?.liftedId == row.id ? 0 : 1)
         .onGeometryChange(for: CGRect.self) { proxy in
             proxy.frame(in: .global)
         } action: { frame in
             frameBox.frame = frame
+            if interactive, let interactions, interactions.liftedId == row.id { interactions.liftedFrame = frame }
         }
         .onTapGesture {
             if row.isFailed { actions.retry() }
         }
         .onLongPressGesture(minimumDuration: 0.35, maximumDistance: 12) {
             guard interactive else { return }
-            actions.longPress(frameBox.frame)
+            lift()
         }
         #if DEBUG
         .task {
             // Preview gallery 12b: Ruby's message in the long-press menu.
             guard (PreviewGallery.screen == "12b" && row.id == "m3") || (PreviewGallery.screen == "43b" && row.id == "k3"), interactive else { return }
             try? await Task.sleep(for: .milliseconds(700))
-            actions.longPress(frameBox.frame)
+            lift()
         }
         #endif
         .accessibilityElement(children: .contain)
@@ -272,6 +277,12 @@ struct MessageRowView: View {
         .accessibilityAction(named: Text(L10n.t("thread_action_add_reaction", "Add reaction"))) { actions.addReaction() }
         .accessibilityAction(named: Text(L10n.t("file_preview_action_copy_text", "Copy text"))) { actions.copyText() }
         .accessibilityAction(named: Text(L10n.t("thread_action_copy_link", "Copy link"))) { actions.copyLink() }
+    }
+
+    /// Hands the row's frame to the screen, which lifts it into the actions overlay.
+    private func lift() {
+        interactions?.pressed = (row.id, continuation)
+        actions.longPress(frameBox.frame)
     }
 
     // MARK: Header
@@ -516,6 +527,8 @@ struct ThreadPreviewBox: View {
     let thread: ThreadInfo
     let context: ChatContext
     let open: () -> Void
+    /// 12b-B: the leading of footnote text in the stream (one line here today).
+    @ScaledMetric(relativeTo: .footnote) private var smallLeading: CGFloat = 3
 
     private var countText: String {
         thread.replyCount == 1
@@ -542,6 +555,7 @@ struct ThreadPreviewBox: View {
                             .layoutPriority(1)
                         Text(verbatim: PlainText.preview(reply.preview))
                             .raftFont(.footnote)
+                            .lineSpacing(smallLeading)
                             .foregroundStyle(Color.raftTextSecondary)
                             .lineLimit(1)
                         Spacer(minLength: 4)
