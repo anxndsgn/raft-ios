@@ -92,6 +92,8 @@ final class StreamTrack {
     var targetFrame: CGRect?
     /// Counts the user's scrolls (the phase turning to interacting).
     var touches = 0
+    /// The geometry handlers' own scrolls, a few per run-loop turn (`ScrollCorrectionGate`).
+    let corrections = ScrollCorrectionGate()
 }
 
 /// What the chat derives from its store, kept until the inputs change: the page's body runs on
@@ -195,6 +197,45 @@ extension View {
             JumpToLatestButton(isShown: shown, action: action)
                 .padding(.bottom, 12)
         }
+    }
+}
+
+/// Bounds the scroll corrections a stream makes from its own scroll-geometry handlers (holding
+/// the end, settling on the bar, re-anchoring) to a few per run-loop turn.
+///
+/// Those handlers run inside the layout pass that changed the geometry, and a correction is a
+/// new layout pass with a new geometry. When two corrections disagree on where the end is (the
+/// offset hold and the by-id re-anchor are 12pt apart, and an offset scroll was resolved again
+/// 94pt past the end), each undoes the other and the passes never end: the main thread spun in
+/// one Core Animation commit and the app froze (iPhone Duo folded, the composer wrapping to a
+/// second line over the keyboard: a visible height of 166pt, so the 94pt overshoot read as past
+/// the end). On a device that is the watchdog's 0x8BADF00D. A real correction needs one or two
+/// passes; past the budget the position is left until the next turn.
+@MainActor
+final class ScrollCorrectionGate {
+    static let perTurn = 6
+    private(set) var used = 0
+    /// Corrections refused because the turn's budget was spent (a fight between corrections).
+    private(set) var refused = 0
+    private let nextTurn: (@escaping @MainActor @Sendable () -> Void) -> Void
+
+    init(nextTurn: @escaping (@escaping @MainActor @Sendable () -> Void) -> Void = { work in
+        DispatchQueue.main.async { MainActor.assumeIsolated { work() } }
+    }) {
+        self.nextTurn = nextTurn
+    }
+
+    /// Whether a correction may be made now (and counts it).
+    func allow() -> Bool {
+        if used == 0 {
+            nextTurn { [weak self] in self?.used = 0 }
+        }
+        guard used < Self.perTurn else {
+            refused += 1
+            return false
+        }
+        used += 1
+        return true
     }
 }
 
@@ -869,7 +910,7 @@ struct ChatView: View {
         // page settles, and the end stood about 50pt above the composer.
         guard opening || new.contentHeight != old.contentHeight || new.visible == old.visible || !composerFocused else { return }
         let target = endTop(visible: new.visible) ?? new.maxTop
-        guard abs(new.top - target) >= 0.5 else { return }
+        guard abs(new.top - target) >= 0.5, track.corrections.allow() else { return }
         position.scrollTo(y: target)
     }
 
@@ -896,7 +937,7 @@ struct ChatView: View {
               let streamEnd, let barTop, let target = endTop(visible: geometry.visible),
               streamEnd.content + 12 > geometry.visible else { return }
         let gap = barTop - (streamEnd.screen + 12)
-        guard abs(gap) >= 0.5 else { return }
+        guard abs(gap) >= 0.5, track.corrections.allow() else { return }
         position.scrollTo(y: target)
     }
 
@@ -909,6 +950,7 @@ struct ChatView: View {
         guard holdsBottom, scrollIdle, !landing, store.phase == .loaded, !isEmpty else { return }
         let pastEnd = geometry.visible > 0 && geometry.top > geometry.maxTop + geometry.visible / 2
         if farFromEnd || pastEnd || streamEnd == nil, let last = entries.last?.id {
+            guard track.corrections.allow() else { return }
             position.scrollTo(id: last, anchor: .bottom)
         } else {
             settleOnEnd(force: true)

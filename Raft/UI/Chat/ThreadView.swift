@@ -39,6 +39,8 @@ struct ThreadView: View {
     @State private var replyTimeline = TimelineMemo()
     @State private var earlyTimeline = TimelineMemo()
     @State private var geometry = StreamGeometry()
+    /// The hold's own scrolls, a few per run-loop turn (`ScrollCorrectionGate`).
+    @State private var corrections = ScrollCorrectionGate()
     /// More than a screen from the end: the jump-to-latest button shows.
     @State private var farFromEnd = false
     @State private var landingTarget: String?
@@ -281,7 +283,7 @@ struct ThreadView: View {
         // left to the animated re-pin on focus.
         guard opening || new.contentHeight != old.contentHeight || new.visible == old.visible else { return }
         let target = new.maxTop
-        guard abs(new.top - target) >= 0.5 else { return }
+        guard abs(new.top - target) >= 0.5, corrections.allow() else { return }
         position.scrollTo(y: target)
     }
 
