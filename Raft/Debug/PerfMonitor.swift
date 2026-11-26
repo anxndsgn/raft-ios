@@ -105,8 +105,9 @@ final class PerfMonitor: NSObject {
         defer { lastTimestamp = now }
         guard lastTimestamp > 0, scrolling else { return }
         let interval = now - lastTimestamp
-        // A gap longer than a second is the app suspended, not a hitch.
-        guard interval < 1 else { return }
+        // A gap longer than a second is the app suspended, not a hitch (while scrolling; in a
+        // transition window it is a main-thread stall and counts).
+        guard interval < 1 || windowStart != nil else { return }
         frames += 1
         scrollTime += interval
         longest = max(longest, interval)
