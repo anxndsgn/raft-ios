@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Observation
 
 /// App preferences that change what the app writes to the server.
@@ -80,17 +81,41 @@ enum RaftDate {
         return formatter
     }()
 
+    /// Parsed once per text: chat timelines and rows ask for the same `createdAt` over and over
+    /// (ICU parsing was the main thread's work in the 0x8BADF00D watchdog kills). Unparseable
+    /// text is remembered too. Bounded: emptied when it passes `cacheLimit` entries.
+    private static let cache = OSAllocatedUnfairLock(initialState: [String: ParsedDate]())
+    static let cacheLimit = 20_000
+
+    private struct ParsedDate: Sendable {
+        let date: Date?
+    }
+
     static func parse(_ text: String?) -> Date? {
         guard let text, !text.isEmpty else { return nil }
+        if let hit = cache.withLock({ $0[text] }) { return hit.date }
+        let date = parseUncached(text)
+        cache.withLock { cache in
+            if cache.count >= cacheLimit { cache.removeAll(keepingCapacity: true) }
+            cache[text] = ParsedDate(date: date)
+        }
+        return date
+    }
+
+    private static func parseUncached(_ text: String) -> Date? {
         if let date = withFraction.date(from: text) ?? plain.date(from: text) { return date }
         return normalized(text).flatMap { withFraction.date(from: $0) ?? plain.date(from: $0) }
     }
 
+    /// Compiled once (it was compiled on every fallback parse).
+    nonisolated(unsafe) private static let postgresStyle: NSRegularExpression? = try? NSRegularExpression(
+        pattern: #"^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.(\d+))?\s*(Z|[+-]\d{2}(?::?\d{2})?)?$"#
+    )
+
     /// Postgres-style text (`2026-11-20 06:38:12.123456+00`) as ISO 8601: `T`, millisecond
     /// fraction, `+00:00` offset.
     private static func normalized(_ text: String) -> String? {
-        let pattern = #"^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.(\d+))?\s*(Z|[+-]\d{2}(?::?\d{2})?)?$"#
-        guard let regex = try? NSRegularExpression(pattern: pattern),
+        guard let regex = postgresStyle,
               let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) else { return nil }
         func group(_ index: Int) -> String? {
             Range(match.range(at: index), in: text).map { String(text[$0]) }
