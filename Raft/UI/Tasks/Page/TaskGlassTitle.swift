@@ -1,8 +1,10 @@
 import SwiftUI
 
-/// The task page's glass capsule title (42): "Task #12" over a 10 square, the status and
-/// " · #ship-mobile". The second line follows live changes with a 0.2s crossfade. A tap brings
-/// the head back into view (the page decides whether it is already there).
+/// The task page's glass capsule title (42, Colo): row 1 the status square (14, scaled with the
+/// text) beside "Task #12", centred together; row 2 the channel, "#ship-mobile". The square
+/// crossfades (0.2s) when the status changes. VoiceOver reads one header, "Task #12, Closed,
+/// #ship-mobile". A tap brings the head back into view (the page decides whether it is already
+/// there).
 struct TaskGlassTitle: View {
     let model: TaskPageModel
     /// The page's text size: the bar hosts its items at its own (see `GlassTitle`).
@@ -11,36 +13,36 @@ struct TaskGlassTitle: View {
 
     private var status: TaskStatus? { model.task?.status }
 
-    private var subtitle: String {
-        let channel = model.channelName.isEmpty ? "" : "#\(model.channelName)"
-        guard let status else { return channel }
-        return channel.isEmpty ? status.name : "\(status.name) · \(channel)"
+    private var channel: String { model.channelName.isEmpty ? "" : "#\(model.channelName)" }
+
+    private var accessibilityText: String {
+        [TaskStrings.taskNumber(model.number), status?.name ?? "", channel].filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
     var body: some View {
         Button(action: action) {
             VStack(spacing: 0) {
                 CappedWidth(max: GlassTitle.lineWidth) {
-                    Text(verbatim: TaskStrings.taskNumber(model.number))
-                        .raftStyle(.grotesk(RaftFont.semibold, 15, relativeTo: .subheadline))
-                        .foregroundStyle(Color.raftTextPrimary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-                if !subtitle.isEmpty {
-                    CappedWidth(max: GlassTitle.lineWidth) {
-                        HStack(spacing: 4) {
-                            if let status {
-                                TaskStatusSquare(status: status, size: 10)
-                            }
-                            Text(verbatim: subtitle)
-                                .raftStyle(.grotesk(RaftFont.regular, 12, relativeTo: .caption))
-                                .foregroundStyle(Color.raftTextSecondary)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
+                    HStack(alignment: .center, spacing: 6) {
+                        if let status {
+                            CapsuleStatusSquare(status: status)
+                                .id(status)
+                                .transition(.opacity)
                         }
-                        .id(status)
-                        .transition(.opacity)
+                        Text(verbatim: TaskStrings.taskNumber(model.number))
+                            .raftStyle(.grotesk(RaftFont.semibold, 15, relativeTo: .subheadline))
+                            .foregroundStyle(Color.raftTextPrimary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                }
+                if !channel.isEmpty {
+                    CappedWidth(max: GlassTitle.lineWidth) {
+                        Text(verbatim: channel)
+                            .raftStyle(.grotesk(RaftFont.regular, 12, relativeTo: .caption))
+                            .foregroundStyle(Color.raftTextSecondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                     }
                 }
             }
@@ -55,12 +57,23 @@ struct TaskGlassTitle: View {
         }
         .buttonStyle(HeaderTitleButtonStyle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: [TaskStrings.taskNumber(model.number), subtitle].filter { !$0.isEmpty }.joined(separator: ", ")))
+        .accessibilityLabel(Text(verbatim: accessibilityText))
         .accessibilityAddTraits(.isHeader)
         .accessibilityShowsLargeContentViewer {
             Text(verbatim: TaskStrings.taskNumber(model.number))
         }
         .accessibilityIdentifier("task-title")
+    }
+}
+
+/// The capsule's status square: 14 at the standard size, scaled with the title's text (inside
+/// the capsule's Dynamic Type cap, so it grows no further than the text).
+private struct CapsuleStatusSquare: View {
+    let status: TaskStatus
+    @ScaledMetric(relativeTo: .subheadline) private var side: CGFloat = 14
+
+    var body: some View {
+        TaskStatusSquare(status: status, size: side)
     }
 }
 
