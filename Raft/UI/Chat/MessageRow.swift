@@ -167,6 +167,9 @@ struct MessageRowView: View {
     private var isSaved: Bool { row.state == .sent && savedStore?.isSaved(row.id) == true }
 
     var body: some View {
+        #if RAFT_PERF
+        let _ = PerfMonitor.count("row")
+        #endif
         HStack(alignment: .top, spacing: 10) {
             if continuation {
                 // The mark of a continued message sits in the avatar column (12c).

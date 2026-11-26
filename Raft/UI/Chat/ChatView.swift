@@ -355,6 +355,9 @@ struct ChatView: View {
     }
 
     var body: some View {
+        #if RAFT_PERF
+        let _ = PerfMonitor.count("chat")
+        #endif
         VerticalBarReader { vertical in page(verticalBar: vertical) }
     }
 
@@ -483,6 +486,9 @@ struct ChatView: View {
             }
             .onAppear {
                 store.isVisible = scenePhase == .active
+                #if RAFT_PERF
+                PerfMonitor.shared.reset(store.title)
+                #endif
                 #if DEBUG
                 if let draft = PreviewGallery.takeDraft(for: store.channelId) { composer = draft }
                 #endif
@@ -690,6 +696,9 @@ struct ChatView: View {
         }
         .onScrollPhaseChange { old, phase in
             scrollIdle = phase == .idle
+            #if RAFT_PERF
+            PerfMonitor.shared.setScrolling(phase != .idle)
+            #endif
             if phase == .interacting {
                 holdsBottom = false
                 opening = false

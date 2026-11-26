@@ -94,6 +94,9 @@ struct MessageText: View {
     @ScaledMetric(relativeTo: .body) private var scaledBody: CGFloat = 17
 
     var body: some View {
+        #if RAFT_PERF
+        PerfMonitor.count("text")
+        #endif
         let font = self.font ?? level.bodyFont(scale: scaledBody / 17)
         var builder = MessageTextBuilder(content: content, mentions: mentions, currentUserId: currentUserId, channelNames: channelNames, font: font, color: color)
         builder.taskRefs = taskRefs

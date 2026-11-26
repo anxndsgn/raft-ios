@@ -172,6 +172,9 @@ struct MessageImageTile: View {
     @State private var attempt = 0
 
     var body: some View {
+        #if RAFT_PERF
+        let _ = PerfMonitor.count("tile")
+        #endif
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         Button {
             if failed {
