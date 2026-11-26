@@ -1122,11 +1122,16 @@ struct ChatView: View {
     /// A typing row, or the reply that replaced it (build 6 §6): pushed in on S; the reply in
     /// its place, the avatar and name where they were.
     @ViewBuilder private func typingItem(_ item: StreamItem) -> some View {
-        let agentId = item.slot?.agentId
+        // Adopted by its reply: the reply's agent and grouping (the avatar and name stay drawn).
+        let replyAgent: (id: String, continuation: Bool)? = {
+            guard case .message(let message, let continuation)? = item.entry?.kind, message.senderType == "agent" else { return nil }
+            return (message.senderId, continuation)
+        }()
+        let agentId = item.slot?.agentId ?? replyAgent?.id
         TypingSlotItem(
             slot: item.slot,
             persona: agentId.map { workspace.directory.persona(type: "agent", id: $0, name: nil) },
-            continuation: agentId.map(typingContinues) ?? false,
+            continuation: replyAgent?.continuation ?? (agentId.map { typingContinues($0) } ?? false),
             reply: { if let entry = item.entry { entryView(entry) } },
             hasReply: item.entry != nil
         )

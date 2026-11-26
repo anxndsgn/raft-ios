@@ -415,6 +415,24 @@ struct ConversationStoreTests {
         #expect(store.typingAgentIds.isEmpty)
     }
 
+    @Test func anExpiredTypingLineLingersForItsReply() async {
+        let core = TestCore(session: sampleSession())
+        core.server.on("GET messages/channel/c1", .json(200, pageJSON([])))
+        let store = conversationStore(core)
+        await store.start()
+        let started = Date()
+        store.now = { started }
+        store.applyTyping(AgentTyping(agentId: "a1", serverId: "srv-1", channelId: "c1", callId: "k1", isStart: true))
+        // Its keep-alive ran out (no end): it stays a moment more.
+        let expired = started.addingTimeInterval(AgentTyping.ttl + 0.1)
+        store.now = { expired }
+        store.pruneTyping()
+        #expect(store.typingAgentIds == ["a1"])
+        store.now = { expired.addingTimeInterval(ConversationStore.typingLinger + 0.1) }
+        store.pruneTyping()
+        #expect(store.typingAgentIds.isEmpty)
+    }
+
     @Test func anEndedTypingLineGoesWithItsReply() async {
         let core = TestCore(session: sampleSession())
         core.server.on("GET messages/channel/c1", .json(200, pageJSON([])))

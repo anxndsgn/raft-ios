@@ -375,11 +375,16 @@ struct ThreadView: View {
     }
 
     @ViewBuilder private func typingItem(_ item: StreamItem, entries: [ChatEntry]) -> some View {
-        let agentId = item.slot?.agentId
+        // Adopted by its reply: the reply's agent and grouping (the avatar and name stay drawn).
+        let replyAgent: (id: String, continuation: Bool)? = {
+            guard case .message(let message, let continuation)? = item.entry?.kind, message.senderType == "agent" else { return nil }
+            return (message.senderId, continuation)
+        }()
+        let agentId = item.slot?.agentId ?? replyAgent?.id
         TypingSlotItem(
             slot: item.slot,
             persona: agentId.map { workspace.directory.persona(type: "agent", id: $0, name: nil) },
-            continuation: agentId.map { typingContinues($0, entries: entries) } ?? false,
+            continuation: replyAgent?.continuation ?? (agentId.map { typingContinues($0, entries: entries) } ?? false),
             reply: { if let entry = item.entry { entryView(entry, first: entry.id == entries.first?.id) } },
             hasReply: item.entry != nil
         )

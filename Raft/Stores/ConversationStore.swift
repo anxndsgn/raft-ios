@@ -128,6 +128,8 @@ final class ConversationStore {
         var agentId: String
         var startedAt: Date
         var deadline: Date
+        /// Ended (or expired): staying `typingLinger` for its reply.
+        var lingering = false
     }
 
     init(
@@ -355,6 +357,7 @@ final class ConversationStore {
                 typingEntries[key] = nil
             } else {
                 typingEntries[key]?.deadline = min(entry.deadline, current.addingTimeInterval(Self.typingLinger))
+                typingEntries[key]?.lingering = true
             }
         }
         publishTyping()
@@ -363,9 +366,15 @@ final class ConversationStore {
     /// How long an ended typing line stays for the reply to replace it.
     static let typingLinger: TimeInterval = 2
 
-    /// Drops lines past their deadline.
+    /// Drops lines past their deadline. A line that expired without its end (the agent's last
+    /// keep-alive was a while before its reply) stays `typingLinger` too, like an ended one: else
+    /// the row went a moment before the reply and the reply came in as a new row (live, Luke).
     func pruneTyping() {
         let current = now()
+        for (key, entry) in typingEntries where entry.deadline <= current && !entry.lingering {
+            typingEntries[key]?.deadline = current.addingTimeInterval(Self.typingLinger)
+            typingEntries[key]?.lingering = true
+        }
         typingEntries = typingEntries.filter { $0.value.deadline > current }
         publishTyping()
     }

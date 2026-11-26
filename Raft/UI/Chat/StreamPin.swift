@@ -5,7 +5,8 @@ import SwiftUI
 extension Animation {
     /// The send flow's one motion ("S"): whatever enters the stream pushes in on it, and the
     /// stream follows on it.
-    static let streamPush = Animation.spring(duration: 0.3, bounce: 0)
+    static let streamPush = Animation.spring(duration: streamPushDuration, bounce: 0)
+    static let streamPushDuration: TimeInterval = 0.3
 }
 
 /// "Pinned to the bottom" (§2): the last message's bottom is at most 44pt from the composer's
@@ -192,14 +193,6 @@ extension EnvironmentValues {
     @Entry var typingDotsShown = true
 }
 
-/// The typing row leaving as its reply takes its place: only the dots fade; the avatar and name
-/// stay until the reply's (drawn over them, fading in) are in.
-struct TypingHandoffTransition: Transition {
-    func body(content: Content, phase: TransitionPhase) -> some View {
-        content.environment(\.typingDotsShown, phase.isIdentity)
-    }
-}
-
 extension AnyTransition {
     /// A new row entering the stream (§5, §6): from 12pt down, fading in.
     static var streamPush: AnyTransition {
@@ -208,24 +201,43 @@ extension AnyTransition {
 }
 
 /// A typing row's place in the stream, and its reply once it has arrived (`TypingHandoff`).
+///
+/// The reply fades in over the typing row, which stays under it (its dots fading out) until the
+/// reply is in: the avatar and name never leave their place. (Left to the typing row's removal
+/// transition, the row went at once and the reply's avatar faded in from nothing: one blank frame
+/// where the avatar was, live and in the preview.)
 struct TypingSlotItem<Reply: View>: View {
     let slot: TypingHandoff.Slot?
+    /// The agent: the typing one's, or the reply's sender.
     let persona: Persona?
     let continuation: Bool
     @ViewBuilder let reply: () -> Reply
     let hasReply: Bool
 
+    /// The reply is in: the typing row under it is gone.
+    @State private var handedOff = false
+    @State private var dotsGone = false
+
     var body: some View {
         ZStack(alignment: .top) {
+            if let persona, !hasReply || !handedOff {
+                TypingSlotRow(persona: persona, continuation: continuation)
+                    .environment(\.typingDotsShown, !(hasReply || dotsGone))
+                    .opacity(hasReply && dotsGone ? 0 : 1)
+            }
             if hasReply {
                 reply().transition(.opacity)
-            } else if let persona {
-                TypingSlotRow(persona: persona, continuation: continuation)
-                    .transition(TypingHandoffTransition())
             }
         }
         .frame(maxWidth: .infinity, alignment: .top)
         .transition(.streamPush)
+        .onChange(of: hasReply) { _, replied in
+            guard replied else { return }
+            // The reply fades in on S; then the row under it goes.
+            withAnimation(.streamPush.delay(Animation.streamPushDuration)) { dotsGone = true } completion: {
+                handedOff = true
+            }
+        }
     }
 }
 
