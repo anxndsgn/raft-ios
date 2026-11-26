@@ -17,6 +17,23 @@ enum BottomPin {
     static let reach: CGFloat = 44
     /// The last message's bottom above the composer's top, held.
     static let gap: CGFloat = 12
+    /// The stream's last view: `gap` tall, after the end marker. Asked for by id with the bottom
+    /// anchor, it lands the end `gap` above the composer, on `endTop`, in the jump's own frame;
+    /// the last row by id landed `gap` short (the padding below it ignored) and the hold then
+    /// moved the stream 12pt in the next frame.
+    static let tailID = "stream-tail"
+
+    /// The visible top that holds the end `gap` above the composer (where the tail's bottom
+    /// meets the visible bottom); short content stays at the top.
+    static func endTop(endContent: CGFloat, visible: CGFloat) -> CGFloat {
+        max(endContent + gap - visible, 0)
+    }
+
+    /// Where the tail lands by id with the bottom anchor: its bottom (the content's end) on the
+    /// visible bottom.
+    static func tailLandingTop(endContent: CGFloat, visible: CGFloat) -> CGFloat {
+        max((endContent + gap) - visible, 0)
+    }
 
     /// `top`: the visible-top content y; `endTop`: the one that puts the last message's bottom
     /// `gap` above the composer. Scrolled up by `endTop - top`, the last message's bottom is

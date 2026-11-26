@@ -272,3 +272,27 @@ struct SendLiftTests {
         #expect(!SendLift.barSettled(visible: 187.25, barTop: 284, from: start))
     }
 }
+
+/// A jump to the end (far-up send, jump to latest) asks for the stream's tail by id: it lands on
+/// the hold's own target in the jump's frame, with nothing left for the hold to move (build 6
+/// send fix: the last row by id landed 12pt short and the hold moved it the next frame).
+struct StreamTailTests {
+    @Test func theTailLandsOnTheHoldTarget() {
+        // Duo far-up send: the end at 2310.1 in the content, 190pt visible.
+        #expect(BottomPin.tailLandingTop(endContent: 2310.1, visible: 190) == BottomPin.endTop(endContent: 2310.1, visible: 190))
+        // Duo jump to latest, keyboard down.
+        #expect(BottomPin.tailLandingTop(endContent: 2401, visible: 498) == 1915)
+        #expect(BottomPin.endTop(endContent: 2401, visible: 498) == 1915)
+    }
+
+    @Test func theLastRowLandedAGapShort() {
+        // Its bottom on the visible bottom: the end the gap short of the hold's target.
+        let lastRowTop: CGFloat = 2401 - 498
+        #expect(BottomPin.endTop(endContent: 2401, visible: 498) - lastRowTop == BottomPin.gap)
+    }
+
+    @Test func shortContentStaysAtTheTop() {
+        #expect(BottomPin.endTop(endContent: 300, visible: 600) == 0)
+        #expect(BottomPin.tailLandingTop(endContent: 300, visible: 600) == 0)
+    }
+}

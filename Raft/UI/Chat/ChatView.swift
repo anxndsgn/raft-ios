@@ -848,10 +848,13 @@ struct ChatView: View {
                         checkEndSettled()
                         updateJumpShown()
                     }
+                // The 12pt below the end, as the stream's last view: a jump to the end asks for
+                // it by id (`BottomPin.tailID`) and lands on the hold's target at once.
+                Color.clear.frame(height: BottomPin.gap)
+                    .id(BottomPin.tailID)
             }
             .scrollTargetLayout()
             .coordinateSpace(name: AnchoredLanding.space)
-            .padding(.bottom, 12)
             // Typing rows, others' messages and a streamed reply's growth push in on S; pinned,
             // the stream follows them on it (the bottom size-change anchor, drawn on S by
             // `followOffset`) (build 6 §2, §6).
@@ -1022,7 +1025,7 @@ struct ChatView: View {
         guard let correction = track.endHold.correction(top: new.top, target: target), track.corrections.allow() else { return }
         switch correction {
         case .offset(let y): scrollStream(toTop: y)
-        case .lastRow: if let last = entries.last?.id { position.scrollTo(id: last, anchor: .bottom) }
+        case .lastRow: if !entries.isEmpty { position.scrollTo(id: BottomPin.tailID, anchor: .bottom) }
         }
     }
 
@@ -1059,7 +1062,7 @@ struct ChatView: View {
     /// padding) at the bottom bar's top; nil before the end is laid out.
     private func endTop(visible: CGFloat) -> CGFloat? {
         guard let streamEnd, visible > 0 else { return nil }
-        return max(streamEnd.content + 12 - visible, 0)
+        return BottomPin.endTop(endContent: streamEnd.content, visible: visible)
     }
 
     private func checkEndSettled() {
@@ -1091,11 +1094,12 @@ struct ChatView: View {
         guard holdsBottom, scrollIdle, !landing, !track.jumping, !track.lifting, store.phase == .loaded, !isEmpty else { return }
         // By id only while the end is not laid out (a screen or more away, or not yet): a laid
         // out end is held by its offset, the same target as `holdBottom` (past the end too). A
-        // by-id scroll lands the last row 12pt lower than that target, and the two undid each
-        // other in every layout pass (the Duo composer freeze).
-        if farFromEnd || streamEnd == nil, let last = entries.last?.id {
+        // by-id scroll to the last row landed 12pt lower than that target, and the two undid
+        // each other in every layout pass (the Duo composer freeze); by id it is the tail now
+        // (`BottomPin.tailID`), which lands on the target.
+        if farFromEnd || streamEnd == nil, !entries.isEmpty {
             guard track.corrections.allow() else { return }
-            position.scrollTo(id: last, anchor: .bottom)
+            position.scrollTo(id: BottomPin.tailID, anchor: .bottom)
         } else {
             settleOnEnd(force: true)
         }
@@ -1110,8 +1114,8 @@ struct ChatView: View {
     /// request reaches the scroll view), then onto the bar by offset; before the slide's first
     /// frame.
     private func attachedToWindow() {
-        guard holdsBottom, !landing, store.phase == .loaded, !isEmpty, let last = entries.last?.id else { return }
-        position.scrollTo(id: last, anchor: .bottom)
+        guard holdsBottom, !landing, store.phase == .loaded, !isEmpty, !entries.isEmpty else { return }
+        position.scrollTo(id: BottomPin.tailID, anchor: .bottom)
         Task {
             try? await Task.sleep(for: .milliseconds(16))
             settleOnEnd(force: true)
@@ -1362,7 +1366,7 @@ struct ChatView: View {
             if store.isDetached { await store.jumpToLatest() }
             holdsBottom = false
             let entries = entries
-            guard let last = entries.last?.id else { return }
+            guard !entries.isEmpty else { return }
             // Within 1.5 screens: straight there on S. The approach below starts a few rows above
             // the end, which from this close was above where the list stood (build 6 §3).
             if !store.isDetached, distanceToEnd <= geometry.visible * SendScroll.smoothReach {
@@ -1381,7 +1385,7 @@ struct ChatView: View {
             }
             let touches = track.touches
             withAnimation(.smooth(duration: Self.jumpDuration)) {
-                position.scrollTo(id: last, anchor: .bottom)
+                position.scrollTo(id: BottomPin.tailID, anchor: .bottom)
             }
             try? await Task.sleep(for: .seconds(Self.jumpDuration))
             for _ in 0..<20 where !scrollIdle { try? await Task.sleep(for: .milliseconds(17)) }
@@ -1627,7 +1631,7 @@ struct ChatView: View {
         // The marker's last report is from where it was last laid out: not the end's place now.
         streamEnd = nil
         track.jumping = true
-        if let last = entries.last?.id { position.scrollTo(id: last, anchor: .bottom) }
+        if !entries.isEmpty { position.scrollTo(id: BottomPin.tailID, anchor: .bottom) }
         Task {
             try? await Task.sleep(for: .milliseconds(500))
             // Never laid out there (a request lost): the hold's own way back to the end.
