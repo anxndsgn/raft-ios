@@ -513,13 +513,25 @@ struct ThreadView: View {
 
     private static let jumpApproachRows = 6
 
-    /// Scrolls to the newest reply once the new row is laid out, only when the thread is taller
-    /// than the screen. Short content needs no scroll, and asking for the bottom edge then
-    /// pushed the parent up out of sight for a few frames.
+    /// The newest reply at the bottom once its row is laid out, only when the thread is taller
+    /// than the screen (short content needs no scroll; asking for the bottom edge then pushed the
+    /// parent up out of sight for a few frames). At the end already: held there, by offset (the
+    /// hold follows the content's height). Not an animated `scrollTo(edge: .bottom)`: the edge
+    /// was resolved on the lazy rows' estimated height, past the end, and the list blanked or
+    /// stood a screen up before coming back down. Further up: the jump to latest.
     private func revealLatest() async {
         await Task.yield()
-        guard edges.overflows else { return }
-        withAnimation(.smooth(duration: 0.25)) { position.scrollTo(edge: .bottom) }
+        switch SendScroll.action(holdsBottom: holdsBottom, atBottom: edges.atBottom, overflows: edges.overflows) {
+        case .hold:
+            holdsBottom = true
+            if scrollIdle, geometry.contentHeight > geometry.visible, abs(geometry.top - geometry.maxTop) >= 0.5 {
+                position.scrollTo(y: geometry.maxTop)
+            }
+        case .jump:
+            scrollToLatest()
+        case .none:
+            break
+        }
     }
 
     // MARK: Actions

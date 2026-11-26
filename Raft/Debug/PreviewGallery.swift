@@ -142,6 +142,11 @@ private struct Fixtures {
             let ref = ConversationRef(channelId: "c-launch", title: "launch-plan", kind: .channel)
             workspace.conversation(for: ref).debugSeed(phase: .loaded, messages: [])
             model.homePath = [.conversation(ref)]
+        case "14d":
+            // An agent DM with no messages yet: its empty state under the DM header.
+            let ref = ConversationRef(channelId: "d-nova", title: "Nova", kind: .directMessage)
+            workspace.conversation(for: ref).debugSeed(phase: .loaded, messages: [])
+            model.homePath = [.conversation(ref)]
         case "16":
             let ref = thread(workspace)
             model.homePath = [.conversation(ConversationRef(channelId: "c-mobile", title: "ship-mobile", kind: .channel)), .thread(ref)]
