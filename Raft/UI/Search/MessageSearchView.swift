@@ -791,39 +791,58 @@ private struct SearchFieldSurface: ViewModifier {
 
 // MARK: Open zoom
 
-/// The open zoom out of Home's search button: a rounded card in the page's canvas color grows from
-/// the button to the screen (spring, 0.35s, no bounce), run by Core Animation, so a busy main
-/// thread does not stop it.
-/// - Home's button starts it on the tap, before the page is built (that takes a frame or more).
-/// - The page, once in the stack, takes it over (`take(pageView:opened:)`): it shows through a
-///   mask that carries on from the card's current frame to the screen, over a snapshot of Home.
+/// The open zoom out of Home's search button, run by Core Animation (a busy main thread does not
+/// stop it). One rect starts as the button (44×44, corner radius 22) and grows to the screen, its
+/// frame and corner radius on one spring (0.35s, no bounce): its top-right corner runs straight
+/// from the button's to the screen's, ending on the screen's corner radius. The button is hidden
+/// from the first frame.
+/// - Home's button starts it on the tap, as a card in the page's canvas color, before the page is
+///   built (that takes a few frames).
+/// - The page, once in the stack, takes it over (`take(pageView:opened:)`): the card's own
+///   animations, copied, carry on in a mask on the page and in a card under it, over a snapshot of
+///   Home; the page's content (the field, the placeholder) fades in over the last 40% of the time.
 @MainActor
 final class SearchOpenZoomRun {
     static let duration: TimeInterval = 0.35
+    /// Where in the zoom (a fraction of `duration`) the page's content starts to fade in.
+    static let fadeFrom = 0.6
 
     private let animator: UIViewPropertyAnimator
     private let card: UIView
     private let host: UIView
     private let endRadius: CGFloat
+    /// When the zoom started (media time).
+    private let begin: CFTimeInterval
+    #if RAFT_PERF
+    private var probe: SearchZoomProbe?
+    #endif
 
-    private init(animator: UIViewPropertyAnimator, card: UIView, host: UIView, endRadius: CGFloat) {
+    private init(animator: UIViewPropertyAnimator, card: UIView, host: UIView, endRadius: CGFloat, begin: CFTimeInterval) {
         self.animator = animator
         self.card = card
         self.host = host
         self.endRadius = endRadius
+        self.begin = begin
     }
 
     /// The card grows out of the button behind `anchor`, on screen from the next frame.
     static func start(from anchor: UIView) -> SearchOpenZoomRun? {
         guard let window = anchor.window, let host = navigationController(of: anchor)?.view else { return nil }
+        // The button: its glass circle around the glyph, or a 44pt one when it cannot be found.
+        weak var button = buttonView(around: anchor)
         let glyph = anchor.convert(anchor.bounds, to: host)
-        // The glass circle around the glyph (the bar's 44pt buttons).
-        let card = UIView(frame: CGRect(x: glyph.midX - 22, y: glyph.midY - 22, width: 44, height: 44))
+        let start = button.map { $0.convert($0.bounds, to: host) }
+            ?? CGRect(x: glyph.midX - 22, y: glyph.midY - 22, width: 44, height: 44)
+        let card = UIView(frame: start)
         card.isUserInteractionEnabled = false
         card.backgroundColor = UIColor(Color.raftCanvasWarm)
         card.layer.cornerCurve = .continuous
-        card.layer.cornerRadius = 22
+        card.layer.cornerRadius = min(start.width, start.height) / 2
         host.addSubview(card)
+        // The card is the button from here on (back when the zoom ends, under the page by then;
+        // on Duo folded the button's rail is above the stack).
+        let buttonAlpha = button?.alpha ?? 1
+        button?.alpha = 0
         // Ends on the screen's own corners (square on a Home-button iPhone).
         let endRadius: CGFloat = window.safeAreaInsets.bottom > 0 ? 55 : 0
         let animator = UIViewPropertyAnimator(duration: duration, timingParameters: UISpringTimingParameters(dampingRatio: 1))
@@ -831,14 +850,27 @@ final class SearchOpenZoomRun {
             card.frame = host.bounds
             card.layer.cornerRadius = endRadius
         }
-        animator.addCompletion { _ in card.removeFromSuperview() }
+        animator.addCompletion { _ in
+            card.removeFromSuperview()
+            button?.alpha = buttonAlpha
+        }
         animator.startAnimation()
         // Committed now: the zoom runs while the push builds the page.
         CATransaction.flush()
+        let begin = CACurrentMediaTime()
+        let run = SearchOpenZoomRun(animator: animator, card: card, host: host, endRadius: endRadius, begin: begin)
         #if RAFT_PERF
         PerfMonitor.shared.mark("zoom_start")
+        let first = host.convert(start, to: nil)
+        let hidden = button.map { "\(type(of: $0)) \($0.bounds.width)x\($0.bounds.height)" } ?? "none"
+        PerfMonitor.shared.mark(String(format: "zoom_button x=%.1f y=%.1f w=%.1f h=%.1f r=%.1f", first.minX, first.minY, first.width, first.height, min(first.width, first.height) / 2) + " hidden=" + hidden)
+        run.probe = SearchZoomProbe { [weak card] in
+            guard let card, card.superview != nil, card.alpha > 0, let layer = card.layer.presentation() else { return nil }
+            return (card.superview!.convert(layer.frame, to: nil), layer.cornerRadius)
+        }
+        animator.addCompletion { [weak run] _ in run?.probe?.stop() }
         #endif
-        return SearchOpenZoomRun(animator: animator, card: card, host: host, endRadius: endRadius)
+        return run
     }
 
     private static func navigationController(of view: UIView) -> UINavigationController? {
@@ -847,7 +879,31 @@ final class SearchOpenZoomRun {
             if let nav = current as? UINavigationController { return nav }
             responder = current.next
         }
-        return nil
+        // The bar can sit outside the stack's own views (Duo folded: the trailing rail): the
+        // navigation controller on screen.
+        return visibleNavigationController(in: view.window?.rootViewController)
+    }
+
+    private static func visibleNavigationController(in controller: UIViewController?) -> UINavigationController? {
+        guard let controller, controller.viewIfLoaded?.window != nil else { return nil }
+        for child in controller.children {
+            if let nav = visibleNavigationController(in: child) { return nav }
+        }
+        return controller as? UINavigationController
+    }
+
+    /// The button's glass circle around the glyph: its outermost ancestor about a bar button's
+    /// size (40–64pt, square).
+    private static func buttonView(around anchor: UIView) -> UIView? {
+        var found: UIView?
+        var view = anchor.superview
+        while let current = view, !(current is UINavigationBar) {
+            let size = current.bounds.size
+            if size.width > 64 || size.height > 64 { break }
+            if size.width >= 40, abs(size.width - size.height) < 1 { found = current }
+            view = current.superview
+        }
+        return found
     }
 
     /// The page in the stack takes over the zoom; `opened` runs in its completion. False when the
@@ -859,13 +915,15 @@ final class SearchOpenZoomRun {
         let presentation = card.layer.presentation()
         let current = presentation?.frame ?? card.frame
         let radius = presentation?.cornerRadius ?? card.layer.cornerRadius
+        let pageEnd = pageView.convert(host.bounds, from: host)
+        let backingEnd = container.convert(host.bounds, from: host)
 
         // Home as on screen now, card included (the mask covers it from here on).
         home.frame = container.convert(window.bounds, from: window)
         home.isUserInteractionEnabled = false
         container.insertSubview(home, belowSubview: pageView)
-        // The card again, under the page: glass inside the masked page (the field) shows what is
-        // behind the page, which would otherwise be Home's bar.
+        // The card again, under the page: the page's content fades in over it, and glass inside the
+        // masked page (the field) shows what is behind the page, which would otherwise be Home.
         let backing = UIView(frame: container.convert(current, from: host))
         backing.isUserInteractionEnabled = false
         backing.backgroundColor = card.backgroundColor
@@ -877,27 +935,63 @@ final class SearchOpenZoomRun {
         mask.layer.cornerCurve = .continuous
         mask.layer.cornerRadius = radius
         pageView.mask = mask
-        card.removeFromSuperview()
 
-        let bounds = pageView.bounds
-        let pageFrame = pageView.frame
-        let endRadius = endRadius
-        // The push runs with UIKit animations off (it has no transition of its own), which would
-        // set these at once: on for this call only.
-        let enabled = UIView.areAnimationsEnabled
-        UIView.setAnimationsEnabled(true)
-        animator.addAnimations {
-            mask.frame = bounds
-            mask.layer.cornerRadius = endRadius
-            backing.frame = pageFrame
-            backing.layer.cornerRadius = endRadius
+        // The card's own animations, where they are: one curve from the button to the screen. They
+        // fit the mask and the backing as they are when those end where the card ends (the page
+        // fills the navigation controller's view, as it does).
+        let keys = card.layer.animationKeys() ?? []
+        if !keys.isEmpty, pageEnd.origin == .zero, backingEnd.origin == .zero, pageEnd.size == host.bounds.size {
+            for (view, end) in [(mask, pageEnd), (backing, backingEnd)] {
+                view.frame = end
+                view.layer.cornerRadius = endRadius
+                for key in keys {
+                    guard let animation = card.layer.animation(forKey: key)?.copy() as? CAAnimation else { continue }
+                    if animation.beginTime == 0 { animation.beginTime = begin }
+                    view.layer.add(animation, forKey: key)
+                }
+            }
+            // Out of sight, still running: the animator ends with it.
+            card.alpha = 0
+        } else {
+            // Otherwise from where the card is, on the time left.
+            card.removeFromSuperview()
+            let enabled = UIView.areAnimationsEnabled
+            UIView.setAnimationsEnabled(true)
+            animator.addAnimations { [endRadius] in
+                for (view, end) in [(mask, pageEnd), (backing, backingEnd)] {
+                    view.frame = end
+                    view.layer.cornerRadius = endRadius
+                }
+            }
+            UIView.setAnimationsEnabled(enabled)
         }
-        UIView.setAnimationsEnabled(enabled)
+
+        // The page's content fades in over the last 40% of the zoom (partway in already when the
+        // page came late).
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0
+        fade.toValue = 1
+        fade.beginTime = begin + Self.duration * Self.fadeFrom
+        fade.duration = Self.duration * (1 - Self.fadeFrom)
+        fade.fillMode = .backwards
+        pageView.layer.add(fade, forKey: "searchOpenFade")
+
+        #if RAFT_PERF
+        probe?.target = { [weak backing, weak container] in
+            guard let backing, let container, let layer = backing.layer.presentation() else { return nil }
+            return (container.convert(layer.frame, to: nil), layer.cornerRadius)
+        }
+        #endif
+        #if RAFT_PERF
+        let probe = probe
+        #endif
         animator.addCompletion { [weak pageView] _ in
             pageView?.mask = nil
+            pageView?.layer.removeAnimation(forKey: "searchOpenFade")
             backing.removeFromSuperview()
             home.removeFromSuperview()
             #if RAFT_PERF
+            probe?.stop()
             PerfMonitor.shared.mark("zoom_end")
             #endif
             opened()
@@ -913,6 +1007,35 @@ final class SearchOpenZoomRun {
         animator.finishAnimation(at: .end)
     }
 }
+
+#if RAFT_PERF
+/// Logs the zoom's rect (window points) and corner radius on every frame the main thread draws.
+@MainActor
+final class SearchZoomProbe: NSObject {
+    var target: () -> (CGRect, CGFloat)?
+    private var link: CADisplayLink?
+
+    init(target: @escaping () -> (CGRect, CGFloat)?) {
+        self.target = target
+        super.init()
+        let link = CADisplayLink(target: self, selector: #selector(tick))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        link.add(to: .main, forMode: .common)
+        self.link = link
+        tick()
+    }
+
+    func stop() {
+        link?.invalidate()
+        link = nil
+    }
+
+    @objc private func tick() {
+        guard let (rect, radius) = target() else { return }
+        PerfMonitor.shared.mark(String(format: "zoom_rect x=%.1f y=%.1f w=%.1f h=%.1f r=%.1f", rect.minX, rect.minY, rect.width, rect.height, radius))
+    }
+}
+#endif
 
 /// Takes over the open zoom when the page comes on screen after Home's button, and calls `opened`
 /// in its completion; or once the page has appeared when it opened any other way (a plain push,
