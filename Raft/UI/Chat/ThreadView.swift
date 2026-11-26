@@ -390,7 +390,7 @@ struct ThreadView: View {
             .accessibilityFocused($focusedEntry, equals: entry.id)
             .landingFrame(landingTarget == entry.id) { targetFrame = $0 }
             .padding(.top, first ? 0 : (item.continuation ? 6 : 16))
-            .transition(entry.isLocalSend ? .sentRow : .identity)
+            .sentRowPushIn(item.row.pending?.createdAt)
         } else {
             switch entry.kind {
             case .date(let text):

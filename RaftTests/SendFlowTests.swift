@@ -138,4 +138,14 @@ struct SendFlowTests {
         store.alias("att-x", to: "local:missing")
         #expect(store.image(for: "att-x") == nil)
     }
+
+    @Test func onlyAFreshPendingRowPushesIn() {
+        let now = Date()
+        #expect(SentRowPushIn.pushesIn(createdAt: now, now: now))
+        #expect(SentRowPushIn.pushesIn(createdAt: now.addingTimeInterval(-0.3), now: now))
+        // An old pending row (reopened chat, scrolled back into view) appears in place.
+        #expect(!SentRowPushIn.pushesIn(createdAt: now.addingTimeInterval(-0.6), now: now))
+        #expect(!SentRowPushIn.pushesIn(createdAt: now.addingTimeInterval(5), now: now))
+        #expect(!SentRowPushIn.pushesIn(createdAt: nil, now: now))
+    }
 }

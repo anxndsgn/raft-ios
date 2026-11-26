@@ -824,11 +824,45 @@ struct PendingMark: View {
     }
 }
 
-extension AnyTransition {
-    /// A row sent from here (send-flow b6 #5): pushed in from 12pt below, fading in, with the
-    /// send's S transaction; gone at once (a discarded failure).
-    static var sentRow: AnyTransition {
-        .asymmetric(insertion: .opacity.combined(with: .offset(y: 12)), removal: .identity)
+/// A row just sent from here pushes in (send-flow b6 #5): opacity 0 → 1 and 12pt below → in
+/// place, with S. Run when the row first appears, not as an insertion transition: the row is
+/// added below the visible end, and the lazy stack creates it only once the list's hold scrolls
+/// it into view, outside the send's transaction, so a transition never ran. Only for a pending
+/// row created within `window` (a row scrolled back into view does not push in again); the
+/// state lives with the row, which stays the same view when the server's copy replaces it.
+struct SentRowPushIn: ViewModifier {
+    let createdAt: Date?
+    @State private var shown: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static let window: TimeInterval = 0.6
+
+    static func pushesIn(createdAt: Date?, now: Date = Date()) -> Bool {
+        guard let createdAt else { return false }
+        let age = now.timeIntervalSince(createdAt)
+        return age >= 0 && age < window
+    }
+
+    init(createdAt: Date?) {
+        self.createdAt = createdAt
+        _shown = State(initialValue: !Self.pushesIn(createdAt: createdAt))
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .offset(y: shown || reduceMotion ? 0 : 12)
+            .onAppear {
+                guard !shown else { return }
+                withAnimation(.raftSend) { shown = true }
+            }
+    }
+}
+
+extension View {
+    /// `SentRowPushIn` for a pending row (nil: never).
+    func sentRowPushIn(_ createdAt: Date?) -> some View {
+        modifier(SentRowPushIn(createdAt: createdAt))
     }
 }
 
