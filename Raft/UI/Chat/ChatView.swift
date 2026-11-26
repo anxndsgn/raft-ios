@@ -198,6 +198,21 @@ extension View {
     }
 }
 
+/// What a send does to the stream (ChatView, ThreadView).
+enum SendScroll: Equatable {
+    /// Held on the end: the hold keeps the new row on the bar, unanimated, as it is laid out.
+    case hold
+    /// Away from the end: the animated jump to latest (`scrollToLatest`).
+    case jump
+    /// Short content (it does not scroll): nothing to move.
+    case none
+
+    static func action(holdsBottom: Bool, atBottom: Bool, overflows: Bool) -> SendScroll {
+        guard overflows else { return .none }
+        return holdsBottom || atBottom ? .hold : .jump
+    }
+}
+
 /// Whether the visible area's bottom is more than a screen (the visible height) above the end.
 func isFarFromEnd(_ geometry: ScrollGeometry) -> Bool {
     geometry.contentSize.height - geometry.visibleRect.maxY > geometry.containerSize.height
@@ -761,6 +776,7 @@ struct ChatView: View {
             if composer.mentionQuery != nil { composer.dismissedQuery = composer.mentionQuery }
             composerFocused = false
         })
+        .overlay(alignment: .top) { pinnedEmptyState }
         .jumpToLatest(shown: (jumpShown || store.isDetached) && !landing && store.phase == .loaded, action: scrollToLatest)
         // The composer (and the join bar) is the scroll view's own bottom bar (it insets the
         // content); its edge effect is hidden below.
@@ -950,11 +966,8 @@ struct ChatView: View {
             }
         case .loaded:
             if isEmpty {
-                if task != nil {
-                    TaskDiscussionEmpty()
-                } else {
-                    emptyState
-                }
+                // A conversation's empty state is pinned above the stream (`pinnedEmptyState`).
+                if task != nil { TaskDiscussionEmpty() }
             } else {
                 if store.isLoadingOlder { LoadingOlderRow() }
                 ForEach(entries) { entry in
@@ -971,11 +984,34 @@ struct ChatView: View {
                         .transition(.opacity)
                 }
             }
-            if isEmpty && joinFlow.joinedHere {
+            if isEmpty && joinFlow.joinedHere && task != nil {
                 JoinedSystemLine(name: store.title)
                     .padding(.top, 16)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
+        }
+    }
+
+    /// The empty conversation's art and line (14), with the joined line under it. Not a row of
+    /// the stream: an empty scroll view is positioned by its anchors, and the bottom anchors
+    /// (initial offset, size changes) with the keyboard's inset put it centred, then at the top,
+    /// then centred again, a frame or two after the keyboard. Pinned to the top of the visible
+    /// area instead, under the header, whatever the keyboard does.
+    @ViewBuilder private var pinnedEmptyState: some View {
+        if isEmpty && task == nil {
+            VStack(spacing: 0) {
+                emptyState
+                if joinFlow.joinedHere {
+                    JoinedSystemLine(name: store.title)
+                        .padding(.top, 16)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .padding(.top, headerInset)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .ignoresSafeArea(.keyboard)
+            // Taps reach the scroll view under it (a tap ends writing).
+            .allowsHitTesting(false)
         }
     }
 
@@ -1146,7 +1182,28 @@ struct ChatView: View {
             await draft.waitForUploads()
             await store.deliver(randomId, attachmentIds: draft.uploadedIds)
         }
-        withAnimation(.smooth(duration: 0.25)) { position.scrollTo(edge: .bottom) }
+        revealSent()
+    }
+
+    /// The sent row at the bottom. At the end already: held there, and the hold puts the row on
+    /// the bar by offset as it is laid out (`holdBottom`, `settleOnEnd`), with the size-change
+    /// anchor at the bottom in between, so the list never moves away. Not an animated
+    /// `scrollTo(edge: .bottom)`: the edge was resolved on the lazy rows' estimated height, past
+    /// the end (a blank list for a few frames, or the end a screen up), and the hold's settle
+    /// then pulled it back down. Further up: the jump to latest.
+    private func revealSent() {
+        switch SendScroll.action(holdsBottom: holdsBottom, atBottom: edges.atBottom, overflows: true) {
+        case .hold:
+            holdsBottom = true
+            Task {
+                await Task.yield()
+                settleOnEnd(force: true)
+            }
+        case .jump:
+            scrollToLatest()
+        case .none:
+            break
+        }
     }
 
     // MARK: Actions (§3-12, §3-15)
