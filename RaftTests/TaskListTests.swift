@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 @testable import Raft
 
@@ -297,5 +298,15 @@ struct TaskRowLabelTests {
         let stale = TaskRow.accessibilityLabel(task: task, assigneeName: nil, channelName: nil, stale: true, now: now)
         #expect(stale.hasSuffix(", no update for 3 days"))
         #expect(!stale.contains("assigned to"))
+    }
+}
+
+struct TopTitleBlockTests {
+    /// Duo folded (compact): the block stays inside the side safe areas, so the title is centred
+    /// on the content column left of the vertical bar; Duo unfolded (regular): on the screen.
+    @Test func centresOnTheContentColumnOnlyWhenCompact() {
+        #expect(TopTitleBlock<EmptyView>.ignoredSideSafeArea(.compact) == [])
+        #expect(TopTitleBlock<EmptyView>.ignoredSideSafeArea(nil) == [])
+        #expect(TopTitleBlock<EmptyView>.ignoredSideSafeArea(.regular) == .horizontal)
     }
 }

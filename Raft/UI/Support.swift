@@ -547,10 +547,18 @@ struct TopTitleBlock<Title: View>: View {
     /// band is 8 + 44 + 8 on the Duo folded).
     var bottom: CGFloat = 6
     @ViewBuilder var title: () -> Title
-    /// Kept clear on both sides of the screen, whatever the side safe areas (Colo 5682): the
-    /// back button's 44 + 16 + 8. The title is centred on the screen, not on the content
-    /// column beside the Duo's vertical bar.
+    /// Kept clear on both sides of the title (Colo 5682): the back button's 44 + 16 + 8.
     static var sideReserve: CGFloat { 68 }
+
+    /// Where the block spans across. Compact width (Duo folded): the page's content column,
+    /// inside the side safe areas, so the title is centred on the content (the column left of
+    /// the vertical bar, the centre of the page's own rows such as Mine / All), not on the
+    /// screen (Colo 5798, XIN 5797). Regular width (Duo unfolded, the bar on the long side):
+    /// the whole screen, as before.
+    static func ignoredSideSafeArea(_ sizeClass: UserInterfaceSizeClass?) -> Edge.Set {
+        sizeClass == .regular ? .horizontal : []
+    }
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var insets = BarInsets()
     @State private var height: CGFloat = 0
 
@@ -583,7 +591,7 @@ struct TopTitleBlock<Title: View>: View {
             .padding(.top, 8)
             .padding(.bottom, bottom)
             .frame(maxWidth: .infinity)
-            .ignoresSafeArea(.container, edges: .horizontal)
+            .ignoresSafeArea(.container, edges: Self.ignoredSideSafeArea(sizeClass))
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             .padding(.top, lift)
             // The padding grows the block from its origin (or shrinks it there), so this never
