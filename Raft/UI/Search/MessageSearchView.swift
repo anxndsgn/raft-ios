@@ -59,6 +59,9 @@ struct MessageSearchView: View {
     @State private var announcedCount: Int?
 
     init(workspace: Workspace) {
+        #if RAFT_PERF
+        PerfMonitor.shared.measureWindow("search_open")
+        #endif
         _store = State(initialValue: Self.makeStore(workspace))
     }
 
@@ -76,6 +79,9 @@ struct MessageSearchView: View {
     private var serverName: String { model.servers.selectedServer?.displayName ?? "" }
 
     var body: some View {
+        #if RAFT_PERF
+        let _ = PerfMonitor.count("search")
+        #endif
         @Bindable var store = store
         ScrollView {
             LazyVStack(spacing: 0) {
@@ -104,6 +110,9 @@ struct MessageSearchView: View {
         .onChange(of: store.resultsVersion) { announceResults() }
         .resolvesAvatars(workspace.directory, avatarNeeds)
         .onAppear {
+            #if RAFT_PERF
+            PerfMonitor.shared.mark("appear")
+            #endif
             guard !didAppear else { return }
             didAppear = true
             #if DEBUG
@@ -111,6 +120,9 @@ struct MessageSearchView: View {
             #endif
             Task {
                 try? await Task.sleep(for: .milliseconds(50))
+                #if RAFT_PERF
+                PerfMonitor.shared.mark("focus")
+                #endif
                 fieldFocused = true
             }
         }

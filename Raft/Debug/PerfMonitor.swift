@@ -2,6 +2,7 @@
 import os
 import QuartzCore
 import SwiftUI
+import UIKit
 
 /// Scroll benchmark instrumentation, compiled only with `RAFT_PERF` (a measurement build:
 /// `-configuration Release SWIFT_ACTIVE_COMPILATION_CONDITIONS=RAFT_PERF`); never in a shipped
@@ -27,6 +28,9 @@ final class PerfMonitor: NSObject {
     private var counts: [String: Int] = [:]
     private var scrollCounts: [String: Int] = [:]
     private var session = 0
+    /// A fixed-length window (a navigation transition) is being measured.
+    private var windowStart: CFTimeInterval?
+    private var keyboardObserver: NSObjectProtocol?
 
     /// A conversation opened: totals start again.
     func reset(_ label: String) {
@@ -41,6 +45,40 @@ final class PerfMonitor: NSObject {
         guard value != scrolling else { return }
         scrolling = value
         if !value { report() }
+    }
+
+    /// Runs the display link from now on, so the first frame of a later window is measured from
+    /// the frame before it (a stall in the update that starts the window counts).
+    func prime() {
+        startLink()
+        guard keyboardObserver == nil else { return }
+        keyboardObserver = NotificationCenter.default.addObserver(
+            forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main
+        ) { _ in
+            MainActor.assumeIsolated { PerfMonitor.shared.mark("keyboard_will_show") }
+        }
+    }
+
+    /// Measures every frame for `seconds` from now (a transition, e.g. the search page opening):
+    /// one line when the window ends, with the body counts made in it. A window already running
+    /// keeps going.
+    func measureWindow(_ label: String, seconds: CFTimeInterval = 1.2) {
+        guard windowStart == nil else { return }
+        reset(label)
+        windowStart = CACurrentMediaTime()
+        setScrolling(true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+            guard let self else { return }
+            self.setScrolling(false)
+            self.windowStart = nil
+        }
+    }
+
+    /// Logs when `event` happened in the running window (ms since it started).
+    func mark(_ event: String) {
+        guard let start = windowStart else { return }
+        let ms = (CACurrentMediaTime() - start) * 1000
+        log.notice("PERF mark \(event, privacy: .public) t_ms=\(String(format: "%.0f", ms), privacy: .public) session=\(self.session)")
     }
 
     /// One body evaluation of `name`.
