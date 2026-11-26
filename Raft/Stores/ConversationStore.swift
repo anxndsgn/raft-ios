@@ -456,6 +456,14 @@ final class ConversationStore {
         return L10n.f("ios_attachments_only_body", "[%1$d attachments]", attachmentCount)
     }
 
+    /// Whether `content` is only the body sent for files alone (`wireContent` here, the web's
+    /// `message.composer.attachmentsOnlyBody`: "[1 attachment]", "[2 attachments]",
+    /// "[2 个附件]") for a message that has that many files. Rows don't show it: the files follow
+    /// the name row.
+    nonisolated static func isAttachmentsOnlyBody(_ content: String, attachmentCount: Int) -> Bool {
+        attachmentCount > 0 && PlainText.attachmentsOnlyCount(content) == attachmentCount
+    }
+
     /// The server's copy arrived (page or event): its pending row goes.
     private func dropConfirmedPending() {
         let confirmed = Set(messages.compactMap(\.randomId))

@@ -100,6 +100,12 @@ struct MessageRowModel: Identifiable, Equatable {
         return false
     }
 
+    /// The body line: not there for an empty text, nor for the "[N attachments]" body that
+    /// files sent alone carry (the files follow the name row).
+    var showsBody: Bool {
+        !text.isEmpty && !ConversationStore.isAttachmentsOnlyBody(text, attachmentCount: attachments.count)
+    }
+
     /// The text Copy text puts on the pasteboard.
     var plainText: String { PlainText.from(text) }
 }
@@ -367,7 +373,7 @@ struct MessageRowView: View {
                 .messageFont()
                 .foregroundStyle(Color.raftTextTertiary)
         default:
-            if !row.text.isEmpty {
+            if row.showsBody {
                 MessageText(
                     content: row.text,
                     mentions: row.mentions,

@@ -57,6 +57,13 @@ import UIKit
         #expect(result.home.minX == 10)
         #expect(result.home.maxX == 376)
         #expect(result.contentWidth == CGFloat(354))
+        // Lifted it is drawn at exactly this frame (the lift is the shadow only, no scale).
+        #expect(result.lifted.minX == 10)
+        #expect(result.lifted.maxX == 376)
+        let moved = MessageActionsOverlay.layout(rowFrame: CGRect(x: 0, y: 560, width: 386, height: 80), screen: CGSize(width: 466, height: 678), insets: UIEdgeInsets(top: 20, left: 0, bottom: 20, right: 80), menuRows: 6, reactions: true)
+        #expect(moved.lifted.minY < moved.home.minY)
+        #expect(moved.lifted.minX == 10)
+        #expect(moved.lifted.width == 366)
     }
 
     /// 250…300, as wide as the widest row on one line (plus the 6pt padding on each side).

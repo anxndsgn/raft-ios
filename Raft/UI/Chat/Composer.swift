@@ -701,6 +701,7 @@ private struct ComposerBarInsets: ViewModifier {
 struct AttachmentTray: View {
     @Bindable var model: ComposerModel
     let retry: (UUID) -> Void
+    @Environment(\.colorScheme) private var scheme
 
     /// The composer field's text inset (`ComposerLayout`, expanded): the first thumbnail lines up
     /// with the text under it.
@@ -767,9 +768,10 @@ struct AttachmentTray: View {
                             .minimumScaleFactor(0.85)
                     }
                     .padding(.horizontal, 4)
-                    .foregroundStyle(Color.raftDanger)
+                    .foregroundStyle(Color(uiColor: .systemRed))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.raftCard.opacity(0.85), in: .rect(cornerRadius: 10, style: .continuous))
+                    // The thumbnail stays visible under a scrim: white 72% (black 55% in dark).
+                    .background(scheme == .dark ? Color.black.opacity(0.55) : Color.white.opacity(0.72), in: .rect(cornerRadius: 10, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text(L10n.t("thread_composer_attachment_upload_failed", "Upload failed")))

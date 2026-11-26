@@ -450,9 +450,27 @@ enum PlainText {
         MessageMarkup.plain(content)
     }
 
-    /// One line for list previews.
+    /// The file count when `content` is only the body sent for files alone: "[1 attachment]",
+    /// "[N attachments]" (ours, `ConversationStore.wireContent`, and the web's
+    /// `message.composer.attachmentsOnlyBody`) or "[N 个附件]".
+    nonisolated static func attachmentsOnlyCount(_ content: String) -> Int? {
+        let text = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.hasPrefix("["), text.hasSuffix("]") else { return nil }
+        let inner = text.dropFirst().dropLast()
+        guard let space = inner.firstIndex(of: " "), let count = Int(inner[..<space]), count > 0 else { return nil }
+        let word = inner[inner.index(after: space)...]
+        return word == "attachment" || word == "attachments" || word == "个附件" ? count : nil
+    }
+
+    /// One line for list previews (channel and DM lists, Activity, thread previews, search,
+    /// Saved). The files-only body reads without its brackets: "1 attachment", "3 个附件".
     static func preview(_ content: String?) -> String {
         guard let content else { return "" }
+        if let count = attachmentsOnlyCount(content) {
+            return count == 1
+                ? L10n.t("ios_attachment_one_a11y", "1 attachment")
+                : L10n.f("ios_attachments_count_a11y", "%1$d attachments", count)
+        }
         // Markers CommonMark leaves as text (bold next to CJK punctuation, a server-cut "**…").
         var text = from(content)
             .replacingOccurrences(of: "\n", with: " ")

@@ -150,7 +150,8 @@ private struct MessageInteractionsModifier: ViewModifier {
 /// Dim layer, quick reactions, the lifted message and the action menu (12b-A, XIN 5817).
 ///
 /// The card starts on the pressed row's own frame (the row is hidden under it) and lifts in
-/// place: scale 1 → 1.02 and the lift shadow fade in. It moves only when it would not fit
+/// place: only the lift shadow fades in (no scale, so the card keeps its 10pt from the content
+/// area's edges lifted too). It moves only when it would not fit
 /// between the reaction bar and the menu, and then only by the overflow; a message taller than
 /// that space is cut to it (its start kept, the last 32pt fading out). Translation, lift, dim,
 /// reaction bar and menu all ride one spring; closing runs it back to the row's frame, then
@@ -216,7 +217,6 @@ struct MessageActionsOverlay: View {
             )
             let card = shown ? layout.lifted : layout.home
             let contentHeight = shown ? layout.liftedContentHeight : layout.homeContentHeight
-            let lift: CGFloat = shown && !reduceMotion ? 1.02 : 1
             let popScale: CGFloat = shown || reduceMotion ? 1 : 0.9
             ZStack(alignment: .topLeading) {
                 dimLayer
@@ -229,7 +229,6 @@ struct MessageActionsOverlay: View {
                         .offset(x: card.minX + 14, y: card.minY - Self.gap - Self.reactionBarHeight)
                 }
                 cardView(width: card.width, contentWidth: layout.contentWidth, contentHeight: contentHeight, cut: layout.isCut)
-                    .scaleEffect(lift, anchor: .center)
                     .opacity(cardOpacity)
                     .offset(x: card.minX, y: card.minY)
                 menu(height: layout.menuHeight, scrolls: layout.menuScrolls)
@@ -407,7 +406,7 @@ struct MessageActionsOverlay: View {
         .background(Color.raftCanvas.opacity(shown ? 1 : 0), in: shape)
         .clipShape(shape)
         .overlay(shape.strokeBorder(Color.black.opacity(shown ? 0.06 : 0), lineWidth: 0.5))
-        // `shadowLift`, faded in with the lift.
+        // `shadowLift`: the whole lift (no scale). In with the lift, out with the same spring.
         .shadow(color: Color.black.opacity(shown ? 0.18 : 0), radius: 20, y: 18)
         .accessibilityHidden(true)
     }
