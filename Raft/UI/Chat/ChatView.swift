@@ -90,6 +90,8 @@ final class StreamTrack {
     var barTop: CGFloat?
     var farFromEnd = false
     var targetFrame: CGRect?
+    /// Counts the user's scrolls (the phase turning to interacting).
+    var touches = 0
 }
 
 /// What the chat derives from its store, kept until the inputs change: the page's body runs on
@@ -154,8 +156,11 @@ final class ChatDerived {
 }
 
 /// Jump to latest (5595): a glass circle centred 12pt above the bottom bar, shown while the list
-/// is more than a screen from its end. An overlay of the bar: it moves with the bar (the keyboard,
-/// the composer growing) and never changes the bar's height, so the list does not move.
+/// is more than a screen from its end. An overlay of the scroll view, under its bottom bar: the
+/// bar insets the scroll view's safe area, so the button stands on the bar's top and moves with it
+/// (the keyboard, the composer growing), and it never changes the bar's height, so the list does
+/// not move. It is not drawn from the bar itself: the bar is hosted on its own, and a button
+/// standing above the bar's bounds there was drawn but never hit (taps went to the list).
 struct JumpToLatestButton: View {
     let isShown: Bool
     let action: () -> Void
@@ -172,6 +177,7 @@ struct JumpToLatestButton: View {
         .buttonStyle(.plain)
         .accessibilityLabel(Text(L10n.t("ios_jump_to_latest", "Jump to latest")))
         .accessibilityHint(Text(L10n.t("ios_jump_to_latest_hint", "Scrolls to the newest message")))
+        .accessibilityIdentifier("jump-to-latest")
         .scaleEffect(isShown ? 1 : 0.8)
         .opacity(isShown ? 1 : 0)
         .allowsHitTesting(isShown)
@@ -181,11 +187,13 @@ struct JumpToLatestButton: View {
 }
 
 extension View {
-    /// The jump-to-latest button over this bottom bar, its bottom 12pt above the bar's top.
+    /// The jump-to-latest button over this scroll view, its bottom 12pt above the top of the
+    /// bottom bar. Apply it to the scroll view before `safeAreaBar(edge: .bottom)`: the overlay
+    /// keeps to the safe area, whose bottom is then the bar's top.
     func jumpToLatest(shown: Bool, action: @escaping () -> Void) -> some View {
-        overlay(alignment: .top) {
+        overlay(alignment: .bottom) {
             JumpToLatestButton(isShown: shown, action: action)
-                .alignmentGuide(.top) { $0[.bottom] + 12 }
+                .padding(.bottom, 12)
         }
     }
 }
@@ -753,12 +761,12 @@ struct ChatView: View {
             if composer.mentionQuery != nil { composer.dismissedQuery = composer.mentionQuery }
             composerFocused = false
         })
+        .jumpToLatest(shown: (jumpShown || store.isDetached) && !landing && store.phase == .loaded, action: scrollToLatest)
         // The composer (and the join bar) is the scroll view's own bottom bar (it insets the
         // content); its edge effect is hidden below.
         .safeAreaBar(edge: .bottom) {
             composerBar
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { barTop = $0 }
-                .jumpToLatest(shown: (jumpShown || store.isDetached) && !landing && store.phase == .loaded, action: scrollToLatest)
         }
         .composerPageBottom()
         .scrollPosition($position)
@@ -799,6 +807,7 @@ struct ChatView: View {
             PerfMonitor.shared.setScrolling(phase != .idle)
             #endif
             if phase == .interacting {
+                track.touches += 1
                 holdsBottom = false
                 opening = false
             } else if phase == .idle, old == .interacting || old == .decelerating {
@@ -1070,19 +1079,46 @@ struct ChatView: View {
 
     /// Scrolls to the newest message, animated, and holds the list there. Detached (opened at
     /// an older message), the newest page is loaded first.
+    ///
+    /// - The list first moves, without animation, to a few rows above the end, and the animation
+    ///   runs over that last stretch: animated from far away, it passed through lazy rows not laid
+    ///   out yet and showed an empty list for a few frames.
+    /// - Held, and settled on the last row's laid-out end, once the animation has run. Not from
+    ///   `withAnimation`'s completion: a scroll position change has nothing it waits for, so that
+    ///   ran at once and its unanimated settle cut the animation to a jump. Not held while it runs
+    ///   either: its first frame (the phase still idle, a screen from the end) re-pinned the list.
     private func scrollToLatest() {
         Task {
             if store.isDetached { await store.jumpToLatest() }
-            holdsBottom = true
-            withAnimation(.smooth(duration: 0.35)) {
-                position.scrollTo(edge: .bottom)
-            } completion: {
-                // The animation ends where the lazy rows' estimates put the end: settled on the
-                // last row's laid-out end.
-                settleOnEnd(force: true)
+            holdsBottom = false
+            let entries = entries
+            guard let last = entries.last?.id else { return }
+            if entries.count > Self.jumpApproachRows {
+                let startTop = geometry.top
+                position.scrollTo(id: entries[entries.count - 1 - Self.jumpApproachRows].id, anchor: .bottom)
+                // Until the move is laid out (the rows there are then measured), at most 0.2s.
+                for _ in 0..<12 {
+                    try? await Task.sleep(for: .milliseconds(17))
+                    if abs(geometry.top - startTop) >= 0.5 { break }
+                }
+                try? await Task.sleep(for: .milliseconds(17))
             }
+            let touches = track.touches
+            withAnimation(.smooth(duration: Self.jumpDuration)) {
+                position.scrollTo(id: last, anchor: .bottom)
+            }
+            try? await Task.sleep(for: .seconds(Self.jumpDuration))
+            for _ in 0..<20 where !scrollIdle { try? await Task.sleep(for: .milliseconds(17)) }
+            // The user took the list meanwhile: it is theirs.
+            guard track.touches == touches, scrollIdle else { return }
+            holdsBottom = true
+            settleOnEnd(force: true)
         }
     }
+
+    /// How many rows above the end the jump to latest starts its animation from, and its length.
+    private static let jumpApproachRows = 6
+    private static let jumpDuration = 0.35
 
     private func addFiles(_ files: [UploadFile]) {
         guard !files.isEmpty else { return }

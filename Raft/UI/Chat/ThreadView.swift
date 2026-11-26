@@ -27,6 +27,8 @@ struct ThreadView: View {
     /// alignment), and the move down came two frames later.
     @State private var reachedBottom = false
     @State private var scrollIdle = true
+    /// Counts the user's scrolls (the phase turning to interacting).
+    @State private var touches = 0
     /// Opening at a reply: the stream is hidden until it has landed there (29c).
     @State private var landing = false
     /// Set `AnchoredLanding.revealDeadline` after the replies arrive: the list is never left
@@ -141,12 +143,12 @@ struct ThreadView: View {
             if composer.mentionQuery != nil { composer.dismissedQuery = composer.mentionQuery }
             composerFocused = false
         })
+        .jumpToLatest(shown: farFromEnd && !landing && store.phase == .loaded, action: scrollToLatest)
         // The composer is the scroll view's own bottom bar (it insets the replies). No bottom
         // scroll edge: replies run under the composer's glass. The top edge follows the title
         // (`raftNavigationTitle`): soft under the status bar only.
         .safeAreaBar(edge: .bottom) {
             composerBar
-                .jumpToLatest(shown: farFromEnd && !landing && store.phase == .loaded, action: scrollToLatest)
         }
         .composerPageBottom()
         .scrollEdgeEffectStyle(.soft, for: .top)
@@ -179,6 +181,7 @@ struct ThreadView: View {
         .onScrollPhaseChange { old, phase in
             scrollIdle = phase == .idle
             if phase == .interacting {
+                touches += 1
                 holdsBottom = false
                 opening = false
             } else if phase == .idle, old == .interacting || old == .decelerating {
@@ -470,20 +473,41 @@ struct ThreadView: View {
         }
     }
 
-    /// Scrolls to the newest reply, animated, and holds the list there.
+    /// Animated to the newest reply, then held there. As the channel's (`ChatView.scrollToLatest`):
+    /// from a few rows above the end (no frames of rows not laid out yet), held and settled once
+    /// the animation has run (the completion of `withAnimation` runs at once for a scroll, and
+    /// its settle cut the animation to a jump).
     private func scrollToLatest() {
         // By id: `scrollTo(edge:)` is a no-op here once the position has read as "bottom".
-        guard let last = replies.flatMap({ replyEntries(messages: $0.messages, pending: $0.pending).last?.id }) else { return }
-        holdsBottom = true
-        withAnimation(.smooth(duration: 0.35)) {
-            position.scrollTo(id: last, anchor: .bottom)
-        } completion: {
+        guard let ids = replies.map({ replyEntries(messages: $0.messages, pending: $0.pending).map(\.id) }),
+              let last = ids.last else { return }
+        holdsBottom = false
+        Task {
+            if ids.count > Self.jumpApproachRows {
+                let startTop = geometry.top
+                position.scrollTo(id: ids[ids.count - 1 - Self.jumpApproachRows], anchor: .bottom)
+                for _ in 0..<12 {
+                    try? await Task.sleep(for: .milliseconds(17))
+                    if abs(geometry.top - startTop) >= 0.5 { break }
+                }
+                try? await Task.sleep(for: .milliseconds(17))
+            }
+            let touches = touches
+            withAnimation(.smooth(duration: 0.35)) {
+                position.scrollTo(id: last, anchor: .bottom)
+            }
+            try? await Task.sleep(for: .seconds(0.35))
+            for _ in 0..<20 where !scrollIdle { try? await Task.sleep(for: .milliseconds(17)) }
+            guard self.touches == touches, scrollIdle else { return }
+            holdsBottom = true
             // The animation ends where the lazy rows' estimates put the end.
             if geometry.contentHeight > geometry.visible, abs(geometry.top - geometry.maxTop) >= 0.5 {
                 position.scrollTo(y: geometry.maxTop)
             }
         }
     }
+
+    private static let jumpApproachRows = 6
 
     /// Scrolls to the newest reply once the new row is laid out, only when the thread is taller
     /// than the screen. Short content needs no scroll, and asking for the bottom edge then
