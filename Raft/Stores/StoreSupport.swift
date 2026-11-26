@@ -23,6 +23,9 @@ final class AppPreferences {
             defaults.set(false, forKey: Self.readOnlyKey)
         }
         readOnly = defaults.object(forKey: Self.readOnlyKey) as? Bool ?? true
+        #elseif RAFT_PERF
+        // Scroll benchmark builds (Release + RAFT_PERF) run on real accounts: never write.
+        readOnly = true
         #else
         readOnly = false
         #endif

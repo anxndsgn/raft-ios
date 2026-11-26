@@ -1,3 +1,4 @@
+import ImageIO
 import SwiftUI
 import UIKit
 
@@ -22,14 +23,36 @@ final class RaftImageCache {
         let load = Task<UIImage?, Never>.detached(priority: .userInitiated) {
             guard let (data, response) = try? await URLSession.shared.data(from: url) else { return nil }
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return nil }
-            guard let image = UIImage(data: data) else { return nil }
-            return await image.byPreparingForDisplay() ?? image
+            return await RaftImageCache.decode(data)
         }
         loads[url] = load
         let image = await load.value
         loads[url] = nil
         if let image { images.setObject(image, forKey: url as NSURL) }
         return image
+    }
+
+    /// Decodes off the main thread, ready to draw. A thumbnail larger than any tile can show
+    /// (320pt at 3x, with room for the viewer's placeholder) is downsampled while decoding: a
+    /// full-size bitmap per tile cost memory and scaling on every frame it was on screen.
+    nonisolated static func decode(_ data: Data, maxPixel: CGFloat = 1280) async -> UIImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        let width = (properties?[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue ?? 0
+        let height = (properties?[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue ?? 0
+        if max(width, height) > maxPixel {
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceThumbnailMaxPixelSize: maxPixel,
+            ]
+            if let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
+                return UIImage(cgImage: cgImage)
+            }
+        }
+        guard let image = UIImage(data: data) else { return nil }
+        return await image.byPreparingForDisplay() ?? image
     }
 
     #if DEBUG
@@ -171,7 +194,25 @@ struct MessageImageTile: View {
     @State private var failed = false
     @State private var attempt = 0
 
+    init(attachment: MessageAttachment, index: Int, count: Int, size: CGSize, overflow: Int = 0, store: AttachmentStore, interactive: Bool = true, onImage: @escaping (UIImage) -> Void = { _ in }, open: @escaping (ImageViewerModel?) -> Void) {
+        self.attachment = attachment
+        self.index = index
+        self.count = count
+        self.size = size
+        self.overflow = overflow
+        self.store = store
+        self.interactive = interactive
+        self.onImage = onImage
+        self.open = open
+        // From memory when it was seen before: a row scrolled back into view draws its image in
+        // its first frame, not the skeleton for a frame while the load task starts.
+        _image = State(initialValue: MessageImageLayout.thumbnailURL(attachment).flatMap { RaftImageCache.shared.image(for: $0) })
+    }
+
     var body: some View {
+        #if RAFT_PERF
+        let _ = PerfMonitor.count("tile")
+        #endif
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         Button {
             if failed {

@@ -80,6 +80,79 @@ struct StreamEnd: Equatable {
     var screen: CGFloat
 }
 
+/// The stream's scroll facts that change on every frame of a scroll. A plain reference, not
+/// observed: they are read by the scroll handlers, never by a body, so writing them does not
+/// evaluate the page (and its rows) again.
+@MainActor
+final class StreamTrack {
+    var geometry = StreamGeometry()
+    var streamEnd: StreamEnd?
+    var barTop: CGFloat?
+    var farFromEnd = false
+    var targetFrame: CGRect?
+}
+
+/// What the chat derives from its store, kept until the inputs change: the page's body runs on
+/// every store change (a typing agent, a presence update), and rebuilding the timeline, the
+/// channel lookups and the avatar needs walked (and date-parsed) every loaded message each time.
+@MainActor
+final class ChatDerived {
+    private var entriesInput: (messages: [Message], pending: [PendingSend], user: String, day: Date)?
+    private var entriesValue: [ChatEntry] = []
+    private var channelsInput: [Channel]?
+    private var channelsValue: (names: Set<String>, idsByName: [String: String]) = ([], [:])
+    private var needsInput: (channelId: String, messages: [Message], threads: [String: ThreadInfo])?
+    private var needsValue = AvatarNeeds()
+    private var idsInput: [Message]?
+    private var idsValue: [String] = []
+
+    func entries(messages: [Message], pending: [PendingSend], currentUserId: String) -> [ChatEntry] {
+        // The day is part of the input: date lines read "Today" / "Yesterday".
+        let day = Calendar.current.startOfDay(for: Date())
+        if let input = entriesInput, input.day == day, input.user == currentUserId, input.messages == messages, input.pending == pending {
+            return entriesValue
+        }
+        entriesValue = ChatTimeline.entries(messages: messages, pending: pending, currentUserId: currentUserId)
+        entriesInput = (messages, pending, currentUserId, day)
+        return entriesValue
+    }
+
+    func channelNames(_ channels: [Channel]) -> (names: Set<String>, idsByName: [String: String]) {
+        if channelsInput == channels { return channelsValue }
+        channelsValue = (
+            Set(channels.map { $0.name.lowercased() }),
+            Dictionary(channels.map { ($0.name.lowercased(), $0.id) }, uniquingKeysWith: { first, _ in first })
+        )
+        channelsInput = channels
+        return channelsValue
+    }
+
+    /// The people of the loaded messages and their reply previews; the channel's roster first.
+    func avatarNeeds(channelId: String, messages: [Message], threads: [String: ThreadInfo]) -> AvatarNeeds {
+        if let input = needsInput, input.channelId == channelId, input.messages == messages, input.threads == threads { return needsValue }
+        var needs = AvatarNeeds()
+        needs.add(channel: channelId)
+        for message in messages {
+            needs.add(type: message.senderType, id: message.senderId, avatarURL: message.senderAvatarUrl)
+        }
+        for thread in threads.values {
+            for reply in thread.latestReplies {
+                needs.add(type: reply.senderType, id: reply.senderId, avatarURL: reply.senderAvatarUrl)
+            }
+        }
+        needsValue = needs
+        needsInput = (channelId, messages, threads)
+        return needs
+    }
+
+    func ids(_ messages: [Message]) -> [String] {
+        if idsInput == messages { return idsValue }
+        idsValue = messages.map(\.id)
+        idsInput = messages
+        return idsValue
+    }
+}
+
 /// Jump to latest (5595): a glass circle centred 12pt above the bottom bar, shown while the list
 /// is more than a screen from its end. An overlay of the bar: it moves with the bar (the keyboard,
 /// the composer growing) and never changes the bar's height, so the list does not move.
@@ -229,10 +302,22 @@ struct ChatView: View {
     @State private var didFocus = false
     /// Opening at a message: the stream is hidden until it has landed there (29c).
     @State private var landing: Bool
-    @State private var geometry = StreamGeometry()
+    /// The scroll facts written on every frame of a scroll (`StreamTrack`): not observed, so a
+    /// scroll does not evaluate this page's body (and every visible row) again on each frame.
+    @State private var track = StreamTrack()
+    private var geometry: StreamGeometry {
+        get { track.geometry }
+        nonmutating set { track.geometry = newValue }
+    }
     /// Where the last row really ends (`StreamEnd`) and the bottom bar's top, on screen.
-    @State private var streamEnd: StreamEnd?
-    @State private var barTop: CGFloat?
+    private var streamEnd: StreamEnd? {
+        get { track.streamEnd }
+        nonmutating set { track.streamEnd = newValue }
+    }
+    private var barTop: CGFloat? {
+        get { track.barTop }
+        nonmutating set { track.barTop = newValue }
+    }
     /// Opening on the last message: the list stays hidden until both the scroll geometry and
     /// the laid-out last row agree it is there. The first passes placed it the bottom bar's height
     /// (86pt) past its end, then corrected it, which flashed.
@@ -243,10 +328,20 @@ struct ChatView: View {
     /// Set `AnchoredLanding.revealDeadline` after the messages are loaded: whatever the landing or
     /// the settle is doing, the stream is never left hidden past it.
     @State private var revealed = false
-    /// More than a screen from the end: the jump-to-latest button shows.
-    @State private var farFromEnd = false
+    /// More than a screen from the end (the scroll geometry's estimate).
+    private var farFromEnd: Bool {
+        get { track.farFromEnd }
+        nonmutating set { track.farFromEnd = newValue }
+    }
+    /// `showsFarFromEnd`, kept as state that changes only when it flips: the jump-to-latest button.
+    @State private var jumpShown = false
     @State private var landingTarget: String?
-    @State private var targetFrame: CGRect?
+    private var targetFrame: CGRect? {
+        get { track.targetFrame }
+        nonmutating set { track.targetFrame = newValue }
+    }
+    /// Derived rows and lookups, rebuilt only when the store's data changes.
+    @State private var derived = ChatDerived()
     /// VoiceOver lands on the message the conversation opened at (29c).
     @AccessibilityFocusState private var focusedEntry: String?
     @State private var pickingPhotos = false
@@ -293,14 +388,15 @@ struct ChatView: View {
     private var memberCount: Int? { workspace.channelList.memberCount(store.channelId) }
 
     private var context: ChatContext {
-        ChatContext(
+        let names = derived.channelNames(workspace.channelList.channels)
+        return ChatContext(
             currentUserId: store.currentUserId,
-            channelNames: Set(workspace.channelList.channels.map { $0.name.lowercased() }),
+            channelNames: names.names,
             directory: workspace.directory,
             attachments: workspace.attachments,
             taskScopeChannelId: taskScopeChannelId,
             taskStore: workspace.taskStore,
-            channelIdsByName: Dictionary(workspace.channelList.channels.map { ($0.name.lowercased(), $0.id) }, uniquingKeysWith: { first, _ in first })
+            channelIdsByName: names.idsByName
         )
     }
 
@@ -312,7 +408,7 @@ struct ChatView: View {
     }
 
     private var entries: [ChatEntry] {
-        ChatTimeline.entries(messages: store.messages, pending: store.pending, currentUserId: store.currentUserId)
+        derived.entries(messages: store.messages, pending: store.pending, currentUserId: store.currentUserId)
     }
 
     private var isEmpty: Bool {
@@ -355,6 +451,9 @@ struct ChatView: View {
     }
 
     var body: some View {
+        #if RAFT_PERF
+        let _ = PerfMonitor.count("chat")
+        #endif
         VerticalBarReader { vertical in page(verticalBar: vertical) }
     }
 
@@ -459,7 +558,7 @@ struct ChatView: View {
                 try? await Task.sleep(for: AnchoredLanding.revealDeadline)
                 revealed = true
             }
-            .savedChecks(workspace.saved, ids: store.messages.map(\.id), page: store.phase == .loaded ? store.messages.first?.id : nil)
+            .savedChecks(workspace.saved, ids: derived.ids(store.messages), page: store.phase == .loaded ? store.messages.first?.id : nil)
             .resolvesAvatars(workspace.directory, avatarNeeds)
             .task(id: workspace.isOffline) {
                 guard workspace.isOffline else {
@@ -483,6 +582,9 @@ struct ChatView: View {
             }
             .onAppear {
                 store.isVisible = scenePhase == .active
+                #if RAFT_PERF
+                PerfMonitor.shared.reset(store.title)
+                #endif
                 #if DEBUG
                 if let draft = PreviewGallery.takeDraft(for: store.channelId) { composer = draft }
                 #endif
@@ -635,6 +737,7 @@ struct ChatView: View {
                         streamEnd = new
                         if new.content != old.content || opening { settleOnEnd(force: false) }
                         checkEndSettled()
+                        updateJumpShown()
                     }
             }
             .scrollTargetLayout()
@@ -655,7 +758,7 @@ struct ChatView: View {
         .safeAreaBar(edge: .bottom) {
             composerBar
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { barTop = $0 }
-                .jumpToLatest(shown: (showsFarFromEnd || store.isDetached) && !landing && store.phase == .loaded, action: scrollToLatest)
+                .jumpToLatest(shown: (jumpShown || store.isDetached) && !landing && store.phase == .loaded, action: scrollToLatest)
         }
         .composerPageBottom()
         .scrollPosition($position)
@@ -682,14 +785,19 @@ struct ChatView: View {
             // Resting past the end (an empty screen over the composer) while held: re-anchor.
             if value.visible > 0, value.top > value.maxTop + value.visible / 2 { reanchor() }
             checkEndSettled()
+            updateJumpShown()
         }
         .onScrollGeometryChange(for: Bool.self, of: isFarFromEnd) { _, far in
             farFromEnd = far
             // Held at the bottom yet a screen from the end: the hold followed a stale end.
             if far { reanchor() }
+            updateJumpShown()
         }
         .onScrollPhaseChange { old, phase in
             scrollIdle = phase == .idle
+            #if RAFT_PERF
+            PerfMonitor.shared.setScrolling(phase != .idle)
+            #endif
             if phase == .interacting {
                 holdsBottom = false
                 opening = false
@@ -712,6 +820,12 @@ struct ChatView: View {
         guard farFromEnd else { return false }
         guard let target = endTop(visible: geometry.visible) else { return true }
         return target - geometry.top > geometry.visible
+    }
+
+    /// Written only when it changes: the page's body reads `jumpShown`, not the geometry.
+    private func updateJumpShown() {
+        let shown = showsFarFromEnd
+        if jumpShown != shown { jumpShown = shown }
     }
 
     /// Keeps the last message at the bottom while the list is held there: while it opens and
@@ -803,18 +917,8 @@ struct ChatView: View {
 
     /// The people of the loaded messages and their reply previews; the channel's roster first.
     private var avatarNeeds: AvatarNeeds {
-        var needs = AvatarNeeds()
-        guard store.phase == .loaded else { return needs }
-        needs.add(channel: store.channelId)
-        for message in store.messages {
-            needs.add(type: message.senderType, id: message.senderId, avatarURL: message.senderAvatarUrl)
-        }
-        for thread in store.threads.values {
-            for reply in thread.latestReplies {
-                needs.add(type: reply.senderType, id: reply.senderId, avatarURL: reply.senderAvatarUrl)
-            }
-        }
-        return needs
+        guard store.phase == .loaded else { return AvatarNeeds() }
+        return derived.avatarNeeds(channelId: store.channelId, messages: store.messages, threads: store.threads)
     }
 
     @ViewBuilder private var streamContent: some View {
@@ -889,12 +993,14 @@ struct ChatView: View {
                 interactive: !message.isDeleted,
                 actions: actions(for: row)
             )
+            .equatable()
             .accessibilityFocused($focusedEntry, equals: entry.id)
             .landingFrame(landingTarget == entry.id) { targetFrame = $0 }
             .padding(.top, continuation ? 6 : 16)
         case .pending(let pending, let continuation):
             let row = ChatRows.row(pending, me: me)
             MessageRowView(row: row, context: context, continuation: continuation, actions: actions(for: row))
+                .equatable()
                 .padding(.top, continuation ? 6 : 16)
         }
     }

@@ -18,8 +18,10 @@ struct ChipAttribute: TextAttribute {
 
     var kind: Kind
     /// One chip; a chip's text can be split into several runs (a font fallback for the thin
-    /// spaces), which share one background.
-    var id = UUID()
+    /// spaces), which share one background. Numbered in order within one message's text, so the
+    /// same message builds an equal `Text` every time (a random id made every rebuild a new text,
+    /// laid out again).
+    var id: Int
 }
 
 /// Draws chip backgrounds behind runs carrying `ChipAttribute`, then the text.
@@ -94,6 +96,9 @@ struct MessageText: View {
     @ScaledMetric(relativeTo: .body) private var scaledBody: CGFloat = 17
 
     var body: some View {
+        #if RAFT_PERF
+        PerfMonitor.count("text")
+        #endif
         let font = self.font ?? level.bodyFont(scale: scaledBody / 17)
         var builder = MessageTextBuilder(content: content, mentions: mentions, currentUserId: currentUserId, channelNames: channelNames, font: font, color: color)
         builder.taskRefs = taskRefs
@@ -148,24 +153,19 @@ struct MessageTextBuilder {
     private var thin: String { "\u{202F}" }
 
     @MainActor var text: Text {
-        // Agents often end a message with blank lines; they would show as empty space.
-        let content = self.content.trimmingCharacters(in: .whitespacesAndNewlines)
-        let parsed = (try? AttributedString(
-            markdown: content,
-            options: .init(allowsExtendedAttributes: false, interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible)
-        )) ?? AttributedString(content)
         var result = Text(verbatim: "")
-        for run in parsed.runs {
-            let piece = String(parsed[run.range].characters)
-            let intent = run.inlinePresentationIntent ?? []
-            if intent.contains(.code), pills {
+        var chips = 0
+        for run in MessageMarkup.runs(content) {
+            let piece = run.text
+            if run.code, pills {
                 result = result + Text(verbatim: thin + piece + thin)
                     .font(.custom(RaftFont.mono, size: monoSize, relativeTo: font.relativeTo))
                     .foregroundStyle(color)
-                    .customAttribute(ChipAttribute(kind: .code))
+                    .customAttribute(ChipAttribute(kind: .code, id: chips))
+                chips += 1
                 continue
             }
-            let strong = intent.contains(.stronglyEmphasized)
+            let strong = run.strong
             if let link = run.link {
                 var value = AttributedString(piece)
                 value.link = link
@@ -173,30 +173,24 @@ struct MessageTextBuilder {
                 result = result + Text(value).font(font.weighted(strong ? .bold : .medium, groteskName: strong ? RaftFont.bold : RaftFont.medium)).foregroundStyle(color)
                 continue
             }
-            result = result + tokens(piece, strong: strong)
+            result = result + tokens(run.segments, strong: strong, chips: &chips)
         }
         return result
     }
 
     /// The runs of `content` that are plain text (not code, not links), as `text` reads them.
     static func plainRuns(_ content: String, pills: Bool = true) -> [String] {
-        let content = content.trimmingCharacters(in: .whitespacesAndNewlines)
-        let parsed = (try? AttributedString(
-            markdown: content,
-            options: .init(allowsExtendedAttributes: false, interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible)
-        )) ?? AttributedString(content)
-        return parsed.runs.compactMap { run in
-            let intent = run.inlinePresentationIntent ?? []
-            if (intent.contains(.code) && pills) || run.link != nil { return nil }
-            return String(parsed[run.range].characters)
+        MessageMarkup.runs(content).compactMap { run in
+            if (run.code && pills) || run.link != nil { return nil }
+            return run.text
         }
     }
 
     /// The task refs `content` shows as task chips, in order, without repeats.
     static func taskRefs(in content: String, lookup: TaskRefLookup) -> [TaskRefTarget] {
         var result: [TaskRefTarget] = []
-        for run in plainRuns(content) {
-            for segment in segments(run) {
+        for run in MessageMarkup.runs(content) where !run.code && run.link == nil {
+            for segment in run.segments {
                 let target: TaskRefTarget?
                 switch segment {
                 case .sigil("#", let word):
@@ -213,7 +207,7 @@ struct MessageTextBuilder {
     }
 
     /// One piece of plain text split at `@` / `#` words (at a word boundary) and `#channel:#12`.
-    enum Segment: Equatable {
+    enum Segment: Equatable, Sendable {
         case text(String)
         /// `@word` / `#word`: a chip when `classify` takes it, else plain text.
         case sigil(Character, String)
@@ -264,20 +258,21 @@ struct MessageTextBuilder {
             .foregroundStyle(color)
     }
 
-    /// Splits `@mentions`, `#channels` and task refs out of plain text.
-    @MainActor private func tokens(_ piece: String, strong: Bool) -> Text {
+    /// Splits `@mentions`, `#channels` and task refs out of plain text (its `segments`).
+    @MainActor private func tokens(_ segments: [Segment], strong: Bool, chips: inout Int) -> Text {
         var result = Text(verbatim: "")
         var buffer = ""
         let mentionNames = Dictionary(mentions.map { ($0.name.lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
         func flush() {
             if !buffer.isEmpty { result = result + base(buffer, strong: strong); buffer = "" }
         }
-        for segment in Self.segments(piece) {
+        for segment in segments {
             switch segment {
             case .text(let text):
                 buffer += text
             case .sigil(let sigil, let word):
-                if let chip = classify(sigil, word, mentionNames) {
+                if let chip = classify(sigil, word, mentionNames, id: chips) {
+                    chips += 1
                     flush()
                     result = result + chip
                 } else {
@@ -291,28 +286,29 @@ struct MessageTextBuilder {
                 }
                 flush()
                 if let taskRefs, let channelId = taskRefs.channelId(named: channel) {
-                    result = result + taskChip(TaskRefTarget(channelId: channelId, number: number, label: label), taskRefs)
+                    result = result + taskChip(TaskRefTarget(channelId: channelId, number: number, label: label), taskRefs, id: chips)
                 } else {
-                    result = result + referenceChip(label)
+                    result = result + referenceChip(label, id: chips)
                 }
+                chips += 1
             }
         }
         flush()
         return result
     }
 
-    private func referenceChip(_ label: String) -> Text {
+    private func referenceChip(_ label: String, id: Int) -> Text {
         Text(verbatim: thin + label + thin)
             .font(.custom(RaftFont.monoBold, size: monoSize, relativeTo: font.relativeTo))
             .foregroundStyle(Color.raftInk)
-            .customAttribute(ChipAttribute(kind: .reference))
+            .customAttribute(ChipAttribute(kind: .reference, id: id))
     }
 
     /// `[■ #12]`: the status square (a clear one while loading, so the width holds), then the
     /// label; the text runs link to the task (`TaskRefLink`), which the chat's `openURL` opens.
-    @MainActor private func taskChip(_ target: TaskRefTarget, _ lookup: TaskRefLookup) -> Text {
+    @MainActor private func taskChip(_ target: TaskRefTarget, _ lookup: TaskRefLookup, id: Int) -> Text {
         let status = lookup.status(channelId: target.channelId, number: target.number)
-        let chip = ChipAttribute(kind: .task(status))
+        let chip = ChipAttribute(kind: .task(status), id: id)
         let mono = Font.custom(RaftFont.monoBold, size: monoSize, relativeTo: font.relativeTo)
         func linked(_ text: String) -> Text {
             var value = AttributedString(text)
@@ -328,7 +324,7 @@ struct MessageTextBuilder {
         return linked(thin) + square + linked(target.label + thin)
     }
 
-    @MainActor private func classify(_ sigil: Character, _ word: String, _ mentionNames: [String: MessageMention]) -> Text? {
+    @MainActor private func classify(_ sigil: Character, _ word: String, _ mentionNames: [String: MessageMention], id: Int) -> Text? {
         if sigil == "@" {
             let mention = mentionNames[word.lowercased()]
             let isMe = mention.map { $0.id == currentUserId } ?? false
@@ -336,7 +332,7 @@ struct MessageTextBuilder {
                 return Text(verbatim: thin + "@" + L10n.t("ios_mention_you", "you") + thin)
                     .font(.custom(RaftFont.bold, size: chipSize, relativeTo: font.relativeTo))
                     .foregroundStyle(Color.raftInk)
-                    .customAttribute(ChipAttribute(kind: .me))
+                    .customAttribute(ChipAttribute(kind: .me, id: id))
             }
             guard mention != nil || word.lowercased() == "all" || word.lowercased() == "here" else { return nil }
             return Text(verbatim: "@" + word)
@@ -346,26 +342,97 @@ struct MessageTextBuilder {
         guard pills else { return nil }
         if word.allSatisfy(\.isNumber) {
             if let taskRefs, let number = TaskRefSyntax.number(word), let scope = taskRefs.scopeChannelId {
-                return taskChip(TaskRefTarget(channelId: scope, number: number, label: "#" + word), taskRefs)
+                return taskChip(TaskRefTarget(channelId: scope, number: number, label: "#" + word), taskRefs, id: id)
             }
-            return referenceChip("#" + word)
+            return referenceChip("#" + word, id: id)
         }
         guard channelNames.contains(word.lowercased()) else { return nil }
         return Text(verbatim: thin + "#" + word + thin)
             .font(.custom(RaftFont.semibold, size: chipSize, relativeTo: font.relativeTo))
             .foregroundStyle(Color.raftInk)
-            .customAttribute(ChipAttribute(kind: .channel))
+            .customAttribute(ChipAttribute(kind: .channel, id: id))
+    }
+}
+
+/// Message Markdown parsed once per text: rows asked for it on every body (the text, its task
+/// refs for the accessibility actions and the task-status lookups), and a row's body runs each
+/// time it scrolls into view. `NSCache` is thread-safe and evicts under memory pressure.
+enum MessageMarkup {
+    /// One inline run, as `MessageTextBuilder` draws it.
+    struct Run: Sendable {
+        var text: String
+        var code: Bool
+        var strong: Bool
+        var link: URL?
+        /// `MessageTextBuilder.segments(text)`, for runs that are not links (code too: one-line
+        /// previews draw it as plain text).
+        var segments: [MessageTextBuilder.Segment]
+    }
+
+    private final class Runs: NSObject, Sendable {
+        let runs: [Run]
+        init(_ runs: [Run]) { self.runs = runs }
+    }
+
+    private final class Plain: NSObject, Sendable {
+        let text: String
+        init(_ text: String) { self.text = text }
+    }
+
+    nonisolated(unsafe) private static let runsCache: NSCache<NSString, Runs> = {
+        let cache = NSCache<NSString, Runs>()
+        cache.countLimit = 2000
+        return cache
+    }()
+
+    nonisolated(unsafe) private static let plainCache: NSCache<NSString, Plain> = {
+        let cache = NSCache<NSString, Plain>()
+        cache.countLimit = 4000
+        return cache
+    }()
+
+    static var options: AttributedString.MarkdownParsingOptions {
+        .init(allowsExtendedAttributes: false, interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible)
+    }
+
+    /// The inline runs of `content`, trimmed first (agents often end a message with blank lines;
+    /// they would show as empty space).
+    static func runs(_ content: String) -> [Run] {
+        let key = content as NSString
+        if let hit = runsCache.object(forKey: key) { return hit.runs }
+        let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parsed = (try? AttributedString(markdown: trimmed, options: options)) ?? AttributedString(trimmed)
+        let runs = parsed.runs.map { run in
+            let text = String(parsed[run.range].characters)
+            let intent = run.inlinePresentationIntent ?? []
+            let code = intent.contains(.code)
+            return Run(
+                text: text,
+                code: code,
+                strong: intent.contains(.stronglyEmphasized),
+                link: run.link,
+                segments: run.link != nil ? [] : MessageTextBuilder.segments(text)
+            )
+        }
+        runsCache.setObject(Runs(runs), forKey: key)
+        return runs
+    }
+
+    /// `PlainText.from`, remembered.
+    static func plain(_ content: String) -> String {
+        let key = content as NSString
+        if let hit = plainCache.object(forKey: key) { return hit.text }
+        let parsed = try? AttributedString(markdown: content, options: options)
+        let text = parsed.map { String($0.characters) } ?? content
+        plainCache.setObject(Plain(text), forKey: key)
+        return text
     }
 }
 
 enum PlainText {
     /// Markdown stripped to its text (previews, VoiceOver, Copy text).
     static func from(_ content: String) -> String {
-        let parsed = try? AttributedString(
-            markdown: content,
-            options: .init(allowsExtendedAttributes: false, interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible)
-        )
-        return parsed.map { String($0.characters) } ?? content
+        MessageMarkup.plain(content)
     }
 
     /// One line for list previews.

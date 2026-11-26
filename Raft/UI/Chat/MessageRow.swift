@@ -73,7 +73,7 @@ enum ChatTimeline {
 // MARK: Row content
 
 /// What a message row shows, from a server message or a pending send.
-struct MessageRowModel: Identifiable {
+struct MessageRowModel: Identifiable, Equatable {
     enum State: Equatable {
         case sent
         case pending
@@ -104,8 +104,9 @@ struct MessageRowModel: Identifiable {
     var plainText: String { PlainText.from(text) }
 }
 
-/// What rows need from the conversation around them.
-struct ChatContext {
+/// What rows need from the conversation around them. Equal when the values are and the stores
+/// are the same objects (rows read what they need from those through observation).
+struct ChatContext: Equatable {
     var currentUserId: String
     var channelNames: Set<String>
     var directory: DirectoryStore
@@ -119,6 +120,12 @@ struct ChatContext {
 
     var taskRefs: TaskRefLookup? {
         taskStore.map { TaskRefLookup(scopeChannelId: taskScopeChannelId, channelIdsByName: channelIdsByName, store: $0) }
+    }
+
+    nonisolated static func == (lhs: ChatContext, rhs: ChatContext) -> Bool {
+        lhs.directory === rhs.directory && lhs.attachments === rhs.attachments && lhs.taskStore === rhs.taskStore
+            && lhs.currentUserId == rhs.currentUserId && lhs.taskScopeChannelId == rhs.taskScopeChannelId
+            && lhs.channelNames == rhs.channelNames && lhs.channelIdsByName == rhs.channelIdsByName
     }
 }
 
@@ -144,6 +151,19 @@ final class FrameBox {
 
 // MARK: Message row (§2.6)
 
+/// Equal rows skip their body when the chat page is evaluated again (a typing agent, a store
+/// change elsewhere): the actions are closures and never compare equal, so they are left out.
+/// They capture only the row (compared) and the page's stores, read when they run.
+extension MessageRowView: Equatable {
+    nonisolated static func == (lhs: MessageRowView, rhs: MessageRowView) -> Bool {
+        MainActor.assumeIsolated {
+            lhs.row == rhs.row && lhs.context == rhs.context && lhs.continuation == rhs.continuation
+                && lhs.showsAddReaction == rhs.showsAddReaction && lhs.highlighted == rhs.highlighted
+                && lhs.interactive == rhs.interactive && lhs.horizontalPadding == rhs.horizontalPadding
+        }
+    }
+}
+
 struct MessageRowView: View {
     let row: MessageRowModel
     let context: ChatContext
@@ -167,6 +187,9 @@ struct MessageRowView: View {
     private var isSaved: Bool { row.state == .sent && savedStore?.isSaved(row.id) == true }
 
     var body: some View {
+        #if RAFT_PERF
+        let _ = PerfMonitor.count("row")
+        #endif
         HStack(alignment: .top, spacing: 10) {
             if continuation {
                 // The mark of a continued message sits in the avatar column (12c).
