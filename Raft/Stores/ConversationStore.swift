@@ -28,8 +28,11 @@ struct PendingSend: Identifiable, Hashable, Sendable {
     var state: State
     let createdAt: Date
     var attachmentIds: [String] = []
-    /// Local names of the files sent with it (shown while pending).
+    /// Local names of the files sent with it.
     var attachmentNames: [String] = []
+    /// The files as this device has them (`local:` ids, images with their pixel size): the
+    /// pending row draws them as the sent message will, from `LocalSendImages`.
+    var attachments: [MessageAttachment] = []
     var asTask = false
 
     var id: String { randomId }
@@ -69,6 +72,10 @@ final class ConversationStore {
     /// Ascending by `seq`.
     private(set) var messages: [Message] = []
     private(set) var pending: [PendingSend] = []
+    /// The `randomId`s of the messages sent from this store: their rows keep the pending row's
+    /// identity once the server's copy replaces it (`ChatTimeline.entries`), so the row turns
+    /// sent in place instead of being swapped for a new one.
+    private(set) var localSendIds: Set<String> = []
     /// Threads under this conversation's messages, by parent message id.
     private(set) var threads: [String: ThreadInfo] = [:]
     private(set) var hasOlder = false
@@ -113,12 +120,16 @@ final class ConversationStore {
     @ObservationIgnored let markReadCoalescer = Coalescer(delay: .seconds(1))
     @ObservationIgnored private var typingEntries: [String: TypingEntry] = [:]
     @ObservationIgnored private var typingPrune: Task<Void, Never>?
+    @ObservationIgnored private var updateThrottle = UpdateThrottle()
+    @ObservationIgnored private var deferredUpdates: [String: Message] = [:]
     @ObservationIgnored private var markingRead = false
 
     private struct TypingEntry {
         var agentId: String
         var startedAt: Date
         var deadline: Date
+        /// Ended (or expired): staying `typingLinger` for its reply.
+        var lingering = false
     }
 
     init(
@@ -279,8 +290,24 @@ final class ConversationStore {
 
     /// `message:updated` / `thread:reply_updated`: the new copy replaces the held one (edits,
     /// reactions, retractions — a deleted message keeps its row with `deletedAt`).
+    ///
+    /// A message whose text keeps changing (a streamed reply) is applied at most 10 times a second
+    /// (`UpdateThrottle`); the latest copy waits for its turn, an update of anything else goes at once.
     func applyUpdate(_ message: Message) {
         guard let index = messages.firstIndex(where: { $0.id == message.id }) else { return }
+        let streamed = message.content != messages[index].content && !message.isDeleted
+        if streamed, let wait = updateThrottle.admit(message.id, at: now()) {
+            let scheduled = deferredUpdates[message.id] != nil
+            deferredUpdates[message.id] = message
+            guard !scheduled else { return }
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(wait))
+                guard let self, let latest = self.deferredUpdates.removeValue(forKey: message.id) else { return }
+                self.applyUpdate(latest)
+            }
+            return
+        }
+        deferredUpdates[message.id] = nil
         var updated = message
         if updated.channelId == nil { updated.channelId = messages[index].channelId }
         if updated.seq == nil { updated.seq = messages[index].seq }
@@ -323,15 +350,31 @@ final class ConversationStore {
         if typing.isStart {
             let startedAt = typingEntries[key]?.startedAt ?? current
             typingEntries[key] = TypingEntry(agentId: typing.agentId, startedAt: startedAt, deadline: typing.deadline(now: current))
-        } else {
-            typingEntries[key] = nil
+        } else if let entry = typingEntries[key] {
+            // The reply usually follows the end of its call: the line stays a moment for it to
+            // take its place (`TypingHandoff`), unless another call of the agent still shows it.
+            if typingEntries.contains(where: { $0.key != key && $0.value.agentId == entry.agentId }) {
+                typingEntries[key] = nil
+            } else {
+                typingEntries[key]?.deadline = min(entry.deadline, current.addingTimeInterval(Self.typingLinger))
+                typingEntries[key]?.lingering = true
+            }
         }
         publishTyping()
     }
 
-    /// Drops lines past their deadline.
+    /// How long an ended typing line stays for the reply to replace it.
+    static let typingLinger: TimeInterval = 2
+
+    /// Drops lines past their deadline. A line that expired without its end (the agent's last
+    /// keep-alive was a while before its reply) stays `typingLinger` too, like an ended one: else
+    /// the row went a moment before the reply and the reply came in as a new row (live, Luke).
     func pruneTyping() {
         let current = now()
+        for (key, entry) in typingEntries where entry.deadline <= current && !entry.lingering {
+            typingEntries[key]?.deadline = current.addingTimeInterval(Self.typingLinger)
+            typingEntries[key]?.lingering = true
+        }
         typingEntries = typingEntries.filter { $0.value.deadline > current }
         publishTyping()
     }
@@ -369,7 +412,7 @@ final class ConversationStore {
     /// The pending row alone, synchronously (the screen calls this on the tap, before any
     /// upload or network wait); `deliver` sends it. Nil when nothing is to be sent.
     @discardableResult
-    func enqueue(_ text: String, mentions: [MessageMention] = [], hasAttachments: Bool = false, attachmentNames: [String] = [], asTask: Bool = false, randomId: String? = nil, createdAt: Date? = nil) -> String? {
+    func enqueue(_ text: String, mentions: [MessageMention] = [], hasAttachments: Bool = false, attachmentNames: [String] = [], attachments: [MessageAttachment] = [], asTask: Bool = false, randomId: String? = nil, createdAt: Date? = nil) -> String? {
         guard !preferences.readOnly else {
             errorMessage = StoreError.readOnly.errorDescription
             return nil
@@ -388,9 +431,11 @@ final class ConversationStore {
             state: .sending,
             createdAt: createdAt ?? now(),
             attachmentNames: attachmentNames,
+            attachments: attachments,
             asTask: asTask
         )
         pending.append(item)
+        localSendIds.insert(item.randomId)
         return item.randomId
     }
 

@@ -147,6 +147,10 @@ private struct Fixtures {
             let ref = ConversationRef(channelId: "d-nova", title: "Nova", kind: .directMessage)
             workspace.conversation(for: ref).debugSeed(phase: .loaded, messages: [])
             model.homePath = [.conversation(ref)]
+        case "pin":
+            // Build 6 §2 / §6: a long agent DM where Cindy types, then replies, every 8 seconds.
+            let store = pinChat(workspace)
+            model.homePath = [.conversation(ConversationRef(channelId: store.channelId, title: store.title, kind: .directMessage))]
         case "16":
             let ref = thread(workspace)
             model.homePath = [.conversation(ConversationRef(channelId: "c-mobile", title: "ship-mobile", kind: .channel)), .thread(ref)]
@@ -330,6 +334,38 @@ private struct Fixtures {
                     attachments: [["id": "att-diff", "filename": "visual-diff-2.4.html", "mimeType": "text/html", "sizeBytes": 1_240_000]]),
         ]
         store.debugSeed(phase: .loaded, messages: decode([Message].self, messages), typingAgentIds: ["a-cindy"])
+        return store
+    }
+
+    /// "pin": 40 messages with Cindy, then a loop: "is typing" for 2.5s, its end, her reply
+    /// 0.4s later (a short one and a three-line one in turn), 8s apart.
+    private func pinChat(_ workspace: Workspace) -> ConversationStore {
+        let store = workspace.conversation(for: ConversationRef(channelId: "d-cindy", title: "Cindy", kind: .directMessage))
+        var messages: [[String: Any]] = []
+        for index in 1...40 {
+            let mine = index % 3 == 0
+            var value = message("pin\(index)", index, agent: mine ? nil : "a-cindy", user: mine ? Self.me.id : nil, name: mine ? "Maya Chen" : "Cindy",
+                                minutes: Double(400 - index * 9), "Message \(index): " + String(repeating: "baseline check ", count: 1 + index % 4))
+            value["channelId"] = "d-cindy"
+            messages.append(value)
+        }
+        store.debugSeed(phase: .loaded, messages: decode([Message].self, messages))
+        let replies = ["Got it 👍", "Done. The diff report is attached to the run, three screens changed and all of them are expected: the new Activity tab, its empty state, and the badge on Home."]
+        Task { @MainActor in
+            var turn = 0
+            while true {
+                try? await Task.sleep(for: .seconds(6))
+                let call = "pin-call-\(turn)"
+                store.applyTyping(AgentTyping(agentId: "a-cindy", serverId: "s-design", channelId: "d-cindy", callId: call, isStart: true, expiresAtMs: 0))
+                try? await Task.sleep(for: .seconds(2.5))
+                store.applyTyping(AgentTyping(agentId: "a-cindy", serverId: "s-design", channelId: "d-cindy", callId: call, isStart: false))
+                try? await Task.sleep(for: .seconds(0.4))
+                var reply = message("pinr\(turn)", 100 + turn, agent: "a-cindy", name: "Cindy", minutes: 0, "\(replies[turn % 2]) (\(turn + 1))")
+                reply["channelId"] = "d-cindy"
+                store.receive(decode(Message.self, reply))
+                turn += 1
+            }
+        }
         return store
     }
 

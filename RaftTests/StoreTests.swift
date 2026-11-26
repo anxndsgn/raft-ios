@@ -405,9 +405,60 @@ struct ConversationStoreTests {
         store.applyTyping(AgentTyping(agentId: "a3", serverId: "srv-1", channelId: "c1", parentMessageId: "p", callId: "k3", isStart: true))
         #expect(store.typingAgentIds == ["a1", "a2"])
         store.applyTyping(AgentTyping(agentId: "a2", serverId: "srv-1", channelId: "c1", callId: "k2", isStart: false))
+        // An ended line stays a moment, for the reply to take its place (build 6 §6).
+        #expect(store.typingAgentIds == ["a1", "a2"])
+        let ended = Date()
+        store.now = { ended.addingTimeInterval(ConversationStore.typingLinger + 0.1) }
+        store.pruneTyping()
         #expect(store.typingAgentIds == ["a1"])
         store.receive(makeMessage(messageJSON(id: "m1", seq: 1, senderId: "a1", senderType: "agent")))
         #expect(store.typingAgentIds.isEmpty)
+    }
+
+    @Test func anExpiredTypingLineLingersForItsReply() async {
+        let core = TestCore(session: sampleSession())
+        core.server.on("GET messages/channel/c1", .json(200, pageJSON([])))
+        let store = conversationStore(core)
+        await store.start()
+        let started = Date()
+        store.now = { started }
+        store.applyTyping(AgentTyping(agentId: "a1", serverId: "srv-1", channelId: "c1", callId: "k1", isStart: true))
+        // Its keep-alive ran out (no end): it stays a moment more.
+        let expired = started.addingTimeInterval(AgentTyping.ttl + 0.1)
+        store.now = { expired }
+        store.pruneTyping()
+        #expect(store.typingAgentIds == ["a1"])
+        store.now = { expired.addingTimeInterval(ConversationStore.typingLinger + 0.1) }
+        store.pruneTyping()
+        #expect(store.typingAgentIds.isEmpty)
+    }
+
+    @Test func anEndedTypingLineGoesWithItsReply() async {
+        let core = TestCore(session: sampleSession())
+        core.server.on("GET messages/channel/c1", .json(200, pageJSON([])))
+        let store = conversationStore(core)
+        await store.start()
+        store.applyTyping(AgentTyping(agentId: "a1", serverId: "srv-1", channelId: "c1", callId: "k1", isStart: true))
+        store.applyTyping(AgentTyping(agentId: "a1", serverId: "srv-1", channelId: "c1", callId: "k1", isStart: false))
+        #expect(store.typingAgentIds == ["a1"])
+        store.receive(makeMessage(messageJSON(id: "m1", seq: 1, senderId: "a1", senderType: "agent")))
+        #expect(store.typingAgentIds.isEmpty)
+        #expect(store.messages.map(\.id) == ["m1"])
+    }
+
+    @Test func streamedTextIsAppliedAtMostTenTimesASecond() async throws {
+        let core = TestCore(session: sampleSession())
+        core.server.on("GET messages/channel/c1", .json(200, pageJSON([messageJSON(id: "m1", seq: 1, content: "a")])))
+        let store = conversationStore(core)
+        await store.start()
+        store.applyUpdate(makeMessage(messageJSON(id: "m1", seq: 1, content: "ab")))
+        #expect(store.message(id: "m1")?.content == "ab")
+        store.applyUpdate(makeMessage(messageJSON(id: "m1", seq: 1, content: "abc")))
+        store.applyUpdate(makeMessage(messageJSON(id: "m1", seq: 1, content: "abcd")))
+        // Held for its turn; the latest copy wins.
+        #expect(store.message(id: "m1")?.content == "ab")
+        try await Task.sleep(for: .milliseconds(250))
+        #expect(store.message(id: "m1")?.content == "abcd")
     }
 
     @Test func threadUpdatesCountRepliesUnderHeldParents() async {

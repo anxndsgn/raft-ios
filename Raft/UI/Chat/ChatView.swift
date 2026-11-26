@@ -34,7 +34,10 @@ enum ChatRows {
             date: pending.createdAt,
             text: pending.content,
             mentions: pending.mentions,
-            pendingAttachmentNames: pending.attachmentNames,
+            // Drawn as the sent message will be (images from `LocalSendImages`, file cards);
+            // names alone only for a row without them.
+            attachments: pending.attachments,
+            pendingAttachmentNames: pending.attachments.isEmpty ? pending.attachmentNames : [],
             state: state,
             pending: pending
         )
@@ -92,6 +95,15 @@ final class StreamTrack {
     var targetFrame: CGRect?
     /// Counts the user's scrolls (the phase turning to interacting).
     var touches = 0
+    /// The geometry handlers' own scrolls, a few per run-loop turn (`ScrollCorrectionGate`).
+    let corrections = ScrollCorrectionGate()
+    /// The held end's corrections from the geometry (`EndHold`): one target, no second opinion.
+    var endHold = EndHold()
+    /// A send's jump to the end (§3) is in flight until then: the end marker's last report is
+    /// from far up and the hold's offset from it would pull the stream back short of the end.
+    var jumping = false
+    /// The stream motion last followed (`StreamFollow`).
+    var motionKey: StreamMotionKey?
 }
 
 /// What the chat derives from its store, kept until the inputs change: the page's body runs on
@@ -99,7 +111,7 @@ final class StreamTrack {
 /// channel lookups and the avatar needs walked (and date-parsed) every loaded message each time.
 @MainActor
 final class ChatDerived {
-    private var entriesInput: (messages: [Message], pending: [PendingSend], user: String, day: Date)?
+    private var entriesInput: (messages: [Message], pending: [PendingSend], user: String, localSends: Set<String>, day: Date)?
     private var entriesValue: [ChatEntry] = []
     private var channelsInput: [Channel]?
     private var channelsValue: (names: Set<String>, idsByName: [String: String]) = ([], [:])
@@ -108,14 +120,14 @@ final class ChatDerived {
     private var idsInput: [Message]?
     private var idsValue: [String] = []
 
-    func entries(messages: [Message], pending: [PendingSend], currentUserId: String) -> [ChatEntry] {
+    func entries(messages: [Message], pending: [PendingSend], currentUserId: String, localSends: Set<String> = []) -> [ChatEntry] {
         // The day is part of the input: date lines read "Today" / "Yesterday".
         let day = Calendar.current.startOfDay(for: Date())
-        if let input = entriesInput, input.day == day, input.user == currentUserId, input.messages == messages, input.pending == pending {
+        if let input = entriesInput, input.day == day, input.user == currentUserId, input.messages == messages, input.pending == pending, input.localSends == localSends {
             return entriesValue
         }
-        entriesValue = ChatTimeline.entries(messages: messages, pending: pending, currentUserId: currentUserId)
-        entriesInput = (messages, pending, currentUserId, day)
+        entriesValue = ChatTimeline.entries(messages: messages, pending: pending, currentUserId: currentUserId, localSends: localSends)
+        entriesInput = (messages, pending, currentUserId, localSends, day)
         return entriesValue
     }
 
@@ -163,6 +175,8 @@ final class ChatDerived {
 /// standing above the bar's bounds there was drawn but never hit (taps went to the list).
 struct JumpToLatestButton: View {
     let isShown: Bool
+    /// Messages that arrived while the stream was not pinned (build 6 §2), on a badge.
+    var count = 0
     let action: () -> Void
 
     var body: some View {
@@ -173,9 +187,19 @@ struct JumpToLatestButton: View {
                 .frame(width: 44, height: 44)
                 .contentShape(Circle())
                 .glassEffect(.regular.interactive(), in: .circle)
+                .overlay(alignment: .topTrailing) {
+                    if count > 0 {
+                        // The unread count's sticker (Home), on the button's corner.
+                        RaftSticker(kind: .count(count))
+                            .offset(x: 6, y: -6)
+                            .transition(.scale.combined(with: .opacity))
+                    }
+                }
+                .animation(.streamPush, value: count)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(L10n.t("ios_jump_to_latest", "Jump to latest")))
+        .accessibilityValue(Text(verbatim: count > 0 ? L10n.f("ios_new_messages_count", "%1$d new messages", count) : ""))
         .accessibilityHint(Text(L10n.t("ios_jump_to_latest_hint", "Scrolls to the newest message")))
         .accessibilityIdentifier("jump-to-latest")
         .scaleEffect(isShown ? 1 : 0.8)
@@ -190,26 +214,50 @@ extension View {
     /// The jump-to-latest button over this scroll view, its bottom 12pt above the top of the
     /// bottom bar. Apply it to the scroll view before `safeAreaBar(edge: .bottom)`: the overlay
     /// keeps to the safe area, whose bottom is then the bar's top.
-    func jumpToLatest(shown: Bool, action: @escaping () -> Void) -> some View {
+    func jumpToLatest(shown: Bool, count: Int = 0, action: @escaping () -> Void) -> some View {
         overlay(alignment: .bottom) {
-            JumpToLatestButton(isShown: shown, action: action)
+            JumpToLatestButton(isShown: shown, count: count, action: action)
                 .padding(.bottom, 12)
         }
     }
 }
 
-/// What a send does to the stream (ChatView, ThreadView).
-enum SendScroll: Equatable {
-    /// Held on the end: the hold keeps the new row on the bar, unanimated, as it is laid out.
-    case hold
-    /// Away from the end: the animated jump to latest (`scrollToLatest`).
-    case jump
-    /// Short content (it does not scroll): nothing to move.
-    case none
+/// Bounds the scroll corrections a stream makes from its own scroll-geometry handlers (holding
+/// the end, settling on the bar, re-anchoring) to a few per run-loop turn.
+///
+/// Those handlers run inside the layout pass that changed the geometry, and a correction is a
+/// new layout pass with a new geometry. When two corrections disagree on where the end is (the
+/// offset hold and the by-id re-anchor are 12pt apart, and an offset scroll was resolved again
+/// 94pt past the end), each undoes the other and the passes never end: the main thread spun in
+/// one Core Animation commit and the app froze (iPhone Duo folded, the composer wrapping to a
+/// second line over the keyboard: a visible height of 166pt, so the 94pt overshoot read as past
+/// the end). On a device that is the watchdog's 0x8BADF00D. A real correction needs one or two
+/// passes; past the budget the position is left until the next turn.
+@MainActor
+final class ScrollCorrectionGate {
+    static let perTurn = 6
+    private(set) var used = 0
+    /// Corrections refused because the turn's budget was spent (a fight between corrections).
+    private(set) var refused = 0
+    private let nextTurn: (@escaping @MainActor @Sendable () -> Void) -> Void
 
-    static func action(holdsBottom: Bool, atBottom: Bool, overflows: Bool) -> SendScroll {
-        guard overflows else { return .none }
-        return holdsBottom || atBottom ? .hold : .jump
+    init(nextTurn: @escaping (@escaping @MainActor @Sendable () -> Void) -> Void = { work in
+        DispatchQueue.main.async { MainActor.assumeIsolated { work() } }
+    }) {
+        self.nextTurn = nextTurn
+    }
+
+    /// Whether a correction may be made now (and counts it).
+    func allow() -> Bool {
+        if used == 0 {
+            nextTurn { [weak self] in self?.used = 0 }
+        }
+        guard used < Self.perTurn else {
+            refused += 1
+            return false
+        }
+        used += 1
+        return true
     }
 }
 
@@ -365,6 +413,16 @@ struct ChatView: View {
     }
     /// Derived rows and lookups, rebuilt only when the store's data changes.
     @State private var derived = ChatDerived()
+    /// The typing rows and the replies that take their place (build 6 §6).
+    @State private var typingHandoff = TypingHandoff()
+    /// The rows drawn this far below their place, going to 0 on S (`StreamFollow`).
+    @State private var followOffset: CGFloat = 0
+    /// The newest message's seq when the stream stopped being pinned: what came after it is the
+    /// jump-to-latest count (build 6 §2).
+    @State private var unpinnedAfterSeq: Int64?
+    /// A drag that began pinned with the keyboard up: when it takes the keyboard down, it was a
+    /// swipe to end writing, not a scroll up, and the stream goes back on its end (build 6 §2).
+    @State private var dismissDrag = false
     /// VoiceOver lands on the message the conversation opened at (29c).
     @AccessibilityFocusState private var focusedEntry: String?
     @State private var pickingPhotos = false
@@ -431,7 +489,7 @@ struct ChatView: View {
     }
 
     private var entries: [ChatEntry] {
-        derived.entries(messages: store.messages, pending: store.pending, currentUserId: store.currentUserId)
+        derived.entries(messages: store.messages, pending: store.pending, currentUserId: store.currentUserId, localSends: store.localSendIds)
     }
 
     private var isEmpty: Bool {
@@ -563,17 +621,14 @@ struct ChatView: View {
                 if isPreview { await workspace.channelList.loadMemberCount(store.channelId) }
             }
             .animation(showsBanner ? .easeOut(duration: 0.25) : .easeIn(duration: 0.2), value: showsBanner)
-            // The keyboard and the composer's collapse/expand change the bottom inset together;
-            // the bottom anchor can overshoot past the last message. Re-pin when it was at the bottom.
-            .onChange(of: composerFocused) {
-                guard edges.atBottom else { return }
-                Task {
-                    try? await Task.sleep(for: .milliseconds(380))
-                    // By id: `scrollTo(edge:)` is a no-op here, the position still reads as "bottom".
-                    if let last = entries.last?.id {
-                        withAnimation(.smooth(duration: 0.2)) { position.scrollTo(id: last, anchor: .bottom) }
-                    }
-                }
+            // Pinned, the keyboard and the composer's height are followed as they change (the
+            // bottom size-change anchor, `holdBottom`), not re-pinned once they are done (build 6 §2).
+            .onChange(of: composerFocused) { _, focused in
+                // The keyboard went with the drag's release (`dismissDrag`).
+                if !focused, dismissDrag, !scrollIdle { backOnEndAfterDismiss() }
+            }
+            .onChange(of: holdsBottom) { _, held in
+                unpinnedAfterSeq = held ? nil : store.messages.last?.seq
             }
             .task { await start() }
             .task(id: store.phase == .loaded) {
@@ -650,7 +705,7 @@ struct ChatView: View {
             return
         }
         didFocus = true
-        let id = "m:\(focus)"
+        let id = entries.entryId(forMessage: focus)
         landing = true
         targetFrame = nil
         landingTarget = id
@@ -758,6 +813,8 @@ struct ChatView: View {
                         StreamEnd(content: g.frame(in: .named(AnchoredLanding.space)).maxY, screen: g.frame(in: .global).maxY)
                     } action: { old, new in
                         streamEnd = new
+                        if track.jumping { landJump() }
+                        followGrowth(old: old.content, new: new.content)
                         if new.content != old.content || opening { settleOnEnd(force: false) }
                         checkEndSettled()
                         updateJumpShown()
@@ -766,6 +823,12 @@ struct ChatView: View {
             .scrollTargetLayout()
             .coordinateSpace(name: AnchoredLanding.space)
             .padding(.bottom, 12)
+            // Typing rows, others' messages and a streamed reply's growth push in on S; pinned,
+            // the stream follows them on it (the bottom size-change anchor, drawn on S by
+            // `followOffset`) (build 6 §2, §6).
+            .animation(.streamPush, value: StreamMotionKey(slots: typingHandoff.slots, messages: store.messages, currentUserId: store.currentUserId))
+            // Drawn only: the layout and the scroll geometry stay where they are.
+            .visualEffect { [followOffset] content, _ in content.offset(y: followOffset) }
             .opacity(isHidden ? 0 : 1)
         }
         .contentMargins(.top, headerInset, for: .scrollContent)
@@ -777,7 +840,7 @@ struct ChatView: View {
             composerFocused = false
         })
         .overlay(alignment: .top) { pinnedEmptyState }
-        .jumpToLatest(shown: (jumpShown || store.isDetached) && !landing && store.phase == .loaded, action: scrollToLatest)
+        .jumpToLatest(shown: (jumpShown || store.isDetached || unseenCount > 0) && !landing && store.phase == .loaded, count: unseenCount, action: scrollToLatest)
         // The composer (and the join bar) is the scroll view's own bottom bar (it insets the
         // content); its edge effect is hidden below.
         .safeAreaBar(edge: .bottom) {
@@ -788,7 +851,9 @@ struct ChatView: View {
         .scrollPosition($position)
         .defaultScrollAnchor(opensAtTop ? .top : .bottom, for: .initialOffset)
         .defaultScrollAnchor((isEmpty || opensAtTop || store.isLoadingOlder || store.phase != .loaded) ? .top : .bottom, for: .alignment)
-        .defaultScrollAnchor((edges.atBottom || holdingForOlder) ? .bottom : .top, for: .sizeChanges)
+        // Pinned: the end stays on the composer as the content or the visible height changes (an
+        // arrival, the keyboard, the composer's height); not pinned, arrivals do not move it.
+        .defaultScrollAnchor((holdsBottom || holdingForOlder) ? .bottom : .top, for: .sizeChanges)
         .scrollDismissesKeyboard(.interactively)
         // The top scroll edge is soft. None at the bottom (messages pass under the composer's
         // glass), except on the task page with the vertical bar (`softBottom`).
@@ -824,11 +889,15 @@ struct ChatView: View {
             #endif
             if phase == .interacting {
                 track.touches += 1
+                track.endHold.reset()
+                dismissDrag = holdsBottom && composerFocused
                 holdsBottom = false
                 opening = false
-            } else if phase == .idle, old == .interacting || old == .decelerating {
-                // The user's scroll came to rest: held again when it rests at the bottom.
-                holdsBottom = edges.atBottom && !landing
+            } else if old == .interacting, dismissDrag, !composerFocused {
+                backOnEndAfterDismiss()
+            } else if phase == .idle, old == .interacting || old == .decelerating || old == .animating {
+                // A scroll came to rest: held again when it rests pinned (build 6 §2).
+                holdsBottom = isPinnedNow && !landing
             }
         }
         .onChange(of: edges.nearTop) { loadOlderIfNeeded() }
@@ -847,6 +916,25 @@ struct ChatView: View {
         return target - geometry.top > geometry.visible
     }
 
+    /// How far the visible top is above the one that puts the end on the composer: the last
+    /// row's laid-out end, or (a screen or more away, where it is not laid out) the estimate.
+    private var distanceToEnd: CGFloat {
+        let end = farFromEnd ? geometry.maxTop : (endTop(visible: geometry.visible) ?? geometry.maxTop)
+        return end - geometry.top
+    }
+
+    /// The stream rests pinned to the bottom (build 6 §2), from the current geometry.
+    private var isPinnedNow: Bool {
+        guard geometry.visible > 0 else { return edges.atBottom }
+        return BottomPin.isPinned(top: 0, endTop: distanceToEnd, overflows: geometry.contentHeight > geometry.visible)
+    }
+
+    /// Others' messages that arrived while the stream was not pinned (build 6 §2).
+    private var unseenCount: Int {
+        guard !holdsBottom else { return 0 }
+        return NewArrivals.count(store.messages, after: unpinnedAfterSeq, currentUserId: store.currentUserId)
+    }
+
     /// Written only when it changes: the page's body reads `jumpShown`, not the geometry.
     private func updateJumpShown() {
         let shown = showsFarFromEnd
@@ -861,16 +949,47 @@ struct ChatView: View {
     /// list then jumped down when the settle in `start()` corrected it.
     private func holdBottom(old: StreamGeometry, new: StreamGeometry) {
         // Older messages loading above keep the bottom too (the size-change anchor is the bottom then).
-        guard holdsBottom, scrollIdle, !landing, store.phase == .loaded,
+        guard holdsBottom, scrollIdle, !landing, !track.jumping, store.phase == .loaded,
               new.visible > 0, new.contentHeight > new.visible else { return }
-        // Once open, a change of the visible height alone while writing (the keyboard, the
-        // composer growing) is left to the animated re-pin on focus. Not writing, it is held: back
-        // from a thread with the vertical bar (Duo folded) only the visible height changes as the
-        // page settles, and the end stood about 50pt above the composer.
-        guard opening || new.contentHeight != old.contentHeight || new.visible == old.visible || !composerFocused else { return }
-        let target = endTop(visible: new.visible) ?? new.maxTop
-        guard abs(new.top - target) >= 0.5 else { return }
-        position.scrollTo(y: target)
+        // A change of the visible height alone (the keyboard, the composer's height, back from a
+        // thread with the vertical bar) is held too: the bottom size-change anchor moves the end
+        // with it, and this only corrects what the anchor left (build 6 §2: no re-pin afterwards).
+        // The end's offset (the estimate until the end is laid out), through `EndHold`.
+        let target = holdTarget(old: old, new: new)
+        guard let correction = track.endHold.correction(top: new.top, target: target), track.corrections.allow() else { return }
+        switch correction {
+        case .offset(let y): position.scrollTo(y: y)
+        case .lastRow: if let last = entries.last?.id { position.scrollTo(id: last, anchor: .bottom) }
+        }
+    }
+
+    /// The end grew under the pinned stream by a stream motion (a typing row, a reply, its
+    /// streamed text): the anchor moved the stream in one frame; it is drawn where it was and
+    /// goes up on S (`StreamFollow`).
+    private func followGrowth(old: CGFloat, new: CGFloat) {
+        let key = StreamMotionKey(slots: typingHandoff.slots, messages: store.messages, currentUserId: store.currentUserId)
+        let motion = track.motionKey != nil && track.motionKey != key
+        track.motionKey = key
+        let pinned = holdsBottom && scrollIdle && !landing && !opening && store.phase == .loaded
+            && !store.isLoadingOlder && !holdingForOlder
+        guard let grew = StreamFollow.growth(old: old, new: new, visible: geometry.visible, motion: motion, pinned: pinned) else { return }
+        var still = Transaction(animation: nil)
+        still.disablesAnimations = true
+        withTransaction(still) { followOffset += grew }
+        Task { @MainActor in
+            withAnimation(.streamPush) { followOffset = 0 }
+        }
+    }
+
+    /// Where `holdBottom` holds the visible top: the end's offset. The content's height is
+    /// reported before the end marker's new place: when it changed (an arrival, a reply growing
+    /// in place) and the marker stood at the old end, the marker's last report is stale and the
+    /// end is now at the content's end (the marker's offset would pull the stream back to the old
+    /// end and leave the reply under the composer, build 6 §6).
+    private func holdTarget(old: StreamGeometry, new: StreamGeometry) -> CGFloat {
+        guard let target = endTop(visible: new.visible), let streamEnd else { return new.maxTop }
+        if new.contentHeight != old.contentHeight, abs(streamEnd.content + 12 - old.contentHeight) < 1 { return new.maxTop }
+        return target
     }
 
     /// The visible-top content y that puts the last row's end (and the list's 12pt bottom
@@ -892,11 +1011,11 @@ struct ChatView: View {
     /// holds whatever the scroll geometry last reported. `force`: the settle in `start()`;
     /// otherwise only while held. Content shorter than the visible area is left where it is.
     private func settleOnEnd(force: Bool) {
-        guard holdsBottom, force || scrollIdle, !landing, store.phase == .loaded,
+        guard holdsBottom, force || scrollIdle, !landing, !track.jumping, store.phase == .loaded,
               let streamEnd, let barTop, let target = endTop(visible: geometry.visible),
               streamEnd.content + 12 > geometry.visible else { return }
         let gap = barTop - (streamEnd.screen + 12)
-        guard abs(gap) >= 0.5 else { return }
+        guard abs(gap) >= 0.5, track.endHold.mayRequest(top: geometry.top, target: target), track.corrections.allow() else { return }
         position.scrollTo(y: target)
     }
 
@@ -906,9 +1025,13 @@ struct ChatView: View {
     /// holds the wrong place. By id the stack lays the last row out again (the marker then
     /// reports and `settleOnEnd` fixes the bar's height left by the bottom-edge anchor).
     private func reanchor() {
-        guard holdsBottom, scrollIdle, !landing, store.phase == .loaded, !isEmpty else { return }
-        let pastEnd = geometry.visible > 0 && geometry.top > geometry.maxTop + geometry.visible / 2
-        if farFromEnd || pastEnd || streamEnd == nil, let last = entries.last?.id {
+        guard holdsBottom, scrollIdle, !landing, !track.jumping, store.phase == .loaded, !isEmpty else { return }
+        // By id only while the end is not laid out (a screen or more away, or not yet): a laid
+        // out end is held by its offset, the same target as `holdBottom` (past the end too). A
+        // by-id scroll lands the last row 12pt lower than that target, and the two undid each
+        // other in every layout pass (the Duo composer freeze).
+        if farFromEnd || streamEnd == nil, let last = entries.last?.id {
+            guard track.corrections.allow() else { return }
             position.scrollTo(id: last, anchor: .bottom)
         } else {
             settleOnEnd(force: true)
@@ -972,18 +1095,17 @@ struct ChatView: View {
                 if task != nil { TaskDiscussionEmpty() }
             } else {
                 if store.isLoadingOlder { LoadingOlderRow() }
-                ForEach(entries) { entry in
-                    entryView(entry)
+                ForEach(streamItems) { item in
+                    if TypingHandoff.isTypingId(item.id) {
+                        typingItem(item)
+                    } else if let entry = item.entry {
+                        entryView(entry)
+                    }
                 }
                 if joinFlow.joinedHere {
                     JoinedSystemLine(name: store.title)
                         .padding(.top, 16)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-                if !store.typingAgentIds.isEmpty {
-                    TypingRow(personas: store.typingAgentIds.map { workspace.directory.persona(type: "agent", id: $0, name: nil) })
-                        .padding(.top, 6)
-                        .transition(.opacity)
                 }
             }
             if isEmpty && joinFlow.joinedHere && task != nil {
@@ -992,6 +1114,39 @@ struct ChatView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+    }
+
+    /// The entries and the typing rows, the replies under their typing row's id (`TypingHandoff`).
+    private var streamItems: [StreamItem] {
+        let tail = store.messages.suffix(8).map { (entryId: "m:\($0.id)", agentId: $0.senderType == "agent" ? Optional($0.senderId) : nil) }
+        typingHandoff.update(typing: store.typingAgentIds, messages: Array(tail))
+        return StreamItem.items(entries, handoff: typingHandoff)
+    }
+
+    /// A typing row, or the reply that replaced it (build 6 §6): pushed in on S; the reply in
+    /// its place, the avatar and name where they were.
+    @ViewBuilder private func typingItem(_ item: StreamItem) -> some View {
+        // Adopted by its reply: the reply's agent and grouping (the avatar and name stay drawn).
+        let replyAgent: (id: String, continuation: Bool)? = {
+            guard case .message(let message, let continuation)? = item.entry?.kind, message.senderType == "agent" else { return nil }
+            return (message.senderId, continuation)
+        }()
+        let agentId = item.slot?.agentId ?? replyAgent?.id
+        TypingSlotItem(
+            slot: item.slot,
+            persona: agentId.map { workspace.directory.persona(type: "agent", id: $0, name: nil) },
+            continuation: replyAgent?.continuation ?? (agentId.map { typingContinues($0) } ?? false),
+            reply: { if let entry = item.entry { entryView(entry) } },
+            hasReply: item.entry != nil
+        )
+    }
+
+    /// The agent's reply would continue its last message (as `ChatTimeline` decides it).
+    private func typingContinues(_ agentId: String) -> Bool {
+        guard case .message(let message, _)? = entries.last?.kind, message.senderType == "agent", message.senderId == agentId,
+              let date = message.createdDate else { return false }
+        let age = Date().timeIntervalSince(date)
+        return age >= 0 && age < 300 && Calendar.current.isDateInToday(date)
     }
 
     /// The empty conversation's art and line (14), with the joined line under it. Not a row of
@@ -1018,37 +1173,51 @@ struct ChatView: View {
     }
 
     @ViewBuilder private func entryView(_ entry: ChatEntry) -> some View {
-        switch entry.kind {
-        case .date(let text):
-            DateLine(text: text).padding(.top, 16)
-        case .system(let message):
-            SystemMessageRow(message: message, context: context)
-                .landingFrame(landingTarget == entry.id) { targetFrame = $0 }
-                .padding(.top, 16)
-        case .taskHandoff(let message, let handoff):
-            TaskHandoffRow(message: message, handoff: handoff, context: context) { model.openTaskRef($0, store: workspace.taskStore) }
-                .landingFrame(landingTarget == entry.id) { targetFrame = $0 }
-                .padding(.top, 16)
-        case .message(let message, let continuation):
-            let row = ChatRows.row(message, directory: workspace.directory, currentUserId: store.currentUserId, thread: store.threads[message.id])
+        // A message or this device's pending send: one view for both (not two branches), so the
+        // server's copy of a send (same entry id, `ChatTimeline.entries`) turns the same row sent
+        // in place: its opacity, its image and its height carry over.
+        if let item = messageRow(entry) {
             MessageRowView(
-                row: row,
+                row: item.row,
                 context: context,
-                continuation: continuation,
+                continuation: item.continuation,
                 showsAddReaction: !isPreview,
                 highlighted: interactions.highlightedId == entry.id,
-                interactive: !message.isDeleted,
-                actions: actions(for: row)
+                interactive: !item.deleted,
+                actions: actions(for: item.row)
             )
             .equatable()
             .accessibilityFocused($focusedEntry, equals: entry.id)
             .landingFrame(landingTarget == entry.id) { targetFrame = $0 }
-            .padding(.top, continuation ? 6 : 16)
+            .padding(.top, item.continuation ? 6 : 16)
+            .sentRowPushIn(item.row.pending?.createdAt)
+        } else {
+            switch entry.kind {
+            case .date(let text):
+                DateLine(text: text).padding(.top, 16)
+            case .system(let message):
+                SystemMessageRow(message: message, context: context)
+                    .landingFrame(landingTarget == entry.id) { targetFrame = $0 }
+                    .padding(.top, 16)
+            case .taskHandoff(let message, let handoff):
+                TaskHandoffRow(message: message, handoff: handoff, context: context) { model.openTaskRef($0, store: workspace.taskStore) }
+                    .landingFrame(landingTarget == entry.id) { targetFrame = $0 }
+                    .padding(.top, 16)
+            case .message, .pending:
+                EmptyView()
+            }
+        }
+    }
+
+    /// The row of a message or pending entry: (row, continuation, deleted).
+    private func messageRow(_ entry: ChatEntry) -> (row: MessageRowModel, continuation: Bool, deleted: Bool)? {
+        switch entry.kind {
+        case .message(let message, let continuation):
+            (ChatRows.row(message, directory: workspace.directory, currentUserId: store.currentUserId, thread: store.threads[message.id]), continuation, message.isDeleted)
         case .pending(let pending, let continuation):
-            let row = ChatRows.row(pending, me: me)
-            MessageRowView(row: row, context: context, continuation: continuation, actions: actions(for: row))
-                .equatable()
-                .padding(.top, continuation ? 6 : 16)
+            (ChatRows.row(pending, me: me), continuation, false)
+        default:
+            nil
         }
     }
 
@@ -1131,6 +1300,12 @@ struct ChatView: View {
             holdsBottom = false
             let entries = entries
             guard let last = entries.last?.id else { return }
+            // Within 1.5 screens: straight there on S. The approach below starts a few rows above
+            // the end, which from this close was above where the list stood (build 6 §3).
+            if !store.isDetached, distanceToEnd <= geometry.visible * SendScroll.smoothReach {
+                await scrollToEndSmoothly()
+                return
+            }
             if entries.count > Self.jumpApproachRows {
                 let startTop = geometry.top
                 position.scrollTo(id: entries[entries.count - 1 - Self.jumpApproachRows].id, anchor: .bottom)
@@ -1170,21 +1345,52 @@ struct ChatView: View {
             return
         }
         let draft = composer
-        composer = ComposerModel()
+        let files = draft.localAttachments()
         sendTick += 1
-        // The row shows on the tap, marked as sending; uploads and the request follow.
-        guard let randomId = store.enqueue(
-            draft.text,
-            mentions: draft.resolvedMentions,
-            hasAttachments: !draft.attachments.isEmpty,
-            attachmentNames: draft.attachments.map(\.filename),
-            asTask: draft.asTask
-        ) else { return }
+        // The row shows on the tap, marked as sending; uploads and the request follow. One S
+        // transaction (send-flow b6 #5): the composer collapses, its tray goes at once, the row
+        // pushes in from 12pt below.
+        var sent: String?
+        let enqueue = {
+            sent = store.enqueue(
+                draft.text,
+                mentions: draft.resolvedMentions,
+                hasAttachments: !draft.attachments.isEmpty,
+                attachmentNames: draft.attachments.map(\.filename),
+                attachments: files,
+                asTask: draft.asTask
+            )
+        }
+        let reveal = sendScroll
+        if reveal == .jump, !store.isDetached {
+            // Far up (§3): the row joins the stream and the stream is put on its end in one
+            // still transaction (`jumpToEnd`); only the composer collapses on S.
+            withAnimation(.raftSend) { composer = ComposerModel() }
+            var still = Transaction(animation: nil)
+            still.disablesAnimations = true
+            withTransaction(still) {
+                enqueue()
+                if sent != nil { jumpToEnd() }
+            }
+        } else {
+            withAnimation(.raftSend) {
+                composer = ComposerModel()
+                enqueue()
+            }
+        }
+        guard let randomId = sent else { return }
         Task {
             await draft.waitForUploads()
+            draft.aliasUploads()
             await store.deliver(randomId, attachmentIds: draft.uploadedIds)
         }
-        revealSent()
+        if reveal != .jump || store.isDetached { revealSent(reveal) }
+    }
+
+    /// What a send now does to the stream (§3), decided before its row joins it.
+    private var sendScroll: SendScroll {
+        let pinned = holdsBottom || isPinnedNow
+        return SendScroll.action(pinned: pinned, distance: distanceToEnd, visible: geometry.visible, overflows: geometry.contentHeight > geometry.visible || pinned)
     }
 
     /// The sent row at the bottom. At the end already: held there, and the hold puts the row on
@@ -1193,19 +1399,83 @@ struct ChatView: View {
     /// `scrollTo(edge: .bottom)`: the edge was resolved on the lazy rows' estimated height, past
     /// the end (a blank list for a few frames, or the end a screen up), and the hold's settle
     /// then pulled it back down. Further up: the jump to latest.
-    private func revealSent() {
-        switch SendScroll.action(holdsBottom: holdsBottom, atBottom: edges.atBottom, overflows: true) {
+    ///
+    /// Scrolled up (build 6 §3): within 1.5 screens, scrolled to the end on S; further, put on
+    /// the end at once (no animation: an animated scroll from there passed through older rows),
+    /// then held, so the new row pushes in where it lands.
+    private func revealSent(_ action: SendScroll) {
+        switch action {
         case .hold:
             holdsBottom = true
             Task {
                 await Task.yield()
                 settleOnEnd(force: true)
             }
+        case .smooth:
+            holdsBottom = false
+            Task { await scrollToEndSmoothly() }
         case .jump:
-            scrollToLatest()
+            if store.isDetached {
+                scrollToLatest()
+                return
+            }
+            var still = Transaction(animation: nil)
+            still.disablesAnimations = true
+            withTransaction(still) { jumpToEnd() }
         case .none:
             break
         }
+    }
+
+    /// Puts the stream on its end at once (§3, a send far up): the last row by id (the lazy stack
+    /// lays the end out there), the hold standing aside until the end marker reports from there
+    /// (its last report is from far up: the hold's offset from it pulled the stream back short of
+    /// the end, ~230pt), then onto the composer by offset; then held.
+    private func jumpToEnd() {
+        holdsBottom = true
+        track.endHold.reset()
+        // The marker's last report is from where it was last laid out: not the end's place now.
+        streamEnd = nil
+        track.jumping = true
+        if let last = entries.last?.id { position.scrollTo(id: last, anchor: .bottom) }
+        Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            // Never laid out there (a request lost): the hold's own way back to the end.
+            if track.jumping { landJump() }
+        }
+    }
+
+    /// The jump's request reached the end: the marker is laid out (it reports again). From here
+    /// the hold keeps the end on the composer by offset (what the marker's bottom by id left).
+    private func landJump() {
+        track.jumping = false
+        if streamEnd == nil { reanchor() } else { settleOnEnd(force: true) }
+    }
+
+    /// A swipe that began pinned took the keyboard down (`dismissDrag`): back on the end on S,
+    /// from where the drag let go (its momentum stops), and held, so what arrives next (the
+    /// reply, its typing row) shows above the composer.
+    private func backOnEndAfterDismiss() {
+        dismissDrag = false
+        Task { await scrollToEndSmoothly(waitsForRow: false) }
+    }
+
+    /// To the end on S, by offset (the rows on the way are laid out: they are within a screen
+    /// and a half), then held there.
+    private func scrollToEndSmoothly(waitsForRow: Bool = true) async {
+        let startHeight = geometry.contentHeight
+        // The new row joins the layout (the content height changes), at most 3 frames.
+        for _ in 0..<3 where waitsForRow && geometry.contentHeight == startHeight {
+            try? await Task.sleep(for: .milliseconds(17))
+        }
+        let touches = track.touches
+        let target = endTop(visible: geometry.visible).map { max($0, geometry.maxTop) } ?? geometry.maxTop
+        withAnimation(.streamPush) { position.scrollTo(y: target) }
+        try? await Task.sleep(for: .milliseconds(320))
+        for _ in 0..<10 where !scrollIdle { try? await Task.sleep(for: .milliseconds(17)) }
+        guard track.touches == touches else { return }
+        holdsBottom = true
+        settleOnEnd(force: true)
     }
 
     // MARK: Actions (§3-12, §3-15)

@@ -133,13 +133,13 @@ final class ThreadStore {
     /// here (`pendingBeforeThread`); once the thread is created it moves, same `randomId`, into
     /// the replies store, which matches the server's copy to it.
     @discardableResult
-    func enqueueReply(_ text: String, mentions: [MessageMention] = [], hasAttachments: Bool = false, attachmentNames: [String] = []) -> String? {
+    func enqueueReply(_ text: String, mentions: [MessageMention] = [], hasAttachments: Bool = false, attachmentNames: [String] = [], attachments: [MessageAttachment] = []) -> String? {
         guard !preferences.readOnly else {
             errorMessage = StoreError.readOnly.errorDescription
             return nil
         }
         if let replies {
-            return replies.enqueue(text, mentions: mentions, hasAttachments: hasAttachments, attachmentNames: attachmentNames)
+            return replies.enqueue(text, mentions: mentions, hasAttachments: hasAttachments, attachmentNames: attachmentNames, attachments: attachments)
         }
         let content = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !content.isEmpty || hasAttachments else { return nil }
@@ -154,7 +154,8 @@ final class ThreadStore {
             mentions: mentions,
             state: .sending,
             createdAt: Date(),
-            attachmentNames: attachmentNames
+            attachmentNames: attachmentNames,
+            attachments: attachments
         )
         pendingBeforeThread.append(item)
         return item.randomId
@@ -180,6 +181,7 @@ final class ThreadStore {
                 mentions: item.mentions,
                 hasAttachments: !item.attachmentNames.isEmpty || !attachmentIds.isEmpty,
                 attachmentNames: item.attachmentNames,
+                attachments: item.attachments,
                 randomId: item.randomId,
                 createdAt: item.createdAt
             )

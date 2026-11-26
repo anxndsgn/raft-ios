@@ -1,0 +1,333 @@
+import SwiftUI
+
+// MARK: Send flow, build 6 (Colo 5870 §2, §3, §6)
+
+extension Animation {
+    /// The send flow's one motion ("S"): whatever enters the stream pushes in on it, and the
+    /// stream follows on it.
+    static let streamPush = Animation.spring(duration: streamPushDuration, bounce: 0)
+    static let streamPushDuration: TimeInterval = 0.3
+}
+
+/// "Pinned to the bottom" (§2): the last message's bottom is at most 44pt from the composer's
+/// top. Resting there, the stream is held on its end (12pt above the composer) through the
+/// keyboard, the composer's height and new arrivals; resting further up, arrivals do not move it.
+enum BottomPin {
+    /// How far the last message's bottom may stand from the composer's top.
+    static let reach: CGFloat = 44
+    /// The last message's bottom above the composer's top, held.
+    static let gap: CGFloat = 12
+
+    /// `top`: the visible-top content y; `endTop`: the one that puts the last message's bottom
+    /// `gap` above the composer. Scrolled up by `endTop - top`, the last message's bottom is
+    /// `endTop - top - gap` under the composer's top: pinned up to `reach` of that. Content that
+    /// does not fill the visible area is always pinned.
+    static func isPinned(top: CGFloat, endTop: CGFloat, overflows: Bool) -> Bool {
+        guard overflows else { return true }
+        return endTop - top <= reach + gap
+    }
+}
+
+/// What a send does to the stream (ChatView, ThreadView), §3.
+enum SendScroll: Equatable {
+    /// Pinned: held on the end, the new row pushes in and the stream follows it.
+    case hold
+    /// Within 1.5 screens of the end: scrolled there on S.
+    case smooth
+    /// Further: put on the end without animation (no older rows pass by), then held.
+    case jump
+    /// Short content (it does not scroll): nothing to move.
+    case none
+
+    /// How many visible heights from the end a send still scrolls smoothly.
+    static let smoothReach: CGFloat = 1.5
+
+    /// `distance`: how far the visible top is above the end's (`endTop - top`).
+    static func action(pinned: Bool, distance: CGFloat, visible: CGFloat, overflows: Bool) -> SendScroll {
+        guard overflows else { return .none }
+        if pinned { return .hold }
+        return distance <= visible * smoothReach ? .smooth : .jump
+    }
+}
+
+/// Messages that arrived since the stream was last pinned (§2): the jump-to-latest count.
+enum NewArrivals {
+    /// Messages after `seq` from someone else, counted from the end.
+    static func count(_ messages: [Message], after seq: Int64?, currentUserId: String) -> Int {
+        guard let seq else { return 0 }
+        var count = 0
+        for message in messages.reversed() {
+            guard let value = message.seq, value > seq else { break }
+            if !(message.senderType == "user" && message.senderId == currentUserId), !message.isDeleted { count += 1 }
+        }
+        return count
+    }
+}
+
+/// The "is typing" rows and the replies that take their place (§6). Each typing agent has a
+/// row of its own, with an id of its own; the agent's reply, arriving as its typing ends (or
+/// within `TypingLinger` of it), takes that id, so the stream sees the same row change in place
+/// (avatar and name stay, the dots fade out, the text fades in) instead of a row leaving and
+/// another arriving under it. Not observed: fed from the page's body with the store's state.
+@MainActor
+final class TypingHandoff {
+    struct Slot: Equatable {
+        let agentId: String
+        let id: String
+    }
+
+    private(set) var slots: [Slot] = []
+    /// A reply's entry id → the id of the typing row it replaced.
+    private var adopted: [String: String] = [:]
+    private var input: (typing: [String], messages: [String])?
+    private var counter = 0
+
+    static let prefix = "typing:"
+
+    /// `messages`: the newest messages as entry ids ("m:…") with their sender when it is an agent.
+    func update(typing: [String], messages: [(entryId: String, agentId: String?)]) {
+        let ids = messages.map(\.entryId)
+        if let input, input.typing == typing, input.messages == ids { return }
+        let known = Set(input?.messages ?? ids)
+        let arrived = messages.filter { !known.contains($0.entryId) }
+        var kept: [Slot] = []
+        for slot in slots {
+            if typing.contains(slot.agentId) {
+                kept.append(slot)
+            } else if let reply = arrived.first(where: { $0.agentId == slot.agentId && adopted[$0.entryId] == nil }) {
+                adopted[reply.entryId] = slot.id
+            }
+        }
+        for agent in typing where !kept.contains(where: { $0.agentId == agent }) {
+            counter += 1
+            kept.append(Slot(agentId: agent, id: "\(Self.prefix)\(agent):\(counter)"))
+        }
+        slots = typing.compactMap { agent in kept.first { $0.agentId == agent } }
+        input = (typing, ids)
+    }
+
+    /// The stream id of an entry: the typing row's it replaced, else its own.
+    func id(for entryId: String) -> String { adopted[entryId] ?? entryId }
+
+    static func isTypingId(_ id: String) -> Bool { id.hasPrefix(prefix) }
+}
+
+/// One stream item: an entry (under its stream id) or a typing row.
+struct StreamItem: Identifiable {
+    let id: String
+    let entry: ChatEntry?
+    let slot: TypingHandoff.Slot?
+
+    @MainActor
+    static func items(_ entries: [ChatEntry], handoff: TypingHandoff) -> [StreamItem] {
+        entries.map { StreamItem(id: handoff.id(for: $0.id), entry: $0, slot: nil) }
+            + handoff.slots.map { StreamItem(id: $0.id, entry: nil, slot: $0) }
+    }
+}
+
+/// What makes the stream move on S (`Animation.streamPush`): typing rows coming and going,
+/// someone else's message arriving, and the newest message's text growing (a streamed reply).
+/// One's own sends are not in it (their row's motion is the send's).
+struct StreamMotionKey: Equatable {
+    var slots: [String] = []
+    var lastOther: String?
+    var lastLength = 0
+
+    init(slots: [TypingHandoff.Slot], messages: [Message], currentUserId: String) {
+        self.slots = slots.map(\.id)
+        if let last = messages.last(where: { !($0.senderType == "user" && $0.senderId == currentUserId) }) {
+            lastOther = last.id
+            lastLength = last.content.count
+        }
+    }
+}
+
+/// A typing agent's row (§3-10, §6): drawn as the start of its reply, the avatar and name where
+/// the reply's will be and three dots on its first line, so the reply replaces it in place.
+struct TypingSlotRow: View {
+    let persona: Persona
+    /// The reply will continue the agent's last message (no avatar or name).
+    let continuation: Bool
+    var horizontalPadding: CGFloat = 16
+
+    @ScaledMetric(relativeTo: .body) private var avatarScale: CGFloat = 1
+    @Environment(\.typingDotsShown) private var dotsShown
+
+    private var label: String {
+        L10n.t("thread_agent_typing_one", "{first} is typing…").replacingOccurrences(of: "{first}", with: persona.name)
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            if continuation {
+                Color.clear.frame(width: AvatarSize.md.scaledSide(avatarScale), height: 1)
+            } else {
+                AvatarView(persona: persona, size: .md, showsPresence: true, ringColor: .raftCanvas)
+                    .padding(.top, 2)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                if !continuation {
+                    Text(verbatim: persona.name)
+                        .raftFont(.author)
+                        .foregroundStyle(Color.raftTextPrimary)
+                        .lineLimit(1)
+                }
+                // One message line high: a one-line reply takes the row's height as it is.
+                Text(verbatim: " ")
+                    .messageFont()
+                    .hidden()
+                    .overlay(alignment: .leading) {
+                        TypingDots().opacity(dotsShown ? 1 : 0)
+                    }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, horizontalPadding)
+        .padding(.top, continuation ? 6 : 16)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: label))
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var typingDotsShown = true
+}
+
+extension AnyTransition {
+    /// A new row entering the stream (§5, §6): from 12pt down, fading in.
+    static var streamPush: AnyTransition {
+        .opacity.combined(with: .offset(y: 12))
+    }
+}
+
+/// A typing row's place in the stream, and its reply once it has arrived (`TypingHandoff`).
+///
+/// The reply fades in over the typing row, which stays under it (its dots fading out) until the
+/// reply is in: the avatar and name never leave their place. (Left to the typing row's removal
+/// transition, the row went at once and the reply's avatar faded in from nothing: one blank frame
+/// where the avatar was, live and in the preview.)
+struct TypingSlotItem<Reply: View>: View {
+    let slot: TypingHandoff.Slot?
+    /// The agent: the typing one's, or the reply's sender.
+    let persona: Persona?
+    let continuation: Bool
+    @ViewBuilder let reply: () -> Reply
+    let hasReply: Bool
+
+    /// The reply is in: the typing row under it is gone.
+    @State private var handedOff = false
+    @State private var dotsGone = false
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            if let persona, !hasReply || !handedOff {
+                TypingSlotRow(persona: persona, continuation: continuation)
+                    .environment(\.typingDotsShown, !(hasReply || dotsGone))
+                    .opacity(hasReply && dotsGone ? 0 : 1)
+            }
+            if hasReply {
+                reply().transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .top)
+        .transition(.streamPush)
+        .onChange(of: hasReply) { _, replied in
+            guard replied else { return }
+            // The reply fades in on S; then the row under it goes.
+            withAnimation(.streamPush.delay(Animation.streamPushDuration)) { dotsGone = true } completion: {
+                handedOff = true
+            }
+        }
+    }
+}
+
+/// The stream following what pushed in at its end, on S (build 6 §2, §6). Pinned, the bottom
+/// size-change anchor keeps the end on the composer as the content grows: laid out at once, the
+/// whole stream moved in one frame. The rows are drawn where they were (moved down by the growth)
+/// in that frame, then go up on S; the layout and the scroll geometry are not touched (the
+/// stream's corrections read them).
+enum StreamFollow {
+    /// The growth at the end to follow: a stream motion (`StreamMotionKey` changed) that grew
+    /// the content by less than a screen while pinned; nil otherwise (a load, a jump, estimates).
+    static func growth(old: CGFloat, new: CGFloat, visible: CGFloat, motion: Bool, pinned: Bool) -> CGFloat? {
+        let grew = new - old
+        guard motion, pinned, grew >= 0.5, grew < visible else { return nil }
+        return grew
+    }
+}
+
+/// Limits how often a message's streamed text is applied (§6: at most 10 height updates a second).
+struct UpdateThrottle {
+    static let interval: TimeInterval = 0.1
+    private var applied: [String: Date] = [:]
+
+    /// Nil: apply now (and it is recorded); else how long to wait before applying.
+    mutating func admit(_ id: String, at now: Date) -> TimeInterval? {
+        if let last = applied[id] {
+            let elapsed = now.timeIntervalSince(last)
+            if elapsed < Self.interval { return Self.interval - elapsed }
+        }
+        applied[id] = now
+        if applied.count > 64 { applied = applied.filter { now.timeIntervalSince($0.value) < Self.interval } }
+        return nil
+    }
+}
+
+/// The one place the held stream's end is corrected from its geometry (build 6 §2, the Duo
+/// composer freeze). The target is always the laid-out end's offset (`endTop`); the last row is
+/// asked for by id only while the end is not laid out (no target yet), never as a second opinion
+/// on a known end: the offset hold and a by-id re-anchor 12pt apart undid each other forever.
+///
+/// The end is asked for at most once from each place: when the stream comes back to a place it
+/// already asked from (the scroll view resolved the request somewhere else, past the end), it
+/// stays there instead of asking for the same thing in every layout pass. Reaching the target, or
+/// a new target, starts afresh. Several requests can be in flight (a reading can be where an
+/// earlier one landed), so it is the place asked from that counts, not the next reading.
+struct EndHold {
+    enum Correction: Equatable {
+        case offset(CGFloat)
+        case lastRow
+    }
+
+    /// The target asked for and the places it was asked from.
+    private var asked: (target: CGFloat, from: [CGFloat])?
+    private var askedLastRow = false
+
+    /// `target`: the visible-top content y that puts the end on the composer; nil while the end
+    /// is not laid out.
+    mutating func correction(top: CGFloat, target: CGFloat?) -> Correction? {
+        guard let target else {
+            asked = nil
+            guard !askedLastRow else { return nil }
+            askedLastRow = true
+            return .lastRow
+        }
+        askedLastRow = false
+        return mayRequest(top: top, target: target) ? .offset(target) : nil
+    }
+
+    /// Whether to ask for `target` from `top` (also for requests made outside `correction`: the
+    /// settle on the bar, measured on screen); remembered when it may.
+    mutating func mayRequest(top: CGFloat, target: CGFloat) -> Bool {
+        guard abs(top - target) >= 0.5 else {
+            asked = nil
+            return false
+        }
+        if let asked, abs(asked.target - target) < 0.5 {
+            guard !asked.from.contains(where: { abs($0 - top) < 0.5 }) else { return false }
+            self.asked?.from.append(top)
+        } else {
+            asked = (target, [top])
+        }
+        return true
+    }
+
+    /// The user took the stream (or it was put somewhere on purpose): start afresh.
+    mutating func reset() { self = EndHold() }
+}
+
+/// `EndHold` kept by reference: written from the scroll handlers without evaluating the page.
+@MainActor
+final class EndHoldBox {
+    var hold = EndHold()
+}
