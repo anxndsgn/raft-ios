@@ -256,6 +256,46 @@ enum StreamFollow {
     }
 }
 
+/// A pinned send (build 6 §1, §5): the composer collapses and the stream goes up on S together;
+/// rows already there move only by that lift. The stream does not scroll while it runs (it is
+/// anchored at its top: neither the composer's live height nor the lazy rows' estimate for the
+/// new row move it); the lift is drawn, then committed by offset in one frame. It puts the new
+/// end 12pt above the composer's final top: the row's height less what the composer gives back
+/// (negative when the composer gives back more).
+enum SendLift {
+    /// The lift is drawn this long before it is committed: its S spring has settled, also when
+    /// its first frame came a few frames late (a busy main thread after the send).
+    static let commitDelay: TimeInterval = 0.45
+
+    /// The stream and the composer as the send was tapped.
+    struct Start: Equatable {
+        /// The visible top in the content (`StreamGeometry.top`).
+        var top: CGFloat
+        /// The visible height (`StreamGeometry.visible`).
+        var visible: CGFloat
+        /// The composer's top on screen.
+        var barTop: CGFloat
+    }
+
+    /// `endContent`: the last row's laid-out end in the content; `barTop`: the composer's final
+    /// top. The visible height grows by what the composer gives back; the end lands 12pt above
+    /// it (content shorter than that stays at the top).
+    static func lift(endContent: CGFloat, barTop: CGFloat, from start: Start, padding: CGFloat = 12) -> CGFloat {
+        let visible = start.visible + (barTop - start.barTop)
+        return max(endContent + padding - visible, 0) - start.top
+    }
+
+    /// The commit waits for the stream's visible height to reach the composer's final top
+    /// (an image preview going takes the bar longer than the lift): committed earlier, the
+    /// hold settled on a height still moving and corrected again a frame later.
+    static let settleWait: TimeInterval = 0.05
+    static let settleWaits = 12
+
+    static func barSettled(visible: CGFloat, barTop: CGFloat, from start: Start) -> Bool {
+        abs(visible - (start.visible + (barTop - start.barTop))) < 0.5
+    }
+}
+
 /// Limits how often a message's streamed text is applied (§6: at most 10 height updates a second).
 struct UpdateThrottle {
     static let interval: TimeInterval = 0.1

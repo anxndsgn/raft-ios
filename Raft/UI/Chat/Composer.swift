@@ -243,6 +243,8 @@ struct ComposerPanel: View {
     @State private var expanded = false
     /// An attachment was picked from + while writing: focus comes back once the picker closes.
     @State private var refocusAfterPick = false
+    /// The field's height on one line, measured (`oneLineProbe`).
+    @State private var oneLineHeight: CGFloat?
     @Namespace private var glass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -451,6 +453,11 @@ struct ComposerPanel: View {
         .font(RaftFont.body.font)
         .foregroundStyle(Color.raftTextPrimary)
         .lineLimit(expanded ? 1...5 : 1...1)
+        // Empty and expanded: one line's height (`oneLineProbe`), so a send's emptied field is
+        // one line in the send's own transaction and the panel collapses on its S spring. The
+        // text view's height followed a programmatic clear ~0.1s later, and the panel snapped.
+        .frame(height: expanded && model.text.isEmpty ? oneLineHeight : nil, alignment: .top)
+        .background(alignment: .top) { oneLineProbe }
         .overlay(alignment: .leading) {
             if model.text.isEmpty {
                 Text(verbatim: placeholder)
@@ -479,6 +486,19 @@ struct ComposerPanel: View {
         }
         .accessibilityHint(expanded ? Text(verbatim: "") : Text(L10n.t("ios_composer_hint", "Double-tap to write a message")))
         .accessibilityIdentifier("composer-field")
+    }
+
+    /// An empty field like `field`, hidden: its height is one line's (`oneLineHeight`).
+    private var oneLineProbe: some View {
+        TextField(text: .constant(""), prompt: Text(verbatim: ""), axis: .vertical) { EmptyView() }
+            .font(RaftFont.body.font)
+            .lineLimit(1...5)
+            .fixedSize(horizontal: false, vertical: true)
+            .hidden()
+            .disabled(true)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { oneLineHeight = $0 }
     }
 
     private func moveHighlight(_ delta: Int) -> KeyPress.Result {

@@ -240,3 +240,35 @@ struct StreamFollowTests {
         #expect(StreamFollow.growth(old: 2000, new: 2800, visible: 722, motion: true, pinned: true) == nil)
     }
 }
+
+/// A pinned send's lift (`SendLift`, build 6 send fix): the stream rises once, by what puts the
+/// new row's end 12pt above the composer's final top, whatever the composer did meanwhile.
+struct SendLiftTests {
+    @Test func aTwoLineComposerLiftsByTheRowLessWhatTheComposerGaveBack() {
+        // Duo trace: a two-line composer (top 264) collapsing to one line (284).
+        let start = SendLift.Start(top: 1490, visible: 170, barTop: 264)
+        #expect(SendLift.lift(endContent: 1691, barTop: 284, from: start) == 23)
+        // Measured against the composer as it stood, the lift would be 20pt too much (the dip).
+        #expect(SendLift.lift(endContent: 1691, barTop: 264, from: start) == 43)
+    }
+
+    @Test func anImageSendLiftsAboveTheComposerItsPreviewLeft() {
+        let start = SendLift.Start(top: 1922, visible: 100, barTop: 194)
+        #expect(abs(SendLift.lift(endContent: 2220.5, barTop: 284, from: start) - 120.5) < 0.001)
+    }
+
+    @Test func shortContentStaysAtTheTop() {
+        let start = SendLift.Start(top: 0, visible: 600, barTop: 700)
+        #expect(SendLift.lift(endContent: 300, barTop: 700, from: start) == 0)
+        // Scrolled further than the end needs: the lift is negative, down onto the end.
+        let scrolled = SendLift.Start(top: 100, visible: 600, barTop: 700)
+        #expect(SendLift.lift(endContent: 650, barTop: 700, from: scrolled) == -38)
+    }
+
+    @Test func theCommitWaitsForTheComposersHeight() {
+        let start = SendLift.Start(top: 1922, visible: 100, barTop: 194)
+        #expect(SendLift.barSettled(visible: 190, barTop: 284, from: start))
+        #expect(SendLift.barSettled(visible: 189.7, barTop: 284, from: start))
+        #expect(!SendLift.barSettled(visible: 187.25, barTop: 284, from: start))
+    }
+}
