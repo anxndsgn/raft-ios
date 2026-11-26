@@ -28,8 +28,11 @@ struct PendingSend: Identifiable, Hashable, Sendable {
     var state: State
     let createdAt: Date
     var attachmentIds: [String] = []
-    /// Local names of the files sent with it (shown while pending).
+    /// Local names of the files sent with it.
     var attachmentNames: [String] = []
+    /// The files as this device has them (`local:` ids, images with their pixel size): the
+    /// pending row draws them as the sent message will, from `LocalSendImages`.
+    var attachments: [MessageAttachment] = []
     var asTask = false
 
     var id: String { randomId }
@@ -69,6 +72,10 @@ final class ConversationStore {
     /// Ascending by `seq`.
     private(set) var messages: [Message] = []
     private(set) var pending: [PendingSend] = []
+    /// The `randomId`s of the messages sent from this store: their rows keep the pending row's
+    /// identity once the server's copy replaces it (`ChatTimeline.entries`), so the row turns
+    /// sent in place instead of being swapped for a new one.
+    private(set) var localSendIds: Set<String> = []
     /// Threads under this conversation's messages, by parent message id.
     private(set) var threads: [String: ThreadInfo] = [:]
     private(set) var hasOlder = false
@@ -369,7 +376,7 @@ final class ConversationStore {
     /// The pending row alone, synchronously (the screen calls this on the tap, before any
     /// upload or network wait); `deliver` sends it. Nil when nothing is to be sent.
     @discardableResult
-    func enqueue(_ text: String, mentions: [MessageMention] = [], hasAttachments: Bool = false, attachmentNames: [String] = [], asTask: Bool = false, randomId: String? = nil, createdAt: Date? = nil) -> String? {
+    func enqueue(_ text: String, mentions: [MessageMention] = [], hasAttachments: Bool = false, attachmentNames: [String] = [], attachments: [MessageAttachment] = [], asTask: Bool = false, randomId: String? = nil, createdAt: Date? = nil) -> String? {
         guard !preferences.readOnly else {
             errorMessage = StoreError.readOnly.errorDescription
             return nil
@@ -388,9 +395,11 @@ final class ConversationStore {
             state: .sending,
             createdAt: createdAt ?? now(),
             attachmentNames: attachmentNames,
+            attachments: attachments,
             asTask: asTask
         )
         pending.append(item)
+        localSendIds.insert(item.randomId)
         return item.randomId
     }
 

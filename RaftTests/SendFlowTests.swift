@@ -1,0 +1,141 @@
+import Foundation
+import Testing
+import UIKit
+@testable import Raft
+
+// Send flow (build 6, items 1, 4, 5): a sent row keeps its identity, height and image from the
+// tap to the server's copy; the sending mark waits 2s before it spins.
+
+private func pngData(width: Int, height: Int) -> Data {
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    return UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).pngData { context in
+        UIColor.systemBlue.setFill()
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    }
+}
+
+@MainActor
+struct SendFlowTests {
+    @Test func serverCopyOfALocalSendKeepsThePendingRowsId() async {
+        let core = TestCore(session: sampleSession())
+        core.server.on("GET messages/channel/c1", .json(200, pageJSON([messageJSON(id: "m1", seq: 1, randomId: "web-1")])))
+        core.server.on("POST v2/messages") { request, _ in
+            let randomId = request.json?["randomId"]?.stringValue ?? ""
+            return .json(201, #"{"message":\#(messageJSON(id: "m2", seq: 2, senderId: "u-1", content: "hello", randomId: randomId))}"#)
+        }
+        let store = conversationStore(core)
+        await store.start()
+        let randomId = store.enqueue("hello") ?? ""
+        #expect(store.localSendIds == [randomId])
+        let before = ChatTimeline.entries(messages: store.messages, pending: store.pending, currentUserId: "u-1", localSends: store.localSendIds)
+        #expect(before.last?.id == "p:\(randomId)")
+        await store.deliver(randomId, attachmentIds: [])
+        let after = ChatTimeline.entries(messages: store.messages, pending: store.pending, currentUserId: "u-1", localSends: store.localSendIds)
+        // Same row: the pending entry's id, now the server's message.
+        #expect(after.last?.id == "p:\(randomId)")
+        if case .message(let message, _) = after.last?.kind {
+            #expect(message.id == "m2")
+        } else {
+            Issue.record("the last entry is not the server's message")
+        }
+        // A randomId sent elsewhere (the web) keeps the message id.
+        #expect(after.contains { $0.id == "m:m1" })
+        #expect(after.entryId(forMessage: "m2") == "p:\(randomId)")
+        #expect(after.entryId(forMessage: "m1") == "m:m1")
+        #expect(after.entryId(forMessage: "gone") == "m:gone")
+    }
+
+    @Test func pendingRowAndItsServerCopyTogetherAreOneRow() {
+        let copy = makeMessage(messageJSON(id: "m2", seq: 2, senderId: "u-1", content: "hello", randomId: "ios-1"))
+        let pending = PendingSend(randomId: "ios-1", channelId: "c1", content: "hello", mentions: [], state: .sending, createdAt: copy.createdDate ?? Date())
+        let entries = ChatTimeline.entries(messages: [copy], pending: [pending], currentUserId: "u-1", localSends: ["ios-1"])
+        let rows = entries.filter { if case .date = $0.kind { false } else { true } }
+        #expect(rows.map(\.id) == ["p:ios-1"])
+        #expect(Set(entries.map(\.id)).count == entries.count)
+    }
+
+    @Test func timelineMemoRebuildsWhenLocalSendsChange() {
+        let memo = TimelineMemo()
+        let copy = makeMessage(messageJSON(id: "m2", seq: 2, senderId: "u-1", randomId: "ios-1"))
+        #expect(memo.entries(messages: [copy], pending: [], currentUserId: "u-1").last?.id == "m:m2")
+        #expect(memo.entries(messages: [copy], pending: [], currentUserId: "u-1", localSends: ["ios-1"]).last?.id == "p:ios-1")
+        #expect(memo.builds == 2)
+    }
+
+    @Test func pendingSendCarriesItsLocalFiles() async {
+        let core = TestCore(session: sampleSession())
+        core.server.on("GET messages/channel/c1", .json(200, pageJSON([])))
+        let store = conversationStore(core)
+        await store.start()
+        let image = MessageAttachment(id: "local:a", filename: "IMG_1.jpeg", mimeType: "image/jpeg", sizeBytes: 10, width: 1200, height: 900)
+        let file = MessageAttachment(id: "local:b", filename: "notes.pdf", mimeType: "application/pdf", sizeBytes: 20)
+        _ = store.enqueue("", hasAttachments: true, attachmentNames: ["IMG_1.jpeg", "notes.pdf"], attachments: [image, file])
+        let pending = store.pending.first
+        #expect(pending?.attachments.map(\.id) == ["local:a", "local:b"])
+        #expect(pending?.attachments.first?.isImage == true)
+        #expect(pending?.attachments.first?.width == 1200)
+    }
+
+    @Test func threadReplyMovingIntoTheRepliesStoreKeepsItsFiles() {
+        let item = PendingSend(
+            randomId: "ios-2", channelId: "c1", content: "", mentions: [], state: .sending, createdAt: Date(),
+            attachmentNames: ["a.png"],
+            attachments: [MessageAttachment(id: "local:x", filename: "a.png", mimeType: "image/png")]
+        )
+        #expect(item.attachments.first?.id == "local:x")
+        #expect(item.attachments.first?.thumbnailUrl == nil)
+        #expect(item.attachments.first?.commentCount == 0)
+    }
+
+    @Test func sendingMarkSpinsOnlyAfterTwoSeconds() {
+        let start = Date(timeIntervalSince1970: 1_000)
+        #expect(PendingMark.spinnerWait(since: start, now: start) == 2)
+        #expect(abs(PendingMark.spinnerWait(since: start, now: start.addingTimeInterval(0.5)) - 1.5) < 0.0001)
+        #expect(PendingMark.spinnerWait(since: start, now: start.addingTimeInterval(2)) == 0)
+        #expect(PendingMark.spinnerWait(since: start, now: start.addingTimeInterval(9)) == 0)
+        #expect(PendingMark.spinnerWait(since: nil) == 2)
+    }
+
+    @Test func localPreviewKeepsTheImagesRatioAndCapsItsSide() throws {
+        let preview = try #require(LocalSendImages.preview(pngData(width: 2000, height: 1500)))
+        #expect(max(preview.size.width * preview.scale, preview.size.height * preview.scale) <= 960)
+        #expect(abs(preview.size.width / preview.size.height - 4.0 / 3.0) < 0.01)
+        let small = try #require(LocalSendImages.preview(pngData(width: 300, height: 600)))
+        #expect(small.size.width * small.scale == 300 && small.size.height * small.scale == 600)
+        #expect(LocalSendImages.preview(Data("not an image".utf8)) == nil)
+    }
+
+    @Test func uploadedFilesDrawTheSameLocalImage() throws {
+        let composer = ComposerModel()
+        composer.attachments = [
+            .init(filename: "IMG_1.png", mimeType: "image/png", data: pngData(width: 1200, height: 900), thumbnail: nil, state: .uploaded("att-1")),
+            .init(filename: "notes.pdf", mimeType: "application/pdf", data: Data("pdf".utf8), thumbnail: nil, state: .uploaded("att-2")),
+        ]
+        let files = composer.localAttachments()
+        #expect(files.map(\.id) == composer.attachments.map(\.localId))
+        #expect(files.allSatisfy { LocalSendImages.isLocal($0.id) })
+        #expect(files[0].width == 960 && files[0].height == 720)
+        #expect(files[1].width == nil && files[1].sizeBytes == 3)
+        let local = try #require(LocalSendImages.shared.image(for: files[0].id))
+        #expect(LocalSendImages.shared.image(for: files[1].id) == nil)
+        composer.aliasUploads()
+        // The server's id is the same image: the sent row neither downloads nor resizes it.
+        #expect(LocalSendImages.shared.image(for: "att-1") === local)
+        #expect(LocalSendImages.shared.image(for: "att-2") == nil)
+    }
+
+    @Test func localImagesKeepTheNewestSixty() {
+        let store = LocalSendImages()
+        let image = UIImage()
+        for index in 0..<61 { store.set(image, for: "local:\(index)") }
+        #expect(store.image(for: "local:0") == nil)
+        #expect(store.image(for: "local:1") != nil)
+        #expect(store.image(for: "local:60") != nil)
+        store.alias("att-9", to: "local:60")
+        #expect(store.image(for: "att-9") != nil)
+        #expect(store.image(for: "local:1") == nil)
+        store.alias("att-x", to: "local:missing")
+        #expect(store.image(for: "att-x") == nil)
+    }
+}

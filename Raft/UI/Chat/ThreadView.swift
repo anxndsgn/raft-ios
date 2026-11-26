@@ -292,7 +292,7 @@ struct ThreadView: View {
         didScroll = true
         if let focus = replies.focusMessageId {
             // 29c: hidden until it has landed, then shown with the highlight on (as ChatView).
-            let id = "m:\(focus)"
+            let id = replyEntries(messages: replies.messages, pending: replies.pending).entryId(forMessage: focus)
             landing = true
             targetFrame = nil
             landingTarget = id
@@ -312,7 +312,7 @@ struct ThreadView: View {
         }
         try? await Task.sleep(for: .milliseconds(120))
         if let marker = replies.unreadMarkerSeq, let first = replies.messages.first(where: { ($0.seq ?? 0) > marker }), first.id != replies.messages.first?.id {
-            position.scrollTo(id: "m:\(first.id)", anchor: .top)
+            position.scrollTo(id: replyEntries(messages: replies.messages, pending: replies.pending).entryId(forMessage: first.id), anchor: .top)
         } else if replies.messages.count > 4 {
             holdsBottom = true
             if geometry.contentHeight > geometry.visible { position.scrollTo(y: geometry.maxTop) }
@@ -375,38 +375,53 @@ struct ThreadView: View {
     }
 
     @ViewBuilder private func entryView(_ entry: ChatEntry, first: Bool) -> some View {
-        switch entry.kind {
-        case .date(let text):
-            DateLine(text: text).padding(.top, first ? 0 : 16)
-        case .system(let message), .taskHandoff(let message, _):
-            SystemMessageRow(message: message)
-                .landingFrame(landingTarget == entry.id) { targetFrame = $0 }
-                .padding(.top, first ? 0 : 16)
-        case .message(let message, let continuation):
-            let row = ChatRows.row(message, directory: workspace.directory, currentUserId: workspace.currentUserId, thread: nil)
+        // One view for a reply and this device's pending one (as `ChatView.entryView`): the
+        // server's copy of a send keeps the entry id and turns the same row sent in place.
+        if let item = replyRow(entry) {
             MessageRowView(
-                row: row,
+                row: item.row,
                 context: context,
-                continuation: continuation,
+                continuation: item.continuation,
                 showsAddReaction: !isPreview,
                 highlighted: interactions.highlightedId == entry.id,
-                interactive: !message.isDeleted,
-                actions: replyActions(row, message)
+                interactive: !item.deleted,
+                actions: item.actions
             )
             .accessibilityFocused($focusedEntry, equals: entry.id)
             .landingFrame(landingTarget == entry.id) { targetFrame = $0 }
-            .padding(.top, first ? 0 : (continuation ? 6 : 16))
+            .padding(.top, first ? 0 : (item.continuation ? 6 : 16))
+            .transition(entry.isLocalSend ? .sentRow : .identity)
+        } else {
+            switch entry.kind {
+            case .date(let text):
+                DateLine(text: text).padding(.top, first ? 0 : 16)
+            case .system(let message), .taskHandoff(let message, _):
+                SystemMessageRow(message: message)
+                    .landingFrame(landingTarget == entry.id) { targetFrame = $0 }
+                    .padding(.top, first ? 0 : 16)
+            case .message, .pending:
+                EmptyView()
+            }
+        }
+    }
+
+    private func replyRow(_ entry: ChatEntry) -> (row: MessageRowModel, continuation: Bool, deleted: Bool, actions: MessageRowActions)? {
+        switch entry.kind {
+        case .message(let message, let continuation):
+            let row = ChatRows.row(message, directory: workspace.directory, currentUserId: workspace.currentUserId, thread: nil)
+            return (row, continuation, message.isDeleted, replyActions(row, message))
         case .pending(let pending, let continuation):
             let row = ChatRows.row(pending, me: me)
-            MessageRowView(row: row, context: context, continuation: continuation, actions: pendingActions(row, pending))
-                .padding(.top, first ? 0 : (continuation ? 6 : 16))
+            return (row, continuation, false, pendingActions(row, pending))
+        default:
+            return nil
         }
     }
 
     /// Replies with their date lines; the first line goes when it is the parent's day (the
     /// "N replies" line already separates them).
     private func replyEntries(messages: [Message], pending: [PendingSend], early: Bool = false) -> [ChatEntry] {
-        var list = (early ? earlyTimeline : replyTimeline).entries(messages: messages, pending: pending, currentUserId: workspace.currentUserId)
+        var list = (early ? earlyTimeline : replyTimeline).entries(messages: messages, pending: pending, currentUserId: workspace.currentUserId, localSends: early ? [] : (replies?.localSendIds ?? []))
         if let first = list.first, case .date = first.kind,
            let parentDate = store.parent?.createdDate,
            let firstDate = messages.first?.createdDate ?? pending.first?.createdAt,
@@ -458,19 +473,26 @@ struct ThreadView: View {
             return
         }
         let draft = composer
-        composer = ComposerModel()
+        let files = draft.localAttachments()
         sendTick += 1
         // The row shows on the tap, marked as sending; thread creation, uploads and the request
-        // follow.
-        guard let randomId = store.enqueueReply(
-            draft.text,
-            mentions: draft.resolvedMentions,
-            hasAttachments: !draft.attachments.isEmpty,
-            attachmentNames: draft.attachments.map(\.filename)
-        ) else { return }
+        // follow. One S transaction (send-flow b6 #5), as in `ChatView.send`.
+        var sent: String?
+        withAnimation(.raftSend) {
+            composer = ComposerModel()
+            sent = store.enqueueReply(
+                draft.text,
+                mentions: draft.resolvedMentions,
+                hasAttachments: !draft.attachments.isEmpty,
+                attachmentNames: draft.attachments.map(\.filename),
+                attachments: files
+            )
+        }
+        guard let randomId = sent else { return }
         Task {
             await revealLatest()
             await draft.waitForUploads()
+            draft.aliasUploads()
             await store.deliverReply(randomId, attachmentIds: draft.uploadedIds)
             replies?.isVisible = scenePhase == .active
             await revealLatest()

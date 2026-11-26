@@ -28,6 +28,19 @@ struct MessageAttachment: Sendable, Hashable, Decodable, Identifiable {
     }
 
     var isImage: Bool { mimeType.lowercased().hasPrefix("image/") }
+
+    /// A file as this device sends it (the pending row draws it before the server has it).
+    init(id: String, filename: String, mimeType: String, sizeBytes: Int64 = 0, width: Int? = nil, height: Int? = nil) {
+        self.id = id
+        self.filename = filename
+        self.mimeType = mimeType
+        self.sizeBytes = sizeBytes
+        self.width = width
+        self.height = height
+        thumbnailUrl = nil
+        rasterPreviewUrl = nil
+        commentCount = 0
+    }
 }
 
 struct MessageReaction: Sendable, Hashable, Decodable {
