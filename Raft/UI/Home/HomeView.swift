@@ -20,6 +20,9 @@ struct HomeView: View {
     private var server: AuthServer? { model.servers.selectedServer }
 
     var body: some View {
+        #if RAFT_PERF
+        let _ = PerfMonitor.count("home")
+        #endif
         ScrollView {
             content
                 .animation(.easeInOut(duration: 0.2), value: list.phase)
@@ -52,6 +55,9 @@ struct HomeView: View {
         .onAppear {
             relayout()
             MessageSearchZoom.namespace = searchZoom
+            #if RAFT_PERF
+            PerfMonitor.shared.prime()
+            #endif
         }
         .newMessageSheet(isPresented: $showsNewMessage)
         .onChange(of: list.phase) { relayout() }
