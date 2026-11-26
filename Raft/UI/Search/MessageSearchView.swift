@@ -61,7 +61,7 @@ struct HomeSearchToolbarItems: ToolbarContent {
 /// Puts a view behind Home's search glyph so the tap can find where the button is on screen.
 private struct SearchZoomAnchor: UIViewRepresentable {
     func makeUIView(context: Context) -> UIView {
-        let view = UIView()
+        let view = AnchorView()
         view.isUserInteractionEnabled = false
         view.backgroundColor = .clear
         MessageSearchZoom.anchor = view
@@ -70,6 +70,72 @@ private struct SearchZoomAnchor: UIViewRepresentable {
 
     func updateUIView(_ view: UIView, context: Context) {
         MessageSearchZoom.anchor = view
+    }
+
+    final class AnchorView: UIView {
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if let window { SearchPagePrewarm.schedule(in: window) }
+        }
+    }
+}
+
+/// The search page's header and hint built and drawn once, off screen, while Home is idle (about
+/// 55ms, 1s after Home first shows). Without it the first open in a process drew the page about
+/// 70ms later than the next ones (about 210ms after the tap instead of 140ms on the simulator):
+/// the zoom's card had filled the screen by then and showed blank until the page came.
+@MainActor
+enum SearchPagePrewarm {
+    private static var scheduled = false
+
+    static func schedule(in window: UIWindow) {
+        guard !scheduled else { return }
+        scheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak window] in
+            guard let window, window.windowScene?.activationState == .foregroundActive else {
+                scheduled = false
+                return
+            }
+            let host = UIHostingController(rootView: SearchPagePrewarmView())
+            host.view.backgroundColor = .clear
+            host.view.isUserInteractionEnabled = false
+            host.view.accessibilityElementsHidden = true
+            // Right of the screen: laid out and drawn, never seen.
+            host.view.frame = CGRect(x: window.bounds.width + 40, y: 0, width: window.bounds.width, height: 320)
+            window.addSubview(host.view)
+            host.view.layoutIfNeeded()
+            // Drawn in this turn's commit; gone after it.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { host.view.removeFromSuperview() }
+        }
+    }
+}
+
+private struct SearchPagePrewarmView: View {
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        ScrollView {
+            Text(verbatim: "Search messages")
+                .raftFont(.preview)
+                .foregroundStyle(Color.raftTextTertiary)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 150)
+        }
+        .scrollEdgeEffectStyle(.soft, for: .top)
+        .background(Color.raftCanvasWarm)
+        .safeAreaBar(edge: .top, spacing: 0) {
+            SearchHeader(
+                text: $text,
+                prompt: L10n.t("ios_search_messages_prompt", "Search messages"),
+                focus: $focused,
+                submit: {},
+                close: {},
+                fieldIdentifier: "search-prewarm",
+                top: 12
+            )
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -796,16 +862,26 @@ private struct SearchFieldSurface: ViewModifier {
 /// frame and corner radius on one spring (0.35s, no bounce): its top-right corner runs straight
 /// from the button's to the screen's, ending on the screen's corner radius. The button is hidden
 /// from the first frame.
-/// - Home's button starts it on the tap, as a card in the page's canvas color, before the page is
-///   built (that takes a few frames).
+/// - Home's button starts it on the tap, as a card before the page is built (that takes a few
+///   frames). The card starts looking like the button (its fill, a soft shadow and rim) and turns
+///   into the page's canvas on the same spring: in the canvas color all along it could not be told
+///   from Home's own canvas around the button, and only showed once it reached the list's rows.
 /// - The page, once in the stack, takes it over (`take(pageView:opened:)`): the card's own
 ///   animations, copied, carry on in a mask on the page and in a card under it, over a snapshot of
-///   Home; the page's content (the field, the placeholder) fades in over the last 40% of the time.
+///   Home; the page's content (the field, the placeholder) fades in over the last 40% of the way
+///   (by the spring's progress, not its time: the spring has covered most of the way by mid-time,
+///   and a fade on the clock left the full-screen card blank for a few frames).
 @MainActor
 final class SearchOpenZoomRun {
     static let duration: TimeInterval = 0.35
-    /// Where in the zoom (a fraction of `duration`) the page's content starts to fade in.
+    /// Where in the zoom (a fraction of the way) the page's content starts to fade in.
     static let fadeFrom = 0.6
+    /// The card's look at the start, the button's: its glass fill, shadow and rim.
+    private static let buttonFill = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.19, alpha: 1) : .white }
+    private static let buttonShadowOpacity: Float = 0.14
+    private static let buttonRim = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.12) : UIColor(white: 0, alpha: 0.08) }
+    /// The card's look at the end, the page's.
+    private static let pageFill = UIColor(Color.raftCanvasWarm)
 
     private let animator: UIViewPropertyAnimator
     private let card: UIView
@@ -835,9 +911,9 @@ final class SearchOpenZoomRun {
             ?? CGRect(x: glyph.midX - 22, y: glyph.midY - 22, width: 44, height: 44)
         let card = UIView(frame: start)
         card.isUserInteractionEnabled = false
-        card.backgroundColor = UIColor(Color.raftCanvasWarm)
         card.layer.cornerCurve = .continuous
         card.layer.cornerRadius = min(start.width, start.height) / 2
+        lookLikeButton(card, traits: anchor.traitCollection)
         host.addSubview(card)
         // The card is the button from here on (back when the zoom ends, under the page by then;
         // on Duo folded the button's rail is above the stack).
@@ -849,12 +925,15 @@ final class SearchOpenZoomRun {
         animator.addAnimations {
             card.frame = host.bounds
             card.layer.cornerRadius = endRadius
+            card.backgroundColor = pageFill
         }
         animator.addCompletion { _ in
             card.removeFromSuperview()
             button?.alpha = buttonAlpha
         }
         animator.startAnimation()
+        // The shadow and the rim go on the same spring (UIKit does not animate them).
+        fadeButtonEdges(of: card)
         // Committed now: the zoom runs while the push builds the page.
         CATransaction.flush()
         let begin = CACurrentMediaTime()
@@ -866,7 +945,7 @@ final class SearchOpenZoomRun {
         PerfMonitor.shared.mark(String(format: "zoom_button x=%.1f y=%.1f w=%.1f h=%.1f r=%.1f", first.minX, first.minY, first.width, first.height, min(first.width, first.height) / 2) + " hidden=" + hidden)
         run.probe = SearchZoomProbe { [weak card] in
             guard let card, card.superview != nil, card.alpha > 0, let layer = card.layer.presentation() else { return nil }
-            return (card.superview!.convert(layer.frame, to: nil), layer.cornerRadius)
+            return (card.superview!.convert(layer.frame, to: nil), layer.cornerRadius, 0)
         }
         animator.addCompletion { [weak run] _ in run?.probe?.stop() }
         #endif
@@ -890,6 +969,74 @@ final class SearchOpenZoomRun {
             if let nav = visibleNavigationController(in: child) { return nav }
         }
         return controller as? UINavigationController
+    }
+
+    /// The button's look on `view` (the card at its start).
+    private static func lookLikeButton(_ view: UIView, traits: UITraitCollection) {
+        view.backgroundColor = buttonFill
+        view.layer.shadowColor = UIColor.black.cgColor
+        view.layer.shadowOpacity = buttonShadowOpacity
+        view.layer.shadowRadius = 6
+        view.layer.shadowOffset = CGSize(width: 0, height: 2)
+        view.layer.borderWidth = 0.5
+        view.layer.borderColor = buttonRim.resolvedColor(with: traits).cgColor
+    }
+
+    /// The shadow and rim of `view` fade on the spring its frame runs on (same begin time).
+    private static func fadeButtonEdges(of view: UIView) {
+        let layer = view.layer
+        let clear = UIColor.clear.cgColor
+        var edges: [(String, Any, Any)] = [("shadowOpacity", layer.shadowOpacity, Float(0))]
+        if let rim = layer.borderColor { edges.append(("borderColor", rim, clear)) }
+        layer.shadowOpacity = 0
+        layer.borderColor = clear
+        for (keyPath, fromValue, toValue) in edges {
+            guard let animation = spring(of: layer)?.copy() as? CABasicAnimation else { continue }
+            animation.keyPath = keyPath
+            animation.isAdditive = false
+            animation.fromValue = fromValue
+            animation.toValue = toValue
+            animation.byValue = nil
+            layer.add(animation, forKey: "searchOpen." + keyPath)
+        }
+    }
+
+    /// The spring the zoom runs on, as UIKit added it to `layer` (its position's).
+    private static func spring(of layer: CALayer) -> CASpringAnimation? {
+        for key in ["position", "bounds", "bounds.size", "cornerRadius"] {
+            if let spring = layer.animation(forKey: key) as? CASpringAnimation { return spring }
+        }
+        return (layer.animationKeys() ?? []).lazy.compactMap { layer.animation(forKey: $0) as? CASpringAnimation }.first
+    }
+
+    /// The page's content fading in over the last part of the way (`fadeFrom` on): keyframes on
+    /// the spring's progress. Nil when the spring is not one it can follow (no bounce).
+    private static func contentFade(following spring: CASpringAnimation?, begin: CFTimeInterval) -> CAAnimation? {
+        guard let spring, spring.mass > 0, spring.stiffness > 0 else { return nil }
+        let omega = (spring.stiffness / spring.mass).squareRoot()
+        let ratio = spring.damping / (2 * (spring.stiffness * spring.mass).squareRoot())
+        guard abs(ratio - 1) < 0.05 else { return nil }
+        // Critically damped from rest: progress 1 − (1 + ωt)·e^(−ωt), t in the spring's own time.
+        let speed = Double(spring.speed == 0 ? 1 : spring.speed)
+        let steps = 48
+        var values: [NSNumber] = []
+        var times: [NSNumber] = []
+        for step in 0...steps {
+            let fraction = Double(step) / Double(steps)
+            let t = fraction * duration * speed
+            let progress = 1 - (1 + omega * t) * exp(-omega * t)
+            let opacity = step == steps ? 1 : min(max((progress - fadeFrom) / (1 - fadeFrom), 0), 1)
+            values.append(NSNumber(value: opacity))
+            times.append(NSNumber(value: fraction))
+        }
+        let fade = CAKeyframeAnimation(keyPath: "opacity")
+        fade.values = values
+        fade.keyTimes = times
+        fade.calculationMode = .linear
+        fade.beginTime = spring.beginTime == 0 ? begin : spring.beginTime
+        fade.duration = duration
+        fade.fillMode = .backwards
+        return fade
     }
 
     /// The button's glass circle around the glyph: its outermost ancestor about a bar button's
@@ -926,9 +1073,9 @@ final class SearchOpenZoomRun {
         // masked page (the field) shows what is behind the page, which would otherwise be Home.
         let backing = UIView(frame: container.convert(current, from: host))
         backing.isUserInteractionEnabled = false
-        backing.backgroundColor = card.backgroundColor
         backing.layer.cornerCurve = .continuous
         backing.layer.cornerRadius = radius
+        Self.lookLikeButton(backing, traits: pageView.traitCollection)
         container.insertSubview(backing, belowSubview: pageView)
         let mask = UIView(frame: pageView.convert(current, from: host))
         mask.backgroundColor = .black
@@ -939,12 +1086,20 @@ final class SearchOpenZoomRun {
         // The card's own animations, where they are: one curve from the button to the screen. They
         // fit the mask and the backing as they are when those end where the card ends (the page
         // fills the navigation controller's view, as it does).
+        let spring = Self.spring(of: card.layer)
         let keys = card.layer.animationKeys() ?? []
         if !keys.isEmpty, pageEnd.origin == .zero, backingEnd.origin == .zero, pageEnd.size == host.bounds.size {
             for (view, end) in [(mask, pageEnd), (backing, backingEnd)] {
                 view.frame = end
                 view.layer.cornerRadius = endRadius
+                if view === backing {
+                    backing.backgroundColor = Self.pageFill
+                    backing.layer.shadowOpacity = 0
+                    backing.layer.borderColor = UIColor.clear.cgColor
+                }
                 for key in keys {
+                    // The mask only needs the shape.
+                    if view === mask, key == "backgroundColor" || key.hasPrefix("searchOpen.") { continue }
                     guard let animation = card.layer.animation(forKey: key)?.copy() as? CAAnimation else { continue }
                     if animation.beginTime == 0 { animation.beginTime = begin }
                     view.layer.add(animation, forKey: key)
@@ -954,7 +1109,10 @@ final class SearchOpenZoomRun {
             card.alpha = 0
         } else {
             // Otherwise from where the card is, on the time left.
+            backing.layer.backgroundColor = card.layer.presentation()?.backgroundColor ?? card.layer.backgroundColor
             card.removeFromSuperview()
+            backing.layer.shadowOpacity = 0
+            backing.layer.borderWidth = 0
             let enabled = UIView.areAnimationsEnabled
             UIView.setAnimationsEnabled(true)
             animator.addAnimations { [endRadius] in
@@ -962,24 +1120,28 @@ final class SearchOpenZoomRun {
                     view.frame = end
                     view.layer.cornerRadius = endRadius
                 }
+                backing.backgroundColor = Self.pageFill
             }
             UIView.setAnimationsEnabled(enabled)
         }
 
-        // The page's content fades in over the last 40% of the zoom (partway in already when the
-        // page came late).
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 0
-        fade.toValue = 1
-        fade.beginTime = begin + Self.duration * Self.fadeFrom
-        fade.duration = Self.duration * (1 - Self.fadeFrom)
-        fade.fillMode = .backwards
+        // The page's content fades in over the last 40% of the way (partway in already when the
+        // page came late); on the clock when the spring is not one it can follow.
+        let fade = Self.contentFade(following: spring, begin: begin) ?? {
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0
+            fade.toValue = 1
+            fade.beginTime = begin + Self.duration * Self.fadeFrom
+            fade.duration = Self.duration * (1 - Self.fadeFrom)
+            fade.fillMode = .backwards
+            return fade
+        }()
         pageView.layer.add(fade, forKey: "searchOpenFade")
 
         #if RAFT_PERF
-        probe?.target = { [weak backing, weak container] in
+        probe?.target = { [weak backing, weak container, weak pageView] in
             guard let backing, let container, let layer = backing.layer.presentation() else { return nil }
-            return (container.convert(layer.frame, to: nil), layer.cornerRadius)
+            return (container.convert(layer.frame, to: nil), layer.cornerRadius, pageView?.layer.presentation()?.opacity ?? 1)
         }
         #endif
         #if RAFT_PERF
@@ -1012,10 +1174,11 @@ final class SearchOpenZoomRun {
 /// Logs the zoom's rect (window points) and corner radius on every frame the main thread draws.
 @MainActor
 final class SearchZoomProbe: NSObject {
-    var target: () -> (CGRect, CGFloat)?
+    /// The rect (window points), its corner radius, and the page content's opacity.
+    var target: () -> (CGRect, CGFloat, Float)?
     private var link: CADisplayLink?
 
-    init(target: @escaping () -> (CGRect, CGFloat)?) {
+    init(target: @escaping () -> (CGRect, CGFloat, Float)?) {
         self.target = target
         super.init()
         let link = CADisplayLink(target: self, selector: #selector(tick))
@@ -1031,8 +1194,8 @@ final class SearchZoomProbe: NSObject {
     }
 
     @objc private func tick() {
-        guard let (rect, radius) = target() else { return }
-        PerfMonitor.shared.mark(String(format: "zoom_rect x=%.1f y=%.1f w=%.1f h=%.1f r=%.1f", rect.minX, rect.minY, rect.width, rect.height, radius))
+        guard let (rect, radius, content) = target() else { return }
+        PerfMonitor.shared.mark(String(format: "zoom_rect x=%.1f y=%.1f w=%.1f h=%.1f r=%.1f a=%.2f", rect.minX, rect.minY, rect.width, rect.height, radius, content))
     }
 }
 #endif
