@@ -38,6 +38,8 @@ struct ThreadView: View {
     /// when their messages change, not on every evaluation of this page.
     @State private var replyTimeline = TimelineMemo()
     @State private var earlyTimeline = TimelineMemo()
+    /// The typing rows and the replies that take their place (build 6 §6).
+    @State private var typingHandoff = TypingHandoff()
     @State private var geometry = StreamGeometry()
     /// More than a screen from the end: the jump-to-latest button shows.
     @State private var farFromEnd = false
@@ -136,6 +138,8 @@ struct ThreadView: View {
             .scrollTargetLayout()
             .coordinateSpace(name: AnchoredLanding.space)
             .padding(.bottom, 12)
+            // Typing rows, others' replies and a streamed reply's growth push in on S (build 6 §6).
+            .animation(.streamPush, value: StreamMotionKey(slots: typingHandoff.slots, messages: replies?.messages ?? [], currentUserId: workspace.currentUserId))
             // Never hidden past `revealed` (`AnchoredLanding.revealDeadline` after the replies arrive).
             .opacity((landing || (opening && startsAtBottom && !reachedBottom)) && !revealed ? 0 : 1)
         }
@@ -161,7 +165,7 @@ struct ThreadView: View {
         .defaultScrollAnchor(.top, for: .alignment)
         // Short content sits at the top (alignment): kept there as it grows. Pinning its bottom
         // instead pushed the parent up out of sight for a few frames when a reply was added.
-        .defaultScrollAnchor(((edges.atBottom && edges.overflows) || holdingForOlder) ? .bottom : .top, for: .sizeChanges)
+        .defaultScrollAnchor(((holdsBottom && edges.overflows) || holdingForOlder) ? .bottom : .top, for: .sizeChanges)
         .scrollDismissesKeyboard(.interactively)
         .onScrollGeometryChange(for: StreamEdges.self) { geometry in
             StreamEdges(
@@ -188,9 +192,9 @@ struct ThreadView: View {
                 touches += 1
                 holdsBottom = false
                 opening = false
-            } else if phase == .idle, old == .interacting || old == .decelerating {
-                // The user's scroll came to rest: held again when it rests at the bottom.
-                holdsBottom = edges.atBottom && edges.overflows && !landing
+            } else if phase == .idle, old == .interacting || old == .decelerating || old == .animating {
+                // A scroll came to rest: held again when it rests pinned (build 6 §2).
+                holdsBottom = edges.overflows && !landing && BottomPin.isPinned(top: geometry.top, endTop: geometry.maxTop, overflows: true)
             }
         }
         .onChange(of: edges.nearTop) { loadOlderIfNeeded() }
@@ -219,18 +223,6 @@ struct ThreadView: View {
         .sensoryFeedback(.impact(weight: .light), trigger: joinFlow.tapTick)
         .sensoryFeedback(.success, trigger: joinFlow.successTick)
         .sensoryFeedback(.error, trigger: joinFlow.errorTick)
-        // The keyboard and the composer's collapse/expand change the bottom inset together;
-        // the bottom anchor can overshoot past the last message. Re-pin when it was at the bottom.
-        .onChange(of: composerFocused) {
-            guard edges.atBottom else { return }
-            Task {
-                try? await Task.sleep(for: .milliseconds(380))
-                // By id: `scrollTo(edge:)` is a no-op here, the position still reads as "bottom".
-                if let last = replies.flatMap({ replyEntries(messages: $0.messages, pending: $0.pending).last?.id }) {
-                    withAnimation(.smooth(duration: 0.2)) { position.scrollTo(id: last, anchor: .bottom) }
-                }
-            }
-        }
         .task {
             await store.start()
             replies?.isVisible = scenePhase == .active
@@ -277,9 +269,8 @@ struct ThreadView: View {
         // Older messages loading above keep the bottom too (the size-change anchor is the bottom then).
         guard holdsBottom, scrollIdle, !landing, store.phase == .loaded,
               new.visible > 0, new.contentHeight > new.visible else { return }
-        // Once open, a change of the visible height alone (the keyboard, the composer growing) is
-        // left to the animated re-pin on focus.
-        guard opening || new.contentHeight != old.contentHeight || new.visible == old.visible else { return }
+        // A change of the visible height alone (the keyboard, the composer's height) is held too:
+        // the bottom size-change anchor moves the end with it, and this only corrects what it left.
         let target = new.maxTop
         guard abs(new.top - target) >= 0.5 else { return }
         position.scrollTo(y: target)
@@ -354,8 +345,12 @@ struct ThreadView: View {
             if let replies {
                 if replies.isLoadingOlder { LoadingOlderRow() }
                 let entries = replyEntries(messages: replies.messages, pending: replies.pending)
-                ForEach(entries) { entry in
-                    entryView(entry, first: entry.id == entries.first?.id)
+                ForEach(streamItems(entries, replies: replies)) { item in
+                    if TypingHandoff.isTypingId(item.id) {
+                        typingItem(item, entries: entries)
+                    } else if let entry = item.entry {
+                        entryView(entry, first: entry.id == entries.first?.id)
+                    }
                 }
             }
             // Replies sent while the thread is being created (it has no store yet).
@@ -365,13 +360,32 @@ struct ThreadView: View {
                     entryView(entry, first: entry.id == entries.first?.id)
                 }
             }
-            if let replies {
-                if !replies.typingAgentIds.isEmpty {
-                    TypingRow(personas: replies.typingAgentIds.map { workspace.directory.persona(type: "agent", id: $0, name: nil) })
-                        .padding(.top, 6)
-                }
-            }
         }
+    }
+
+    /// The replies and the typing rows, a reply under its typing row's id (`TypingHandoff`).
+    private func streamItems(_ entries: [ChatEntry], replies: ConversationStore) -> [StreamItem] {
+        let tail = replies.messages.suffix(8).map { (entryId: "m:\($0.id)", agentId: $0.senderType == "agent" ? Optional($0.senderId) : nil) }
+        typingHandoff.update(typing: replies.typingAgentIds, messages: Array(tail))
+        return StreamItem.items(entries, handoff: typingHandoff)
+    }
+
+    @ViewBuilder private func typingItem(_ item: StreamItem, entries: [ChatEntry]) -> some View {
+        let agentId = item.slot?.agentId
+        TypingSlotItem(
+            slot: item.slot,
+            persona: agentId.map { workspace.directory.persona(type: "agent", id: $0, name: nil) },
+            continuation: agentId.map { typingContinues($0, entries: entries) } ?? false,
+            reply: { if let entry = item.entry { entryView(entry, first: entry.id == entries.first?.id) } },
+            hasReply: item.entry != nil
+        )
+    }
+
+    private func typingContinues(_ agentId: String, entries: [ChatEntry]) -> Bool {
+        guard case .message(let message, _)? = entries.last?.kind, message.senderType == "agent", message.senderId == agentId,
+              let date = message.createdDate else { return false }
+        let age = Date().timeIntervalSince(date)
+        return age >= 0 && age < 300 && Calendar.current.isDateInToday(date)
     }
 
     @ViewBuilder private func entryView(_ entry: ChatEntry, first: Bool) -> some View {
@@ -518,17 +532,39 @@ struct ThreadView: View {
     /// parent up out of sight for a few frames). At the end already: held there, by offset (the
     /// hold follows the content's height). Not an animated `scrollTo(edge: .bottom)`: the edge
     /// was resolved on the lazy rows' estimated height, past the end, and the list blanked or
-    /// stood a screen up before coming back down. Further up: the jump to latest.
+    /// stood a screen up before coming back down. Scrolled up: within 1.5 screens on S, further
+    /// put on the end at once (build 6 §3).
     private func revealLatest() async {
         await Task.yield()
-        switch SendScroll.action(holdsBottom: holdsBottom, atBottom: edges.atBottom, overflows: edges.overflows) {
+        let distance = geometry.maxTop - geometry.top
+        let pinned = holdsBottom || BottomPin.isPinned(top: geometry.top, endTop: geometry.maxTop, overflows: true)
+        switch SendScroll.action(pinned: pinned, distance: distance, visible: geometry.visible, overflows: edges.overflows) {
+        case .smooth:
+            holdsBottom = false
+            let touches = touches
+            withAnimation(.streamPush) { position.scrollTo(y: geometry.maxTop) }
+            try? await Task.sleep(for: .milliseconds(320))
+            guard self.touches == touches else { return }
+            holdsBottom = true
+            if geometry.contentHeight > geometry.visible, abs(geometry.top - geometry.maxTop) >= 0.5 {
+                position.scrollTo(y: geometry.maxTop)
+            }
         case .hold:
             holdsBottom = true
             if scrollIdle, geometry.contentHeight > geometry.visible, abs(geometry.top - geometry.maxTop) >= 0.5 {
                 position.scrollTo(y: geometry.maxTop)
             }
         case .jump:
-            scrollToLatest()
+            // Far up: on the end at once, no older replies passing by (build 6 §3), then held.
+            guard let last = replies.flatMap({ replyEntries(messages: $0.messages, pending: $0.pending).last?.id }) else { return }
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { position.scrollTo(id: last, anchor: .bottom) }
+            holdsBottom = true
+            try? await Task.sleep(for: .milliseconds(34))
+            if scrollIdle, geometry.contentHeight > geometry.visible, abs(geometry.top - geometry.maxTop) >= 0.5 {
+                position.scrollTo(y: geometry.maxTop)
+            }
         case .none:
             break
         }

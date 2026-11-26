@@ -113,6 +113,8 @@ final class ConversationStore {
     @ObservationIgnored let markReadCoalescer = Coalescer(delay: .seconds(1))
     @ObservationIgnored private var typingEntries: [String: TypingEntry] = [:]
     @ObservationIgnored private var typingPrune: Task<Void, Never>?
+    @ObservationIgnored private var updateThrottle = UpdateThrottle()
+    @ObservationIgnored private var deferredUpdates: [String: Message] = [:]
     @ObservationIgnored private var markingRead = false
 
     private struct TypingEntry {
@@ -279,8 +281,24 @@ final class ConversationStore {
 
     /// `message:updated` / `thread:reply_updated`: the new copy replaces the held one (edits,
     /// reactions, retractions — a deleted message keeps its row with `deletedAt`).
+    ///
+    /// A message whose text keeps changing (a streamed reply) is applied at most 10 times a second
+    /// (`UpdateThrottle`); the latest copy waits for its turn, an update of anything else goes at once.
     func applyUpdate(_ message: Message) {
         guard let index = messages.firstIndex(where: { $0.id == message.id }) else { return }
+        let streamed = message.content != messages[index].content && !message.isDeleted
+        if streamed, let wait = updateThrottle.admit(message.id, at: now()) {
+            let scheduled = deferredUpdates[message.id] != nil
+            deferredUpdates[message.id] = message
+            guard !scheduled else { return }
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(wait))
+                guard let self, let latest = self.deferredUpdates.removeValue(forKey: message.id) else { return }
+                self.applyUpdate(latest)
+            }
+            return
+        }
+        deferredUpdates[message.id] = nil
         var updated = message
         if updated.channelId == nil { updated.channelId = messages[index].channelId }
         if updated.seq == nil { updated.seq = messages[index].seq }
@@ -323,11 +341,20 @@ final class ConversationStore {
         if typing.isStart {
             let startedAt = typingEntries[key]?.startedAt ?? current
             typingEntries[key] = TypingEntry(agentId: typing.agentId, startedAt: startedAt, deadline: typing.deadline(now: current))
-        } else {
-            typingEntries[key] = nil
+        } else if let entry = typingEntries[key] {
+            // The reply usually follows the end of its call: the line stays a moment for it to
+            // take its place (`TypingHandoff`), unless another call of the agent still shows it.
+            if typingEntries.contains(where: { $0.key != key && $0.value.agentId == entry.agentId }) {
+                typingEntries[key] = nil
+            } else {
+                typingEntries[key]?.deadline = min(entry.deadline, current.addingTimeInterval(Self.typingLinger))
+            }
         }
         publishTyping()
     }
+
+    /// How long an ended typing line stays for the reply to replace it.
+    static let typingLinger: TimeInterval = 2
 
     /// Drops lines past their deadline.
     func pruneTyping() {
