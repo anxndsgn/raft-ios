@@ -18,6 +18,12 @@ release:
       -project Raft.xcodeproj \
       -scheme Raft \
       -archivePath .airbuild/artifacts/Raft.xcarchive
+
+    # Crash reports need the app's dSYM in the archive (AirFeedback symbolication).
+    if [ ! -d .airbuild/artifacts/Raft.xcarchive/dSYMs/Raft.app.dSYM ]; then
+      echo "error: the archive has no Raft.app.dSYM" >&2
+      exit 1
+    fi
   artifact:
     path: .airbuild/artifacts/Raft.xcarchive
 
