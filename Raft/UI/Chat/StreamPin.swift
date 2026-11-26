@@ -245,3 +245,63 @@ struct UpdateThrottle {
         return nil
     }
 }
+
+/// The one place the held stream's end is corrected from its geometry (build 6 §2, the Duo
+/// composer freeze). The target is always the laid-out end's offset (`endTop`); the last row is
+/// asked for by id only while the end is not laid out (no target yet), never as a second opinion
+/// on a known end: the offset hold and a by-id re-anchor 12pt apart undid each other forever.
+///
+/// An offset request that lands somewhere else (the scroll view resolved it past the end) is not
+/// asked again from where it landed: until the target or the position changes otherwise, the
+/// stream stays put instead of asking for the same thing in every layout pass.
+struct EndHold {
+    enum Correction: Equatable {
+        case offset(CGFloat)
+        case lastRow
+    }
+
+    private var requested: CGFloat?
+    private var unreachable: (target: CGFloat, landed: CGFloat)?
+    private var askedLastRow = false
+
+    /// `target`: the visible-top content y that puts the end on the composer; nil while the end
+    /// is not laid out.
+    mutating func correction(top: CGFloat, target: CGFloat?) -> Correction? {
+        guard let target else {
+            requested = nil
+            guard !askedLastRow else { return nil }
+            askedLastRow = true
+            return .lastRow
+        }
+        askedLastRow = false
+        if let requested {
+            self.requested = nil
+            // The first reading after a request is where it landed.
+            if abs(requested - target) < 0.5, abs(top - target) >= 0.5 { unreachable = (target, top) }
+        }
+        guard abs(top - target) >= 0.5 else {
+            unreachable = nil
+            return nil
+        }
+        if let unreachable, abs(unreachable.target - target) < 0.5, abs(unreachable.landed - top) < 0.5 { return nil }
+        requested = target
+        return .offset(target)
+    }
+
+    /// A request made outside `correction` (the settle on the bar, measured on screen): skipped
+    /// when that target already landed here instead; else remembered like one of its own.
+    mutating func mayRequest(top: CGFloat, target: CGFloat) -> Bool {
+        if let unreachable, abs(unreachable.target - target) < 0.5, abs(unreachable.landed - top) < 0.5 { return false }
+        requested = target
+        return true
+    }
+
+    /// The user took the stream (or it was put somewhere on purpose): start afresh.
+    mutating func reset() { self = EndHold() }
+}
+
+/// `EndHold` kept by reference: written from the scroll handlers without evaluating the page.
+@MainActor
+final class EndHoldBox {
+    var hold = EndHold()
+}

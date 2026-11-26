@@ -41,6 +41,10 @@ struct ThreadView: View {
     /// The typing rows and the replies that take their place (build 6 §6).
     @State private var typingHandoff = TypingHandoff()
     @State private var geometry = StreamGeometry()
+    /// The hold's own scrolls, a few per run-loop turn (`ScrollCorrectionGate`).
+    @State private var corrections = ScrollCorrectionGate()
+    /// The held end's corrections (`EndHold`), by reference.
+    @State private var endHold = EndHoldBox()
     /// More than a screen from the end: the jump-to-latest button shows.
     @State private var farFromEnd = false
     @State private var landingTarget: String?
@@ -190,6 +194,7 @@ struct ThreadView: View {
             scrollIdle = phase == .idle
             if phase == .interacting {
                 touches += 1
+                endHold.hold.reset()
                 holdsBottom = false
                 opening = false
             } else if phase == .idle, old == .interacting || old == .decelerating || old == .animating {
@@ -271,8 +276,7 @@ struct ThreadView: View {
               new.visible > 0, new.contentHeight > new.visible else { return }
         // A change of the visible height alone (the keyboard, the composer's height) is held too:
         // the bottom size-change anchor moves the end with it, and this only corrects what it left.
-        let target = new.maxTop
-        guard abs(new.top - target) >= 0.5 else { return }
+        guard case .offset(let target)? = endHold.hold.correction(top: new.top, target: new.maxTop), corrections.allow() else { return }
         position.scrollTo(y: target)
     }
 

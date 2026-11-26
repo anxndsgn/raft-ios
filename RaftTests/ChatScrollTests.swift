@@ -133,3 +133,68 @@ struct UpdateThrottleTests {
         #expect(later == nil)
     }
 }
+
+/// One target for the held end (`EndHold`): the Duo composer freeze's geometry replayed (visible
+/// 166pt, content 1778pt, the end's offset 1611.3). The scroll view resolved the offset request
+/// 94pt past the end (1705.3); a by-id re-anchor put it 12pt short (1599.3); asked again and
+/// again, the two never agreed.
+@MainActor
+struct EndHoldTests {
+    /// The scroll view as it behaved in the trace: an offset request for the end, from anywhere
+    /// but the end, lands 94pt past it; the last row by id lands 12pt short.
+    struct DuoScrollView {
+        static let target: CGFloat = 1611.33
+        var top: CGFloat = 1705.33
+        var requests = 0
+
+        mutating func apply(_ correction: EndHold.Correction) {
+            requests += 1
+            switch correction {
+            case .offset(let y): top = abs(y - Self.target) < 0.5 ? 1705.33 : y
+            case .lastRow: top = 1599.33
+            }
+        }
+    }
+
+    @Test func theHoldAndTheSettleDoNotFightOverTheEnd() {
+        var view = DuoScrollView()
+        var hold = EndHold()
+        let visible: CGFloat = 166, maxTop: CGFloat = 1778 - 166
+        // Every layout pass: the hold, then (resting past the end) the settle; both on the end's
+        // offset. Before, the settle was a by-id re-anchor here and this never ended.
+        for _ in 0..<100 {
+            let before = view.top
+            if let correction = hold.correction(top: view.top, target: DuoScrollView.target) { view.apply(correction) }
+            if view.top > maxTop + visible / 2, hold.mayRequest(top: view.top, target: DuoScrollView.target) {
+                view.apply(.offset(DuoScrollView.target))
+            }
+            if view.top == before { break }
+        }
+        #expect(view.requests <= 2)
+    }
+
+    @Test func aRequestThatLandsIsNotRepeated() {
+        var hold = EndHold()
+        #expect(hold.correction(top: 1683, target: 1611) == .offset(1611))
+        #expect(hold.correction(top: 1611, target: 1611) == nil)
+        // Moved off again (the keyboard, an arrival): held again.
+        #expect(hold.correction(top: 1640, target: 1611) == .offset(1611))
+    }
+
+    @Test func anUnreachableTargetIsAskedAgainOnceSomethingChanges() {
+        var hold = EndHold()
+        #expect(hold.correction(top: 1683, target: 1611) == .offset(1611))
+        // It landed past the end: not asked again from there.
+        #expect(hold.correction(top: 1705, target: 1611) == nil)
+        #expect(hold.correction(top: 1705, target: 1611) == nil)
+        // The end moved (a new row): asked for.
+        #expect(hold.correction(top: 1705, target: 1660) == .offset(1660))
+    }
+
+    @Test func theLastRowIsAskedForOnceWhileTheEndIsNotLaidOut() {
+        var hold = EndHold()
+        #expect(hold.correction(top: 0, target: nil) == .lastRow)
+        #expect(hold.correction(top: 300, target: nil) == nil)
+        #expect(hold.correction(top: 300, target: 900) == .offset(900))
+    }
+}
