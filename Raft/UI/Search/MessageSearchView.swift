@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // MARK: 06e entry · 29 / 29b / 29d / 29e Message search
 
@@ -8,6 +9,11 @@ enum MessageSearchZoom {
     static let sourceId = "search"
     /// Home's namespace, set while Home is on screen.
     static var namespace: Namespace.ID?
+    /// A view behind the button's glyph (`SearchZoomAnchor`): SwiftUI's frames inside a bar item
+    /// are in the item's own space, not the window's.
+    static weak var anchor: UIView?
+    /// The open zoom Home's button started, for the page to take over (`SearchOpenZoom`).
+    static var run: SearchOpenZoomRun?
 }
 
 /// Home's search button left of the bell (06e), and the fixed gap that keeps the two from
@@ -15,11 +21,14 @@ enum MessageSearchZoom {
 struct HomeSearchToolbarItems: ToolbarContent {
     let namespace: Namespace.ID
     let serverName: String
+    @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
-            NavigationLink(value: AppRoute.messageSearch) {
+            Button(action: open) {
                 Image(systemName: "magnifyingglass")
+                    .background(SearchZoomAnchor())
             }
             .accessibilityLabel(Text(L10n.t("home_nav_search", "Search")))
             .raftLargeContent(systemImage: "magnifyingglass", label: L10n.t("home_nav_search", "Search"))
@@ -29,10 +38,44 @@ struct HomeSearchToolbarItems: ToolbarContent {
         .matchedTransitionSource(id: MessageSearchZoom.sourceId, in: namespace)
         ToolbarSpacer(.fixed, placement: .topBarTrailing)
     }
+
+    /// Pushed without the system zoom, whose spring runs about 1s before it ends: our own zoom
+    /// (0.35s) starts out of the button before the page is built, and the page takes it over
+    /// (`SearchOpenZoomRun`). With Reduce Motion, a plain push.
+    private func open() {
+        #if RAFT_PERF
+        PerfMonitor.shared.measureWindow("search_open")
+        PerfMonitor.shared.mark("tap")
+        #endif
+        guard !reduceMotion, let anchor = MessageSearchZoom.anchor, let run = SearchOpenZoomRun.start(from: anchor) else {
+            model.push(.messageSearch)
+            return
+        }
+        MessageSearchZoom.run = run
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { model.push(.messageSearch) }
+    }
 }
 
-/// `AppRoute.messageSearch`: the page, zooming from Home's button (a plain push with Reduce
-/// Motion).
+/// Puts a view behind Home's search glyph so the tap can find where the button is on screen.
+private struct SearchZoomAnchor: UIViewRepresentable {
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        view.backgroundColor = .clear
+        MessageSearchZoom.anchor = view
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        MessageSearchZoom.anchor = view
+    }
+}
+
+/// `AppRoute.messageSearch`: the page. It opens with its own zoom out of Home's button
+/// (`SearchOpenZoom`) and closes with the system zoom back into it (a plain push and pop with
+/// Reduce Motion).
 struct MessageSearchDestination: View {
     @Environment(Workspace.self) private var workspace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -114,21 +157,21 @@ struct MessageSearchView: View {
         .onAppear { PerfMonitor.shared.mark("appear") }
         #endif
         .background {
-            AppearanceSettled { focusOnOpen() }
+            SearchOpenZoom { focusOnOpen() }
                 .frame(width: 0, height: 0)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
     }
 
-    /// The field takes focus once, when the page is on screen and its open transition (the zoom
-    /// out of Home's button) has ended. Not earlier: bringing the keyboard up blocks the main
-    /// thread for a few hundred ms (about 450ms on the simulator), and inside the zoom that was a
-    /// visible stall, with the keyboard sliding in over a page still growing. Not again when the
-    /// page comes back (Back from a result).
+    /// The field takes focus once, in the open zoom's completion (or when a push without it has
+    /// ended). Not earlier: bringing the keyboard up blocks the main thread for a few hundred ms
+    /// (about 450ms on the simulator), and inside the zoom that was a visible stall, with the
+    /// keyboard sliding in over a page still growing. Not again when the page comes back (Back
+    /// from a result).
     private func focusOnOpen() {
         #if RAFT_PERF
-        PerfMonitor.shared.mark("settled")
+        PerfMonitor.shared.mark("opened")
         #endif
         guard !focusedOnOpen else { return }
         focusedOnOpen = true
@@ -742,6 +785,201 @@ private struct SearchFieldSurface: ViewModifier {
             content.background(Color.raftCard, in: Capsule())
         } else {
             content.raftGlass(Capsule(), interactive: true)
+        }
+    }
+}
+
+// MARK: Open zoom
+
+/// The open zoom out of Home's search button: a rounded card in the page's canvas color grows from
+/// the button to the screen (spring, 0.35s, no bounce), run by Core Animation, so a busy main
+/// thread does not stop it.
+/// - Home's button starts it on the tap, before the page is built (that takes a frame or more).
+/// - The page, once in the stack, takes it over (`take(pageView:opened:)`): it shows through a
+///   mask that carries on from the card's current frame to the screen, over a snapshot of Home.
+@MainActor
+final class SearchOpenZoomRun {
+    static let duration: TimeInterval = 0.35
+
+    private let animator: UIViewPropertyAnimator
+    private let card: UIView
+    private let host: UIView
+    private let endRadius: CGFloat
+
+    private init(animator: UIViewPropertyAnimator, card: UIView, host: UIView, endRadius: CGFloat) {
+        self.animator = animator
+        self.card = card
+        self.host = host
+        self.endRadius = endRadius
+    }
+
+    /// The card grows out of the button behind `anchor`, on screen from the next frame.
+    static func start(from anchor: UIView) -> SearchOpenZoomRun? {
+        guard let window = anchor.window, let host = navigationController(of: anchor)?.view else { return nil }
+        let glyph = anchor.convert(anchor.bounds, to: host)
+        // The glass circle around the glyph (the bar's 44pt buttons).
+        let card = UIView(frame: CGRect(x: glyph.midX - 22, y: glyph.midY - 22, width: 44, height: 44))
+        card.isUserInteractionEnabled = false
+        card.backgroundColor = UIColor(Color.raftCanvasWarm)
+        card.layer.cornerCurve = .continuous
+        card.layer.cornerRadius = 22
+        host.addSubview(card)
+        // Ends on the screen's own corners (square on a Home-button iPhone).
+        let endRadius: CGFloat = window.safeAreaInsets.bottom > 0 ? 55 : 0
+        let animator = UIViewPropertyAnimator(duration: duration, timingParameters: UISpringTimingParameters(dampingRatio: 1))
+        animator.addAnimations {
+            card.frame = host.bounds
+            card.layer.cornerRadius = endRadius
+        }
+        animator.addCompletion { _ in card.removeFromSuperview() }
+        animator.startAnimation()
+        // Committed now: the zoom runs while the push builds the page.
+        CATransaction.flush()
+        #if RAFT_PERF
+        PerfMonitor.shared.mark("zoom_start")
+        #endif
+        return SearchOpenZoomRun(animator: animator, card: card, host: host, endRadius: endRadius)
+    }
+
+    private static func navigationController(of view: UIView) -> UINavigationController? {
+        var responder: UIResponder? = view
+        while let current = responder {
+            if let nav = current as? UINavigationController { return nav }
+            responder = current.next
+        }
+        return nil
+    }
+
+    /// The page in the stack takes over the zoom; `opened` runs in its completion. False when the
+    /// zoom has already ended (the page shows as it is).
+    func take(pageView: UIView, opened: @escaping () -> Void) -> Bool {
+        guard animator.isRunning, let window = host.window, let container = pageView.superview,
+              let home = window.snapshotView(afterScreenUpdates: false)
+        else { return false }
+        let presentation = card.layer.presentation()
+        let current = presentation?.frame ?? card.frame
+        let radius = presentation?.cornerRadius ?? card.layer.cornerRadius
+
+        // Home as on screen now, card included (the mask covers it from here on).
+        home.frame = container.convert(window.bounds, from: window)
+        home.isUserInteractionEnabled = false
+        container.insertSubview(home, belowSubview: pageView)
+        // The card again, under the page: glass inside the masked page (the field) shows what is
+        // behind the page, which would otherwise be Home's bar.
+        let backing = UIView(frame: container.convert(current, from: host))
+        backing.isUserInteractionEnabled = false
+        backing.backgroundColor = card.backgroundColor
+        backing.layer.cornerCurve = .continuous
+        backing.layer.cornerRadius = radius
+        container.insertSubview(backing, belowSubview: pageView)
+        let mask = UIView(frame: pageView.convert(current, from: host))
+        mask.backgroundColor = .black
+        mask.layer.cornerCurve = .continuous
+        mask.layer.cornerRadius = radius
+        pageView.mask = mask
+        card.removeFromSuperview()
+
+        let bounds = pageView.bounds
+        let pageFrame = pageView.frame
+        let endRadius = endRadius
+        // The push runs with UIKit animations off (it has no transition of its own), which would
+        // set these at once: on for this call only.
+        let enabled = UIView.areAnimationsEnabled
+        UIView.setAnimationsEnabled(true)
+        animator.addAnimations {
+            mask.frame = bounds
+            mask.layer.cornerRadius = endRadius
+            backing.frame = pageFrame
+            backing.layer.cornerRadius = endRadius
+        }
+        UIView.setAnimationsEnabled(enabled)
+        animator.addCompletion { [weak pageView] _ in
+            pageView?.mask = nil
+            backing.removeFromSuperview()
+            home.removeFromSuperview()
+            #if RAFT_PERF
+            PerfMonitor.shared.mark("zoom_end")
+            #endif
+            opened()
+        }
+        return true
+    }
+
+    /// Ends the zoom at once, where it was going (the page leaves before it ended): its
+    /// completions run now.
+    func finish() {
+        guard animator.state == .active else { return }
+        animator.stopAnimation(false)
+        animator.finishAnimation(at: .end)
+    }
+}
+
+/// Takes over the open zoom when the page comes on screen after Home's button, and calls `opened`
+/// in its completion; or once the page has appeared when it opened any other way (a plain push,
+/// a pop back to it).
+private struct SearchOpenZoom: UIViewControllerRepresentable {
+    let opened: () -> Void
+
+    func makeUIViewController(context: Context) -> Controller { Controller(opened: opened) }
+    func updateUIViewController(_ controller: Controller, context: Context) { controller.opened = opened }
+
+    final class Controller: UIViewController {
+        var opened: () -> Void
+        /// The open zoom this page took over, until it ends.
+        private var zoom: SearchOpenZoomRun?
+
+        init(opened: @escaping () -> Void) {
+            self.opened = opened
+            super.init(nibName: nil, bundle: nil)
+        }
+
+        required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+        override func loadView() {
+            let view = UIView()
+            view.isUserInteractionEnabled = false
+            view.backgroundColor = .clear
+            self.view = view
+        }
+
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            guard let run = MessageSearchZoom.run else { return }
+            MessageSearchZoom.run = nil
+            guard let page, let nav = page.navigationController, nav.transitionCoordinator == nil,
+                  let pageView = page.view
+            else { return }
+            nav.view.layoutIfNeeded()
+            zoom = run
+            let took = run.take(pageView: pageView) { [weak self] in
+                // Not when the page left first (`viewWillDisappear`).
+                guard let self, self.zoom != nil else { return }
+                self.zoom = nil
+                self.opened()
+            }
+            if !took { zoom = nil }
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            if zoom == nil { opened() }
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            guard let zoom else { return }
+            self.zoom = nil
+            zoom.finish()
+        }
+
+        /// The page's own controller in the stack (SwiftUI's hosting controller).
+        private var page: UIViewController? {
+            var controller: UIViewController? = self
+            while let current = controller {
+                if current.parent is UINavigationController { return current }
+                controller = current.parent
+            }
+            return nil
         }
     }
 }
