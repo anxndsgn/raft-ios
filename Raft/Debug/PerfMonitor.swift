@@ -62,7 +62,7 @@ final class PerfMonitor: NSObject {
     /// Measures every frame for `seconds` from now (a transition, e.g. the search page opening):
     /// one line when the window ends, with the body counts made in it. A window already running
     /// keeps going.
-    func measureWindow(_ label: String, seconds: CFTimeInterval = 1.2) {
+    func measureWindow(_ label: String, seconds: CFTimeInterval = 2.0) {
         guard windowStart == nil else { return }
         reset(label)
         windowStart = CACurrentMediaTime()
