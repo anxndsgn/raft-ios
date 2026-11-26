@@ -34,6 +34,10 @@ struct ThreadView: View {
     /// Set `AnchoredLanding.revealDeadline` after the replies arrive: the list is never left
     /// hidden past it, whatever the landing or the first settle is doing.
     @State private var revealed = false
+    /// The replies' timeline, and that of the replies sent before the thread exists: rebuilt only
+    /// when their messages change, not on every evaluation of this page.
+    @State private var replyTimeline = TimelineMemo()
+    @State private var earlyTimeline = TimelineMemo()
     @State private var geometry = StreamGeometry()
     /// More than a screen from the end: the jump-to-latest button shows.
     @State private var farFromEnd = false
@@ -170,7 +174,7 @@ struct ThreadView: View {
         }
         .onScrollGeometryChange(for: StreamGeometry.self) { StreamGeometry($0) } action: { old, value in
             geometry = value
-            if opening, startsAtBottom { holdsBottom = true }
+            if opening, startsAtBottom, !holdsBottom { holdsBottom = true }
             holdBottom(old: old, new: value)
             if opening, holdsBottom, !reachedBottom, store.phase == .loaded, value.visible > 0,
                value.contentHeight > value.visible, abs(value.top - value.maxTop) < 0.5 {
@@ -356,7 +360,7 @@ struct ThreadView: View {
             }
             // Replies sent while the thread is being created (it has no store yet).
             if !store.pendingBeforeThread.isEmpty {
-                let entries = replyEntries(messages: [], pending: store.pendingBeforeThread)
+                let entries = replyEntries(messages: [], pending: store.pendingBeforeThread, early: true)
                 ForEach(entries) { entry in
                     entryView(entry, first: entry.id == entries.first?.id)
                 }
@@ -401,8 +405,8 @@ struct ThreadView: View {
 
     /// Replies with their date lines; the first line goes when it is the parent's day (the
     /// "N replies" line already separates them).
-    private func replyEntries(messages: [Message], pending: [PendingSend]) -> [ChatEntry] {
-        var list = ChatTimeline.entries(messages: messages, pending: pending, currentUserId: workspace.currentUserId)
+    private func replyEntries(messages: [Message], pending: [PendingSend], early: Bool = false) -> [ChatEntry] {
+        var list = (early ? earlyTimeline : replyTimeline).entries(messages: messages, pending: pending, currentUserId: workspace.currentUserId)
         if let first = list.first, case .date = first.kind,
            let parentDate = store.parent?.createdDate,
            let firstDate = messages.first?.createdDate ?? pending.first?.createdAt,

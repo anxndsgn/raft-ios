@@ -32,7 +32,7 @@ enum ChatTimeline {
             guard lastDay != day else { return }
             lastDay = day
             previous = nil
-            let key = ISO8601DateFormatter.string(from: day, timeZone: calendar.timeZone, formatOptions: [.withFullDate])
+            let key = dayKey(day, timeZone: calendar.timeZone)
             result.append(ChatEntry(id: "d:\(key)", kind: .date(RaftFormat.day(date, calendar: calendar))))
         }
 
@@ -67,6 +67,41 @@ enum ChatTimeline {
             previous = (me, item.createdAt)
         }
         return result
+    }
+
+    /// A date line's id part: the day as `yyyy-MM-dd` (Gregorian, in `timeZone`), the text
+    /// `ISO8601DateFormatter.string(from:timeZone:formatOptions: [.withFullDate])` gave. Without a
+    /// formatter: that class method built a new ICU formatter on every call (one per day line,
+    /// on every timeline rebuild).
+    static func dayKey(_ date: Date, timeZone: TimeZone) -> String {
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = timeZone
+        let parts = gregorian.dateComponents([.year, .month, .day], from: date)
+        let year = parts.year ?? 0, month = parts.month ?? 0, day = parts.day ?? 0
+        func pad(_ value: Int, _ width: Int) -> String {
+            let text = String(value)
+            return String(repeating: "0", count: max(0, width - text.count)) + text
+        }
+        return "\(pad(year, 4))-\(pad(month, 2))-\(pad(day, 2))"
+    }
+}
+
+/// The last timeline built and its input: rebuilt only when the messages, the pending sends,
+/// the user or the day change (a page's body is evaluated far more often than that).
+@MainActor final class TimelineMemo {
+    private var input: (messages: [Message], pending: [PendingSend], user: String, day: Date)?
+    private var value: [ChatEntry] = []
+    private(set) var builds = 0
+
+    func entries(messages: [Message], pending: [PendingSend], currentUserId: String) -> [ChatEntry] {
+        let day = Calendar.current.startOfDay(for: Date())
+        if let input, input.day == day, input.user == currentUserId, input.messages == messages, input.pending == pending {
+            return value
+        }
+        value = ChatTimeline.entries(messages: messages, pending: pending, currentUserId: currentUserId)
+        input = (messages, pending, currentUserId, day)
+        builds += 1
+        return value
     }
 }
 
