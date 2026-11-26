@@ -17,6 +17,23 @@ enum BottomPin {
     static let reach: CGFloat = 44
     /// The last message's bottom above the composer's top, held.
     static let gap: CGFloat = 12
+    /// The stream's last view: `gap` tall, after the end marker. Asked for by id with the bottom
+    /// anchor, it lands the end `gap` above the composer, on `endTop`, in the jump's own frame;
+    /// the last row by id landed `gap` short (the padding below it ignored) and the hold then
+    /// moved the stream 12pt in the next frame.
+    static let tailID = "stream-tail"
+
+    /// The visible top that holds the end `gap` above the composer (where the tail's bottom
+    /// meets the visible bottom); short content stays at the top.
+    static func endTop(endContent: CGFloat, visible: CGFloat) -> CGFloat {
+        max(endContent + gap - visible, 0)
+    }
+
+    /// Where the tail lands by id with the bottom anchor: its bottom (the content's end) on the
+    /// visible bottom.
+    static func tailLandingTop(endContent: CGFloat, visible: CGFloat) -> CGFloat {
+        max((endContent + gap) - visible, 0)
+    }
 
     /// `top`: the visible-top content y; `endTop`: the one that puts the last message's bottom
     /// `gap` above the composer. Scrolled up by `endTop - top`, the last message's bottom is
@@ -253,6 +270,46 @@ enum StreamFollow {
         let grew = new - old
         guard motion, pinned, grew >= 0.5, grew < visible else { return nil }
         return grew
+    }
+}
+
+/// A pinned send (build 6 §1, §5): the composer collapses and the stream goes up on S together;
+/// rows already there move only by that lift. The stream does not scroll while it runs (it is
+/// anchored at its top: neither the composer's live height nor the lazy rows' estimate for the
+/// new row move it); the lift is drawn, then committed by offset in one frame. It puts the new
+/// end 12pt above the composer's final top: the row's height less what the composer gives back
+/// (negative when the composer gives back more).
+enum SendLift {
+    /// The lift is drawn this long before it is committed: its S spring has settled, also when
+    /// its first frame came a few frames late (a busy main thread after the send).
+    static let commitDelay: TimeInterval = 0.45
+
+    /// The stream and the composer as the send was tapped.
+    struct Start: Equatable {
+        /// The visible top in the content (`StreamGeometry.top`).
+        var top: CGFloat
+        /// The visible height (`StreamGeometry.visible`).
+        var visible: CGFloat
+        /// The composer's top on screen.
+        var barTop: CGFloat
+    }
+
+    /// `endContent`: the last row's laid-out end in the content; `barTop`: the composer's final
+    /// top. The visible height grows by what the composer gives back; the end lands 12pt above
+    /// it (content shorter than that stays at the top).
+    static func lift(endContent: CGFloat, barTop: CGFloat, from start: Start, padding: CGFloat = 12) -> CGFloat {
+        let visible = start.visible + (barTop - start.barTop)
+        return max(endContent + padding - visible, 0) - start.top
+    }
+
+    /// The commit waits for the stream's visible height to reach the composer's final top
+    /// (an image preview going takes the bar longer than the lift): committed earlier, the
+    /// hold settled on a height still moving and corrected again a frame later.
+    static let settleWait: TimeInterval = 0.05
+    static let settleWaits = 12
+
+    static func barSettled(visible: CGFloat, barTop: CGFloat, from start: Start) -> Bool {
+        abs(visible - (start.visible + (barTop - start.barTop))) < 0.5
     }
 }
 

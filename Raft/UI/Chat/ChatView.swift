@@ -55,6 +55,7 @@ struct StreamEdges: Equatable {
 /// The stream's scroll geometry, kept for landing on a message (29c). `top` is the content y at
 /// the top of the visible area (under the bars); `visible` is that area's height.
 struct StreamGeometry: Equatable {
+    /// The visible top in the content (0: the content's top, under the top inset).
     var top: CGFloat = 0
     var visible: CGFloat = 0
     var contentHeight: CGFloat = 0
@@ -102,6 +103,27 @@ final class StreamTrack {
     /// A send's jump to the end (§3) is in flight until then: the end marker's last report is
     /// from far up and the hold's offset from it would pull the stream back short of the end.
     var jumping = false
+    /// The visible top the stream was last scrolled to by offset, until it is there
+    /// (`scrollStream(toTop:)`).
+    var requestedTop: CGFloat?
+    /// A pinned send's lift (`SendLift`) is in flight: the stream is anchored at its top, the
+    /// hold stands aside, and the lift is drawn (`followOffset`) until it is committed.
+    var lifting = false
+    /// The send whose lift is in flight (a later send takes it over); 0: none.
+    var liftSend = 0
+    /// The stream and the composer as the send was tapped (the stream does not scroll until the
+    /// commit).
+    var liftStart = SendLift.Start(top: 0, visible: 0, barTop: 0)
+    /// The sent row is laid out (the end moved): the lift is drawn from then on.
+    var liftRowIn = false
+    /// The lift drawn so far.
+    var lift: CGFloat = 0
+    /// Counts the lift's targets: a commit waits for the last one's spring.
+    var liftStep = 0
+    /// Between the send's tap and its row joining (the top anchor going in): taps are ignored.
+    var liftStarting = false
+    /// The stream's scroll view, to commit a lift on it directly (`commitLift`).
+    weak var scrollView: UIScrollView?
     /// The stream motion last followed (`StreamFollow`).
     var motionKey: StreamMotionKey?
 }
@@ -373,6 +395,8 @@ struct ChatView: View {
     @State private var didFocus = false
     /// Opening at a message: the stream is hidden until it has landed there (29c).
     @State private var landing: Bool
+    /// A pinned send's lift (`SendLift`): the size-change anchor is the top while it runs.
+    @State private var sendLift = false
     /// The scroll facts written on every frame of a scroll (`StreamTrack`): not observed, so a
     /// scroll does not evaluate this page's body (and every visible row) again on each frame.
     @State private var track = StreamTrack()
@@ -808,21 +832,29 @@ struct ChatView: View {
                 // estimate of the lazy rows and was not always reported again once they were
                 // measured (a DM opened 86pt past its end, below an empty band).
                 Color.clear.frame(height: 0)
-                    .background(WindowAttachObserver(onAttach: attachedToWindow).frame(width: 1, height: 1))
+                    .background(WindowAttachObserver(onAttach: attachedToWindow, onScrollView: { track.scrollView = $0 }).frame(width: 1, height: 1))
                     .onGeometryChange(for: StreamEnd.self) { g in
                         StreamEnd(content: g.frame(in: .named(AnchoredLanding.space)).maxY, screen: g.frame(in: .global).maxY)
                     } action: { old, new in
                         streamEnd = new
                         if track.jumping { landJump() }
+                        // A pinned send's row is laid out (or it grew: an image, a reply): lift.
+                        if track.lifting, track.liftSend != 0, new.content != old.content {
+                            track.liftRowIn = true
+                            liftOnSend()
+                        }
                         followGrowth(old: old.content, new: new.content)
                         if new.content != old.content || opening { settleOnEnd(force: false) }
                         checkEndSettled()
                         updateJumpShown()
                     }
+                // The 12pt below the end, as the stream's last view: a jump to the end asks for
+                // it by id (`BottomPin.tailID`) and lands on the hold's target at once.
+                Color.clear.frame(height: BottomPin.gap)
+                    .id(BottomPin.tailID)
             }
             .scrollTargetLayout()
             .coordinateSpace(name: AnchoredLanding.space)
-            .padding(.bottom, 12)
             // Typing rows, others' messages and a streamed reply's growth push in on S; pinned,
             // the stream follows them on it (the bottom size-change anchor, drawn on S by
             // `followOffset`) (build 6 §2, §6).
@@ -845,7 +877,11 @@ struct ChatView: View {
         // content); its edge effect is hidden below.
         .safeAreaBar(edge: .bottom) {
             composerBar
-                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { barTop = $0 }
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: {
+                    barTop = $0
+                    // The composer's final top moved after a send's row came in: lift to it.
+                    if track.lifting, track.liftSend != 0, track.liftRowIn { liftOnSend() }
+                }
         }
         .composerPageBottom()
         .scrollPosition($position)
@@ -853,7 +889,7 @@ struct ChatView: View {
         .defaultScrollAnchor((isEmpty || opensAtTop || store.isLoadingOlder || store.phase != .loaded) ? .top : .bottom, for: .alignment)
         // Pinned: the end stays on the composer as the content or the visible height changes (an
         // arrival, the keyboard, the composer's height); not pinned, arrivals do not move it.
-        .defaultScrollAnchor((holdsBottom || holdingForOlder) ? .bottom : .top, for: .sizeChanges)
+        .defaultScrollAnchor((holdsBottom || holdingForOlder) && !sendLift ? .bottom : .top, for: .sizeChanges)
         .scrollDismissesKeyboard(.interactively)
         // The top scroll edge is soft. None at the bottom (messages pass under the composer's
         // glass), except on the task page with the vertical bar (`softBottom`).
@@ -870,6 +906,7 @@ struct ChatView: View {
         }
         .onScrollGeometryChange(for: StreamGeometry.self) { StreamGeometry($0) } action: { old, value in
             geometry = value
+            releaseLandedPosition()
             holdBottom(old: old, new: value)
             // Resting past the end (an empty screen over the composer) while held: re-anchor.
             if value.visible > 0, value.top > value.maxTop + value.visible / 2 { reanchor() }
@@ -888,6 +925,8 @@ struct ChatView: View {
             PerfMonitor.shared.setScrolling(phase != .idle)
             #endif
             if phase == .interacting {
+                // A touch during a send's lift: it is committed first (the stream where it is drawn).
+                if track.lifting, track.liftSend != 0 { commitLift(tick: track.liftSend) }
                 track.touches += 1
                 track.endHold.reset()
                 dismissDrag = holdsBottom && composerFocused
@@ -903,6 +942,33 @@ struct ChatView: View {
         .onChange(of: edges.nearTop) { loadOlderIfNeeded() }
         .onChange(of: store.isLoadingOlder) { loadOlderIfNeeded() }
         .onChange(of: store.phase) { loadOlderIfNeeded() }
+    }
+
+    /// Scrolls the stream so its visible top (`StreamGeometry.top`) is `top`, by offset.
+    private func scrollStream(toTop top: CGFloat) {
+        track.requestedTop = top
+        position.scrollTo(y: top)
+    }
+
+    /// An offset scroll has landed: the position lets go of it. SwiftUI resolves a held position
+    /// again whenever the content's or the bars' size changes (a send's row, the composer's
+    /// collapse, a delivered row, the keyboard), and resolved again an offset lands the scroll
+    /// view's top inset (94pt under a DM header) further down: past the end, where the scroll
+    /// view clamped it back in another pass. After a send the list jumped up ~90–150pt for a
+    /// frame or more, dipped, and the hold's corrections fought it (build 6 §1). Let go, the
+    /// position holds nothing to resolve; the size-change anchor and the hold keep the stream.
+    private func releaseLandedPosition() {
+        guard let requested = track.requestedTop else { return }
+        // A later request by id or edge replaced the offset: that one is the position's own.
+        guard position.viewID == nil, position.edge == nil else {
+            track.requestedTop = nil
+            return
+        }
+        guard abs(geometry.top - requested) < 0.5 else { return }
+        track.requestedTop = nil
+        var still = Transaction(animation: nil)
+        still.disablesAnimations = true
+        withTransaction(still) { position = ScrollPosition() }
     }
 
     /// More than a screen from the end as laid out, for the jump-to-latest button. The scroll
@@ -949,7 +1015,7 @@ struct ChatView: View {
     /// list then jumped down when the settle in `start()` corrected it.
     private func holdBottom(old: StreamGeometry, new: StreamGeometry) {
         // Older messages loading above keep the bottom too (the size-change anchor is the bottom then).
-        guard holdsBottom, scrollIdle, !landing, !track.jumping, store.phase == .loaded,
+        guard holdsBottom, scrollIdle, !landing, !track.jumping, !track.lifting, store.phase == .loaded,
               new.visible > 0, new.contentHeight > new.visible else { return }
         // A change of the visible height alone (the keyboard, the composer's height, back from a
         // thread with the vertical bar) is held too: the bottom size-change anchor moves the end
@@ -958,8 +1024,8 @@ struct ChatView: View {
         let target = holdTarget(old: old, new: new)
         guard let correction = track.endHold.correction(top: new.top, target: target), track.corrections.allow() else { return }
         switch correction {
-        case .offset(let y): position.scrollTo(y: y)
-        case .lastRow: if let last = entries.last?.id { position.scrollTo(id: last, anchor: .bottom) }
+        case .offset(let y): scrollStream(toTop: y)
+        case .lastRow: if !entries.isEmpty { position.scrollTo(id: BottomPin.tailID, anchor: .bottom) }
         }
     }
 
@@ -971,7 +1037,7 @@ struct ChatView: View {
         let motion = track.motionKey != nil && track.motionKey != key
         track.motionKey = key
         let pinned = holdsBottom && scrollIdle && !landing && !opening && store.phase == .loaded
-            && !store.isLoadingOlder && !holdingForOlder
+            && !store.isLoadingOlder && !holdingForOlder && !track.lifting
         guard let grew = StreamFollow.growth(old: old, new: new, visible: geometry.visible, motion: motion, pinned: pinned) else { return }
         var still = Transaction(animation: nil)
         still.disablesAnimations = true
@@ -996,7 +1062,7 @@ struct ChatView: View {
     /// padding) at the bottom bar's top; nil before the end is laid out.
     private func endTop(visible: CGFloat) -> CGFloat? {
         guard let streamEnd, visible > 0 else { return nil }
-        return max(streamEnd.content + 12 - visible, 0)
+        return BottomPin.endTop(endContent: streamEnd.content, visible: visible)
     }
 
     private func checkEndSettled() {
@@ -1011,12 +1077,12 @@ struct ChatView: View {
     /// holds whatever the scroll geometry last reported. `force`: the settle in `start()`;
     /// otherwise only while held. Content shorter than the visible area is left where it is.
     private func settleOnEnd(force: Bool) {
-        guard holdsBottom, force || scrollIdle, !landing, !track.jumping, store.phase == .loaded,
+        guard holdsBottom, force || scrollIdle, !landing, !track.jumping, !track.lifting, store.phase == .loaded,
               let streamEnd, let barTop, let target = endTop(visible: geometry.visible),
               streamEnd.content + 12 > geometry.visible else { return }
         let gap = barTop - (streamEnd.screen + 12)
         guard abs(gap) >= 0.5, track.endHold.mayRequest(top: geometry.top, target: target), track.corrections.allow() else { return }
-        position.scrollTo(y: target)
+        scrollStream(toTop: target)
     }
 
     /// Puts the end back on the bar while the list is held at the bottom and not touched. The
@@ -1025,14 +1091,15 @@ struct ChatView: View {
     /// holds the wrong place. By id the stack lays the last row out again (the marker then
     /// reports and `settleOnEnd` fixes the bar's height left by the bottom-edge anchor).
     private func reanchor() {
-        guard holdsBottom, scrollIdle, !landing, !track.jumping, store.phase == .loaded, !isEmpty else { return }
+        guard holdsBottom, scrollIdle, !landing, !track.jumping, !track.lifting, store.phase == .loaded, !isEmpty else { return }
         // By id only while the end is not laid out (a screen or more away, or not yet): a laid
         // out end is held by its offset, the same target as `holdBottom` (past the end too). A
-        // by-id scroll lands the last row 12pt lower than that target, and the two undid each
-        // other in every layout pass (the Duo composer freeze).
-        if farFromEnd || streamEnd == nil, let last = entries.last?.id {
+        // by-id scroll to the last row landed 12pt lower than that target, and the two undid
+        // each other in every layout pass (the Duo composer freeze); by id it is the tail now
+        // (`BottomPin.tailID`), which lands on the target.
+        if farFromEnd || streamEnd == nil, !entries.isEmpty {
             guard track.corrections.allow() else { return }
-            position.scrollTo(id: last, anchor: .bottom)
+            position.scrollTo(id: BottomPin.tailID, anchor: .bottom)
         } else {
             settleOnEnd(force: true)
         }
@@ -1047,8 +1114,8 @@ struct ChatView: View {
     /// request reaches the scroll view), then onto the bar by offset; before the slide's first
     /// frame.
     private func attachedToWindow() {
-        guard holdsBottom, !landing, store.phase == .loaded, !isEmpty, let last = entries.last?.id else { return }
-        position.scrollTo(id: last, anchor: .bottom)
+        guard holdsBottom, !landing, store.phase == .loaded, !isEmpty, !entries.isEmpty else { return }
+        position.scrollTo(id: BottomPin.tailID, anchor: .bottom)
         Task {
             try? await Task.sleep(for: .milliseconds(16))
             settleOnEnd(force: true)
@@ -1299,7 +1366,7 @@ struct ChatView: View {
             if store.isDetached { await store.jumpToLatest() }
             holdsBottom = false
             let entries = entries
-            guard let last = entries.last?.id else { return }
+            guard !entries.isEmpty else { return }
             // Within 1.5 screens: straight there on S. The approach below starts a few rows above
             // the end, which from this close was above where the list stood (build 6 §3).
             if !store.isDetached, distanceToEnd <= geometry.visible * SendScroll.smoothReach {
@@ -1318,7 +1385,7 @@ struct ChatView: View {
             }
             let touches = track.touches
             withAnimation(.smooth(duration: Self.jumpDuration)) {
-                position.scrollTo(id: last, anchor: .bottom)
+                position.scrollTo(id: BottomPin.tailID, anchor: .bottom)
             }
             try? await Task.sleep(for: .seconds(Self.jumpDuration))
             for _ in 0..<20 where !scrollIdle { try? await Task.sleep(for: .milliseconds(17)) }
@@ -1339,7 +1406,7 @@ struct ChatView: View {
     }
 
     private func send() {
-        guard composer.canSend else { return }
+        guard composer.canSend, !track.liftStarting else { return }
         guard !model.preferences.readOnly else {
             model.showToast(StoreError.readOnly.errorDescription ?? "")
             return
@@ -1362,7 +1429,54 @@ struct ChatView: View {
             )
         }
         let reveal = sendScroll
-        if reveal == .jump, !store.isDetached {
+        if reveal == .hold, !store.isDetached, liftable {
+            // Pinned (build 6 §1, §5): the composer collapses on S and the stream goes up on S by
+            // what the row adds beyond what the composer gives back (`SendLift`); rows already
+            // there move only by that lift. The bottom size-change anchor moved the stream with
+            // the stack's height as it ran from its estimate for the new row (a dip of up to
+            // 140pt) and with the composer's live height; anchored at its top, the stream stays
+            // put until the lift.
+            beginLift()
+            Task { @MainActor in
+                // The top anchor is in before the row joins (one frame).
+                try? await Task.sleep(for: .milliseconds(20))
+                track.liftStarting = false
+                track.liftStart = SendLift.Start(top: geometry.top, visible: geometry.visible, barTop: barTop ?? 0)
+                track.lift = 0
+                track.liftRowIn = false
+                track.liftSend = sendTick
+                // The row joins laid out at once (it pushes in itself, `SentRowPushIn`): laid out
+                // on S, the stack's height ran from its estimate and fell below the stream's
+                // offset, which the scroll view then pulled down (44pt).
+                var still = Transaction(animation: nil)
+                still.disablesAnimations = true
+                let sentId: String? = withTransaction(still) {
+                    store.enqueue(
+                        draft.text,
+                        mentions: draft.resolvedMentions,
+                        hasAttachments: !draft.attachments.isEmpty,
+                        attachmentNames: draft.attachments.map(\.filename),
+                        attachments: files,
+                        asTask: draft.asTask
+                    )
+                }
+                withAnimation(.raftSend) { composer = ComposerModel() }
+                let tick = track.liftSend
+                guard let randomId = sentId else {
+                    endLift(tick: tick)
+                    return
+                }
+                Task {
+                    // The row never laid out: the hold takes over again.
+                    try? await Task.sleep(for: .milliseconds(800))
+                    if track.liftSend == tick, !track.liftRowIn { endLift(tick: tick) }
+                }
+                await draft.waitForUploads()
+                draft.aliasUploads()
+                await store.deliver(randomId, attachmentIds: draft.uploadedIds)
+            }
+            return
+        } else if reveal == .jump, !store.isDetached {
             // Far up (§3): the row joins the stream and the stream is put on its end in one
             // still transaction (`jumpToEnd`); only the composer collapses on S.
             withAnimation(.raftSend) { composer = ComposerModel() }
@@ -1385,6 +1499,86 @@ struct ChatView: View {
             await store.deliver(randomId, attachmentIds: draft.uploadedIds)
         }
         if reveal != .jump || store.isDetached { revealSent(reveal) }
+    }
+
+    /// A pinned send lifts the stream (`SendLift`) when the end is laid out and the content
+    /// overflows; short content shows where it lies.
+    private var liftable: Bool {
+        guard let streamEnd, geometry.visible > 0 else { return false }
+        return streamEnd.content + 12 > geometry.visible
+    }
+
+    private func beginLift() {
+        track.liftStarting = true
+        track.lifting = true
+        track.liftSend = 0
+        track.liftStep = 0
+        var still = Transaction(animation: nil)
+        still.disablesAnimations = true
+        withTransaction(still) { sendLift = true }
+    }
+
+    /// The sent row is laid out (the end moved), it grew (an image, a reply), or the composer's
+    /// final top moved: the stream is drawn up on S to put the end 12pt above the composer's
+    /// final top (`SendLift`), on the composer's own spring; committed once it has run.
+    private func liftOnSend() {
+        guard let streamEnd, let barTop else { return }
+        let lift = SendLift.lift(endContent: streamEnd.content, barTop: barTop, from: track.liftStart)
+        guard track.liftStep == 0 || abs(lift - track.lift) >= 0.5 else { return }
+        track.liftStep += 1
+        track.lift = lift
+        withAnimation(.raftSend) { followOffset = -lift }
+        let tick = track.liftSend, step = track.liftStep
+        Task {
+            try? await Task.sleep(for: .seconds(SendLift.commitDelay))
+            var waits = 0
+            while track.liftSend == tick, track.liftStep == step, waits < SendLift.settleWaits,
+                  let barTop = self.barTop,
+                  !SendLift.barSettled(visible: geometry.visible, barTop: barTop, from: track.liftStart) {
+                try? await Task.sleep(for: .seconds(SendLift.settleWait))
+                waits += 1
+            }
+            if track.liftSend == tick, track.liftStep == step { commitLift(tick: tick) }
+        }
+    }
+
+    /// The lift has run: the stream is scrolled by it as its drawn offset goes, in one frame;
+    /// then held on the end again. On the scroll view itself: a position request lands a frame
+    /// or two after the drawn offset has gone (the stream showed unlifted in between).
+    private func commitLift(tick: Int) {
+        guard track.lifting, track.liftSend == tick else { return }
+        let lift = track.lift
+        if abs(lift) >= 0.5 {
+            if let scrollView = track.scrollView {
+                let offset = scrollView.contentOffset
+                scrollView.setContentOffset(CGPoint(x: offset.x, y: offset.y + lift), animated: false)
+            } else {
+                scrollStream(toTop: geometry.top + lift)
+            }
+        }
+        endLift(tick: tick)
+    }
+
+    /// Back to the hold: the drawn lift goes (in the commit's frame), the size-change anchor is
+    /// the bottom again, and the end is settled on the composer.
+    private func endLift(tick: Int) {
+        guard track.lifting, track.liftSend == tick else { return }
+        track.lifting = false
+        track.liftSend = 0
+        track.lift = 0
+        track.liftRowIn = false
+        var still = Transaction(animation: nil)
+        still.disablesAnimations = true
+        withTransaction(still) {
+            followOffset = 0
+            sendLift = false
+        }
+        holdsBottom = true
+        track.endHold.reset()
+        Task {
+            await Task.yield()
+            settleOnEnd(force: true)
+        }
     }
 
     /// What a send now does to the stream (§3), decided before its row joins it.
@@ -1437,7 +1631,7 @@ struct ChatView: View {
         // The marker's last report is from where it was last laid out: not the end's place now.
         streamEnd = nil
         track.jumping = true
-        if let last = entries.last?.id { position.scrollTo(id: last, anchor: .bottom) }
+        if !entries.isEmpty { position.scrollTo(id: BottomPin.tailID, anchor: .bottom) }
         Task {
             try? await Task.sleep(for: .milliseconds(500))
             // Never laid out there (a request lost): the hold's own way back to the end.
@@ -1470,7 +1664,7 @@ struct ChatView: View {
         }
         let touches = track.touches
         let target = endTop(visible: geometry.visible).map { max($0, geometry.maxTop) } ?? geometry.maxTop
-        withAnimation(.streamPush) { position.scrollTo(y: target) }
+        withAnimation(.streamPush) { scrollStream(toTop: target) }
         try? await Task.sleep(for: .milliseconds(320))
         for _ in 0..<10 where !scrollIdle { try? await Task.sleep(for: .milliseconds(17)) }
         guard track.touches == touches else { return }
@@ -1600,9 +1794,11 @@ struct ChatView: View {
     }
 }
 
-/// Calls `onAttach` whenever its view joins a window (the page goes on screen).
+/// Calls `onAttach` whenever its view joins a window (the page goes on screen), and hands over
+/// the scroll view it is in (`onScrollView`).
 struct WindowAttachObserver: UIViewRepresentable {
     let onAttach: () -> Void
+    var onScrollView: ((UIScrollView) -> Void)?
 
     func makeUIView(context: Context) -> Observer {
         let view = Observer()
@@ -1611,14 +1807,22 @@ struct WindowAttachObserver: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ view: Observer, context: Context) { view.onAttach = onAttach }
+    func updateUIView(_ view: Observer, context: Context) {
+        view.onAttach = onAttach
+        view.onScrollView = onScrollView
+    }
 
     final class Observer: UIView {
         var onAttach: (() -> Void)?
+        var onScrollView: ((UIScrollView) -> Void)?
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            if window != nil { onAttach?() }
+            guard window != nil else { return }
+            var view = superview
+            while let candidate = view, !(candidate is UIScrollView) { view = candidate.superview }
+            if let scrollView = view as? UIScrollView { onScrollView?(scrollView) }
+            onAttach?()
         }
     }
 }
