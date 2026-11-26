@@ -177,6 +177,9 @@ struct MessageActionsOverlay: View {
     /// The row's frame the card closes to (the live one, read when closing).
     @State private var homeFrame: CGRect?
     @State private var closing = false
+    /// The card's opacity: at the end it fades over the row it matches, so the bars the card
+    /// covered on its home frame (composer, title) come back softly instead of popping.
+    @State private var cardOpacity: Double = 1
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -212,6 +215,7 @@ struct MessageActionsOverlay: View {
                 }
                 cardView(width: card.width, contentWidth: layout.contentWidth, contentHeight: contentHeight, cut: layout.isCut)
                     .scaleEffect(lift, anchor: .center)
+                    .opacity(cardOpacity)
                     .offset(x: card.minX, y: card.minY)
                 menu
                     .scaleEffect(popScale, anchor: .topLeading)
@@ -299,9 +303,14 @@ struct MessageActionsOverlay: View {
         withAnimation(animation) {
             shown = false
         } completion: {
-            // The row first, under the card on the same frame; the overlay a run loop later.
+            // The row first, under the card on the same frame; then the card fades over it and
+            // the overlay goes.
             interactions.unhideLifted()
-            Task { @MainActor in dismiss() }
+            withAnimation(.easeOut(duration: 0.12)) {
+                cardOpacity = 0
+            } completion: {
+                dismiss()
+            }
         }
     }
 
@@ -366,7 +375,9 @@ struct MessageActionsOverlay: View {
         }
         .padding(Self.cardPadding)
         .frame(width: width, alignment: .topLeading)
-        .background(Color.raftCanvas, in: shape)
+        // On its home frame the card's surface is not there yet: its padding would cover the
+        // edges of the rows above and below. It fills in with the lift.
+        .background(Color.raftCanvas.opacity(shown ? 1 : 0), in: shape)
         .clipShape(shape)
         .overlay(shape.strokeBorder(Color.black.opacity(shown ? 0.06 : 0), lineWidth: 0.5))
         // `shadowLift`, faded in with the lift.
