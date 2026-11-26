@@ -116,6 +116,9 @@ final class PerfMonitor: NSObject {
             hitchFrames += 1
             hitchTime += late
             dropped += max(Int((interval / expected).rounded()) - 1, 1)
+            if let start = windowStart {
+                log.notice("PERF hitch t_ms=\(String(format: "%.0f", (now - start) * 1000), privacy: .public) frame_ms=\(String(format: "%.1f", interval * 1000), privacy: .public) session=\(self.session)")
+            }
         }
     }
 
