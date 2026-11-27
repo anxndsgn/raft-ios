@@ -146,6 +146,9 @@ final class StreamTrack {
     var untouched = true
     /// The keyboard move whose end is awaited (a settle once it has run).
     var keyboardMoveStart: CFTimeInterval?
+    /// The keyboard's rise laid out ahead of its notification while held: the end is taken
+    /// along it once the move is known (`holdAlongKeyboard`).
+    var risePending = false
     /// The keyboard move a drag's release took the end back along (`backOnEndAlongKeyboard`):
     /// held through it, whatever the release's own phase change finds.
     var repinMoveStart: CFTimeInterval?
@@ -1142,7 +1145,14 @@ struct ChatView: View {
             backOnEndAlongKeyboard(move, scrollView: scrollView)
             dropFocusAlongKeyboard(move)
         }
-        guard holdsBottom, !track.jumping, !track.lifting, !landing else { return }
+        guard holdsBottom, !track.jumping, !track.lifting, !landing else {
+            track.risePending = false
+            return
+        }
+        if track.risePending, move.rises {
+            holdAlongKeyboard(move, geometry: geometry)
+        }
+        track.risePending = false
         if position.viewID != nil || position.edge != nil || track.requestedTop != nil {
             var still = Transaction(animation: nil)
             still.disablesAnimations = true
@@ -1155,9 +1165,35 @@ struct ChatView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + move.duration + KeyboardMotion.settleMargin + 0.02) {
             guard track.keyboardMoveStart == start else { return }
             track.keyboardMoveStart = nil
-            // What the anchor left, if anything (`settleOnEnd` acts only on a real gap).
-            settleOnEnd(force: false)
+            // What the anchor left, if anything (`settleOnEnd` acts only on a real gap), drawn
+            // along a short ease: the rows laid out after a release's re-pin moved the end, and
+            // put on it at once the list jumped 79–99pt in one frame 0.45s after the release
+            // (b7 final3, Duo, Luke DM).
+            settleOnEnd(force: false, along: move)
             scheduleViewportCheck()
+        }
+    }
+
+    /// The keyboard rises under the held stream: its end is put on the bar for the new visible
+    /// height at once and drawn from where it was along the keyboard (`KeyboardScrollFollower.move`).
+    /// The hold's position request did it before (b7 final3): resolved off by the top inset ahead
+    /// of the keyboard, the list jumped 245pt up for a frame and 120pt back on every open.
+    private func holdAlongKeyboard(_ move: KeyboardMotion.Move, geometry: StreamGeometry) {
+        track.risePending = false
+        if position.viewID != nil || position.edge != nil || track.requestedTop != nil {
+            var still = Transaction(animation: nil)
+            still.disablesAnimations = true
+            withTransaction(still) { position = ScrollPosition() }
+            track.requestedTop = nil
+        }
+        // After the layout of the keyboard's insets (made in its turn, SwiftUI set the offset
+        // back from its own as it laid the insets out).
+        DispatchQueue.main.async {
+            guard holdsBottom, KeyboardMotion.shared.move?.start == move.start,
+                  let target = endTop(visible: self.geometry.visible).map({ min($0, self.geometry.maxTop) }) else { return }
+            let delta = target - self.geometry.top
+            slog("hold along the keyboard delta \(f(delta))")
+            track.keyboardFollower.move(by: delta, along: move)
         }
     }
 
@@ -1254,6 +1290,23 @@ struct ChatView: View {
               new.visible > 0, new.contentHeight > new.visible else { return }
         // The keyboard moves the end with the bottom size-change anchor, on its own curve
         // (`KeyboardFollow`); a correction made in its frames was a second writer (XIN 5902 B).
+        // The keyboard's rise (its safe area, laid out just before or after its notification):
+        // the end is taken along the keyboard (`holdAlongKeyboard`), not by a position request
+        // (`KeyboardFollow.awaitsMove`).
+        if KeyboardFollow.awaitsMove(visibleChange: new.visible - old.visible, keyboardInvolved: composerFocused || KeyboardPresence.shared.up, moving: false) {
+            if let move = KeyboardMotion.shared.move, move.rises, move.isMoving(at: CACurrentMediaTime()) {
+                holdAlongKeyboard(move, geometry: new)
+            } else {
+                slog("holdBottom waits for the keyboard's move (visible \(f(old.visible))→\(f(new.visible)))")
+                track.risePending = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + KeyboardScrollFollower.notificationLag + 0.02) {
+                    guard track.risePending else { return }
+                    track.risePending = false
+                    holdBottom(old: geometry, new: geometry)
+                }
+            }
+            return
+        }
         guard !KeyboardMotion.shared.isMoving(), !StreamLog.muted else { return }
         // Still taller than the screen after a dismissal: the follower keeps the end on the bar
         // as the height comes back (`KeyboardScrollFollower.outgrown`).
@@ -1324,7 +1377,7 @@ struct ChatView: View {
     /// Puts the last row's end on the bottom bar's top when it is not, measured on screen: that
     /// holds whatever the scroll geometry last reported. `force`: the settle in `start()`;
     /// otherwise only while held. Content shorter than the visible area is left where it is.
-    private func settleOnEnd(force: Bool) {
+    private func settleOnEnd(force: Bool, along move: KeyboardMotion.Move? = nil) {
         guard holdsBottom, force || scrollIdle, !landing, !track.jumping, !track.lifting, store.phase == .loaded,
               !KeyboardMotion.shared.isMoving(), !StreamLog.muted, !track.keyboardFollower.outgrown,
               let streamEnd, let barTop, let target = endTop(visible: geometry.visible),
@@ -1337,7 +1390,23 @@ struct ChatView: View {
             return
         }
         slog("settleOnEnd force \(force) gap \(f(gap)) top \(f(geometry.top)) → \(f(target))")
+        let delta = target - geometry.top
+        if let move, abs(delta) > KeyboardFollow.maxFrameStep, abs(delta) < geometry.visible, track.scrollView != nil {
+            releasePosition()
+            track.keyboardFollower.shift(by: delta, along: move)
+            return
+        }
         scrollStream(toTop: target)
+    }
+
+    /// Lets go of any request the position holds (resolved again on a later layout, it would
+    /// undo an offset set on the scroll view).
+    private func releasePosition() {
+        guard position.viewID != nil || position.edge != nil || track.requestedTop != nil else { return }
+        var still = Transaction(animation: nil)
+        still.disablesAnimations = true
+        withTransaction(still) { position = ScrollPosition() }
+        track.requestedTop = nil
     }
 
     /// Puts the end back on the bar while the list is held at the bottom and not touched. The

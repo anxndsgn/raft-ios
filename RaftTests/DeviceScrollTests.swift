@@ -309,7 +309,7 @@ struct ComposerBarInsetsTests {
 }
 
 /// A swipe's release re-pin (`KeyboardScrollFollower.shift`, b7 round 2): along the keyboard's
-/// own curve when its first frame is small, else an ease out of 0.25–0.3s paced to ~15pt a frame.
+/// own curve when its first frame is small, else an ease out of 0.25–0.4s paced to ~15pt a frame.
 struct KeyboardShiftTimingTests {
     @Test func nothingToShift() {
         #expect(KeyboardFollow.shiftTiming(delta: 0.2, remaining: 0.3) == nil)
@@ -321,12 +321,28 @@ struct KeyboardShiftTimingTests {
         #expect(timing?.duration == 0.3)
     }
 
-    @Test func aLargerOneOrOneAtTheMovesEndEasesOutWithinAThirdOfASecond() {
+    @Test func aLargerOneOrOneAtTheMovesEndEasesOutWithinFourTenthsOfASecond() {
         for (delta, remaining) in [(CGFloat(74), 0.38), (-74, 0.05), (20, 0.05), (600, 0.38)] {
             let timing = KeyboardFollow.shiftTiming(delta: delta, remaining: remaining)
             #expect(timing?.keyboardCurve == false)
-            #expect(timing.map { $0.duration >= 0.25 && $0.duration <= 0.3 } == true)
+            #expect(timing.map { $0.duration >= 0.25 && $0.duration <= 0.4 } == true)
         }
+    }
+
+    /// Paced so its fastest frame (the ease out's start, ~1.75× its average) stays under 20pt.
+    @Test func aThreadsReleaseRepinStaysUnderTwentyPointsAFrame() {
+        for delta in [CGFloat(96), 101, 130] {
+            guard let timing = KeyboardFollow.shiftTiming(delta: delta, remaining: 0.05) else { Issue.record("no timing"); continue }
+            #expect(delta * 1.75 * 0.033 / CGFloat(timing.duration) <= 20)
+        }
+    }
+
+    @Test func aMoveSizedChangeOfTheVisibleHeightWaitsForTheKeyboard() {
+        #expect(KeyboardFollow.awaitsMove(visibleChange: -304, keyboardInvolved: true, moving: false))
+        #expect(!KeyboardFollow.awaitsMove(visibleChange: -304, keyboardInvolved: true, moving: true))
+        #expect(!KeyboardFollow.awaitsMove(visibleChange: -40, keyboardInvolved: true, moving: false))
+        #expect(!KeyboardFollow.awaitsMove(visibleChange: -304, keyboardInvolved: false, moving: false))
+        #expect(!KeyboardFollow.awaitsMove(visibleChange: 304, keyboardInvolved: true, moving: false))
     }
 }
 
