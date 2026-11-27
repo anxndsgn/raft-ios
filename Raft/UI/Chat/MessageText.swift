@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Marks a run of message text drawn on a chip (§2.4 / §2.5).
 struct ChipAttribute: TextAttribute {
@@ -110,12 +111,9 @@ struct MessageText: View {
         }
     }
 
-    var body: some View {
-        #if RAFT_PERF
-        PerfMonitor.count("text")
-        #endif
-        let font = self.font ?? level.bodyFont(scale: scaledBody / 17)
-        var builder = MessageTextBuilder(content: content, mentions: mentions, currentUserId: currentUserId, channelNames: channelNames, font: font, color: color)
+    /// One run of prose: the inline Markdown text with its chips.
+    private func prose(_ text: String, font: RaftFont) -> some View {
+        var builder = MessageTextBuilder(content: text, mentions: mentions, currentUserId: currentUserId, channelNames: channelNames, font: font, color: color)
         builder.taskRefs = taskRefs
         builder.dark = scheme == .dark
         builder.displayScale = displayScale
@@ -125,19 +123,55 @@ struct MessageText: View {
             .lineLimit(lineLimit)
             .textRenderer(ChipTextRenderer(dark: scheme == .dark))
             .tint(linkColor ?? color)
-            .task(id: taskRefs.map { "\($0.scopeChannelId ?? "")|\(content)" }) {
-                guard let taskRefs, let store = taskRefs.store else { return }
-                for ref in MessageTextBuilder.taskRefs(in: content, lookup: taskRefs) where store.status(channelId: ref.channelId, number: ref.number) == nil {
-                    store.resolveRef(channelId: ref.channelId, number: ref.number)
+    }
+
+    var body: some View {
+        #if RAFT_PERF
+        PerfMonitor.count("text")
+        #endif
+        let font = self.font ?? level.bodyFont(scale: scaledBody / 17)
+        let blocks = lineLimit == nil ? MessageMarkup.blocks(content) : [.text(content)]
+        return Group {
+            if blocks.count == 1, case .text(let text) = blocks[0] {
+                prose(text, font: font)
+            } else {
+                // Prose and code blocks (official app: blocks sit 8pt from the text around them).
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+                        switch block {
+                        case .text(let text):
+                            prose(text, font: font)
+                        case .code(let code, _):
+                            MessageCodeBlock(code: code, font: font, color: color)
+                        }
+                    }
                 }
-            }
-            .accessibilityActions {
-                if let taskRefs {
-                    ForEach(MessageTextBuilder.taskRefs(in: content, lookup: taskRefs), id: \.self) { ref in
-                        Button(taskRefs.accessibilityLabel(ref)) { openURL(ref.url) }
+                // One element for VoiceOver (the row labels it); each block's copy is an action.
+                .accessibilityElement(children: .combine)
+                .accessibilityActions {
+                    ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+                        if case .code(let code, _) = block {
+                            Button(L10n.t("common_copy", "Copy") + ": " + (code.split(separator: "\n").first.map(String.init) ?? "")) {
+                                UIPasteboard.general.string = code
+                            }
+                        }
                     }
                 }
             }
+        }
+        .task(id: taskRefs.map { "\($0.scopeChannelId ?? "")|\(content)" }) {
+            guard let taskRefs, let store = taskRefs.store else { return }
+            for ref in MessageTextBuilder.taskRefs(in: content, lookup: taskRefs) where store.status(channelId: ref.channelId, number: ref.number) == nil {
+                store.resolveRef(channelId: ref.channelId, number: ref.number)
+            }
+        }
+        .accessibilityActions {
+            if let taskRefs {
+                ForEach(MessageTextBuilder.taskRefs(in: content, lookup: taskRefs), id: \.self) { ref in
+                    Button(taskRefs.accessibilityLabel(ref)) { openURL(ref.url) }
+                }
+            }
+        }
     }
 }
 
@@ -204,7 +238,7 @@ struct MessageTextBuilder {
     /// The task refs `content` shows as task chips, in order, without repeats.
     static func taskRefs(in content: String, lookup: TaskRefLookup) -> [TaskRefTarget] {
         var result: [TaskRefTarget] = []
-        for run in MessageMarkup.runs(content) where !run.code && run.link == nil {
+        for run in MessageMarkup.blocks(content).flatMap(MessageMarkup.proseRuns) where !run.code && run.link == nil {
             for segment in run.segments {
                 let target: TaskRefTarget?
                 switch segment {
@@ -406,6 +440,32 @@ enum MessageMarkup {
         return cache
     }()
 
+    private final class Blocks: NSObject, Sendable {
+        let blocks: [MessageBlock]
+        init(_ blocks: [MessageBlock]) { self.blocks = blocks }
+    }
+
+    nonisolated(unsafe) private static let blocksCache: NSCache<NSString, Blocks> = {
+        let cache = NSCache<NSString, Blocks>()
+        cache.countLimit = 2000
+        return cache
+    }()
+
+    /// `content` split into prose and code blocks (`MessageBlocks.parse`), remembered.
+    static func blocks(_ content: String) -> [MessageBlock] {
+        let key = content as NSString
+        if let hit = blocksCache.object(forKey: key) { return hit.blocks }
+        let blocks = MessageBlocks.parse(content)
+        blocksCache.setObject(Blocks(blocks), forKey: key)
+        return blocks
+    }
+
+    /// A block's inline runs; none for code (it is never chips or task refs).
+    static func proseRuns(_ block: MessageBlock) -> [Run] {
+        if case .text(let text) = block { return runs(text) }
+        return []
+    }
+
     static var options: AttributedString.MarkdownParsingOptions {
         .init(allowsExtendedAttributes: false, interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible)
     }
@@ -437,10 +497,23 @@ enum MessageMarkup {
     static func plain(_ content: String) -> String {
         let key = content as NSString
         if let hit = plainCache.object(forKey: key) { return hit.text }
-        let parsed = try? AttributedString(markdown: content, options: options)
-        let text = parsed.map { String($0.characters) } ?? content
+        let parts = Self.blocks(content)
+        let text: String
+        if parts.count == 1, case .text = parts[0] {
+            text = inlinePlain(content)
+        } else {
+            // Code blocks keep their line breaks (inline, a fence read as one code span lost them).
+            text = MessageBlocks.plainText(parts, inline: inlinePlain)
+        }
         plainCache.setObject(Plain(text), forKey: key)
         return text
+    }
+}
+
+extension MessageMarkup {
+    fileprivate static func inlinePlain(_ content: String) -> String {
+        let parsed = try? AttributedString(markdown: content, options: options)
+        return parsed.map { String($0.characters) } ?? content
     }
 }
 
