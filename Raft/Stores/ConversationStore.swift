@@ -116,8 +116,16 @@ final class ConversationStore {
     @ObservationIgnored let currentUserId: String
     @ObservationIgnored private let api: RaftAPI
     @ObservationIgnored private let preferences: AppPreferences
-    @ObservationIgnored var pageSize = 50
+    @ObservationIgnored var pageSize = ConversationStore.debugPageSize ?? 50
     @ObservationIgnored var catchUpPageSize = 100
+    /// Debug (LVK spike): `RAFT_PAGE_SIZE=N` pages history N at a time, to page a small channel.
+    nonisolated static var debugPageSize: Int? {
+        #if DEBUG
+        ProcessInfo.processInfo.environment["RAFT_PAGE_SIZE"].flatMap(Int.init).flatMap { $0 > 0 ? $0 : nil }
+        #else
+        nil
+        #endif
+    }
     @ObservationIgnored var now: () -> Date = { Date() }
     /// Called after a read receipt was accepted (`channelId`, `seq`).
     @ObservationIgnored var onRead: ((String, Int64) -> Void)?
