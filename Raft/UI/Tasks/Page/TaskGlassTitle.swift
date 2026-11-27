@@ -29,7 +29,7 @@ struct TaskGlassTitle: View {
                                 .id(status)
                                 .transition(.opacity)
                         }
-                        Text(verbatim: TaskStrings.taskNumber(model.number))
+                        Text(Self.numberText(model.number))
                             .raftStyle(.grotesk(RaftFont.semibold, 15, relativeTo: .subheadline))
                             .foregroundStyle(Color.raftTextPrimary)
                             .lineLimit(1)
@@ -63,6 +63,19 @@ struct TaskGlassTitle: View {
             Text(verbatim: TaskStrings.taskNumber(model.number))
         }
         .accessibilityIdentifier("task-title")
+    }
+}
+
+extension TaskGlassTitle {
+    /// "Task #12" / 「任务 #12」 with its "#" in `raftTextTertiary` (the capsule's row 1, XIN 5770); the
+    /// rest takes the view's primary colour.
+    static func numberText(_ number: Int) -> AttributedString {
+        var text = AttributedString(TaskStrings.taskNumber(number))
+        if let range = text.range(of: "#\(number)") {
+            let hash = range.lowerBound..<text.characters.index(after: range.lowerBound)
+            text[hash].foregroundColor = Color.raftTextTertiary
+        }
+        return text
     }
 }
 
