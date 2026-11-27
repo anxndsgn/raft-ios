@@ -73,6 +73,9 @@ struct TaskListResult: Equatable, Sendable {
     /// The query the list was loaded with (realtime inserts check its filters).
     var query: TaskQuery?
     var loadedAt: Date?
+    /// All only, when it stopped at `TaskStore.allCap` with more to come: the server's totals
+    /// per status for the same filters (`tasks/server/counts`), for the board's column counts.
+    var statusTotals: [TaskStatus: Int]?
 
     var isLoaded: Bool { phase == .loaded }
 }
@@ -95,6 +98,9 @@ final class TaskStore {
     private(set) var mine = TaskListResult()
     private(set) var all = TaskListResult()
     private(set) var channel: [String: TaskListResult] = [:]
+    /// Open tasks per channel as last read (`openCount(channelId:)`), kept up to date by
+    /// realtime changes: the chat's More menu reads it without a request (§15.13).
+    private(set) var openCounts: [String: Int] = [:]
 
     /// The person's role on this server (`owner`, `admin`, `member`…): delete rights.
     var serverRole: String?
@@ -239,9 +245,13 @@ final class TaskStore {
         let generation = nextGeneration("mine")
         begin(&mine)
         let since = now().addingTimeInterval(-Self.recentDoneWindow)
+        // A status filter widens both groups (as the original app): "Assigned to you" is no
+        // longer only unfinished tasks, "Started by you" no longer only Done in the last 24 h.
+        let statusFiltered = !query.statuses.isEmpty
+        let picked = Set(query.statuses.map(\.groupKey))
         func restricted(_ base: Set<TaskStatus>) -> Set<TaskStatus> {
-            guard !query.statuses.isEmpty else { return base }
-            return base.intersection(Set(query.statuses.map(\.groupKey)))
+            guard statusFiltered else { return base }
+            return base.intersection(picked)
         }
         func variant(_ relation: String, _ statuses: Set<TaskStatus>, completedSince: Date? = nil) -> TaskQuery? {
             guard !statuses.isEmpty else { return nil }
@@ -256,7 +266,13 @@ final class TaskStore {
         let unfinished = restricted([.inProgress, .todo, .backlog])
         let recentDone = restricted([.done])
         let api = api
-        let queries = [
+        let queries = statusFiltered ? [
+            variant("assigned_to_me", picked),
+            variant("created_by_me", picked),
+            variant("from_my_message", picked),
+            nil,
+            nil,
+        ] : [
             variant("assigned_to_me", unfinished),
             variant("created_by_me", unfinished),
             variant("from_my_message", unfinished),
@@ -312,12 +328,17 @@ final class TaskStore {
         page.relation = nil
         page.limit = Self.pageSize
         page.cursor = nil
+        var capped = false
         do {
             while true {
                 let answer = try await api.serverTasks(page)
                 guard generation == generations["all"] else { return }
                 collected.append(contentsOf: answer.tasks)
-                guard let cursor = answer.nextCursor, collected.count < Self.allCap, !answer.tasks.isEmpty else { break }
+                guard let cursor = answer.nextCursor, !answer.tasks.isEmpty else { break }
+                if collected.count >= Self.allCap {
+                    capped = true
+                    break
+                }
                 page.cursor = cursor
             }
         } catch {
@@ -325,9 +346,15 @@ final class TaskStore {
             fail(&all, error)
             return
         }
+        // More than the list holds: the board's columns count from the server's totals.
+        var totals: [TaskStatus: Int]?
+        if capped, let counts = try? await api.serverTaskCounts(query) {
+            guard generation == generations["all"] else { return }
+            totals = TaskGrouping.groupedTotals(counts.byStatus)
+        }
         let tasks = Array(Self.unique(collected).prefix(Self.allCap))
         for task in tasks { store(task) }
-        all = TaskListResult(phase: .loaded, ids: tasks.map(\.id), query: query, loadedAt: now())
+        all = TaskListResult(phase: .loaded, ids: tasks.map(\.id), query: query, loadedAt: now(), statusTotals: totals)
     }
 
     /// A channel's tasks (41): `GET tasks/channel/:id` (all of them; search is client-side).
@@ -355,11 +382,24 @@ final class TaskStore {
     func openCount(channelId: String) async -> Int? {
         if !channelList.isDirectMessage(channelId),
            let counts = try? await api.serverTaskCounts(TaskQuery(channelIds: [channelId])) {
+            openCounts[channelId] = counts.openCount
             return counts.openCount
         }
         if channel[channelId]?.isLoaded != true { await loadChannel(channelId) }
         guard channel[channelId]?.isLoaded == true else { return nil }
-        return tasks(channel[channelId]?.ids ?? []).filter { $0.status.isOpen }.count
+        let count = TaskGrouping.openCount(tasks(channel[channelId]?.ids ?? []))
+        openCounts[channelId] = count
+        return count
+    }
+
+    /// The open count without a request (the chat's More menu, §15.13): from the channel's
+    /// loaded list when there is one, else as last read by `openCount(channelId:)`; nil when
+    /// neither is known.
+    func cachedOpenCount(channelId: String) -> Int? {
+        if let result = channel[channelId], result.isLoaded {
+            return TaskGrouping.openCount(tasks(result.ids))
+        }
+        return openCounts[channelId]
     }
 
     /// After a reconnect: reload what is loaded, with the same queries.
@@ -551,7 +591,7 @@ final class TaskStore {
         do {
             let created = try await api.createTasks(channelId: channelId, items: [input], status: status)
             guard let task = created.first else { return .failure(.other("no task in the answer")) }
-            upsert(task)
+            upsert(task, isNew: items[task.id] == nil)
             prefs.lastChannelId = channelId
             return .success(task)
         } catch {
@@ -608,7 +648,7 @@ final class TaskStore {
     // MARK: Realtime
 
     func apply(created task: TaskItem) {
-        upsert(task)
+        upsert(task, isNew: items[task.id] == nil)
     }
 
     /// An older copy than the one held (lower revision) is ignored.
@@ -623,11 +663,25 @@ final class TaskStore {
 
     // MARK: Cache
 
-    /// Into the cache and every loaded list it belongs to (or out of those it left).
-    func upsert(_ task: TaskItem) {
+    /// Into the cache and every loaded list it belongs to (or out of those it left). `isNew`: a
+    /// task just created (here or by realtime), counted into its channel's open count; a task
+    /// not held before is otherwise taken as already counted.
+    func upsert(_ task: TaskItem, isNew: Bool = false) {
+        adjustOpenCount(from: items[task.id], to: task, isNew: isNew)
         store(task)
         // As held: with what `store` kept from the copy before (the source sender, for Mine).
         patchLists(with: items[task.id] ?? task)
+    }
+
+    /// Keeps `openCounts` in step with a change: a task opened, finished, moved or created.
+    private func adjustOpenCount(from before: TaskItem?, to task: TaskItem, isNew: Bool) {
+        guard before != nil || isNew else { return }
+        if let before, before.status.isOpen, let known = openCounts[before.channelId] {
+            openCounts[before.channelId] = max(0, known - 1)
+        }
+        if task.status.isOpen, let known = openCounts[task.channelId] {
+            openCounts[task.channelId] = known + 1
+        }
     }
 
     private func store(_ task: TaskItem) {
@@ -654,7 +708,8 @@ final class TaskStore {
 
     private func patchLists(with task: TaskItem) {
         if mine.isLoaded {
-            let membership = TaskGrouping.mineMembership(task, me: currentUserId, now: now())
+            let statusFiltered = !(mine.query?.statuses.isEmpty ?? true)
+            let membership = TaskGrouping.mineMembership(task, me: currentUserId, now: now(), statusFiltered: statusFiltered)
             let passes = mine.query.map { $0.matchesFilters(task) } ?? true
             var assigned = mine.assignedIds
             var ids = mine.ids
@@ -693,6 +748,9 @@ final class TaskStore {
 
     private func markDeleted(_ id: String) {
         deletedIds.insert(id)
+        if let task = items[id], task.status.isOpen, let known = openCounts[task.channelId] {
+            openCounts[task.channelId] = max(0, known - 1)
+        }
         if let task = items[id] {
             idsByRef[task.refKey] = nil
             missingRefs.insert(task.refKey)
@@ -725,11 +783,32 @@ final class TaskStore {
         TaskGrouping.statusGroups(tasks(all.ids), sort: prefs.sort)
     }
 
-    /// A channel's groups, filtered by `search` client-side (`#12`, `12` or title words).
-    func channelGroups(_ channelId: String, search: String = "") -> [TaskGroup] {
+    /// A channel's groups, filtered by `search` (`#12`, `12` or title words) and the filter
+    /// bar's `filters`, client-side.
+    func channelGroups(_ channelId: String, search: String = "", filters: TaskFilters = TaskFilters()) -> [TaskGroup] {
+        TaskGrouping.statusGroups(channelTasks(channelId, search: search, filters: filters), sort: prefs.sort)
+    }
+
+    /// A channel's listed tasks that pass `search` and `filters` (client-side).
+    func channelTasks(_ channelId: String, search: String = "", filters: TaskFilters = TaskFilters()) -> [TaskItem] {
         let parsed = TaskGrouping.parseSearch(search)
-        let listed = tasks(channel[channelId]?.ids ?? []).filter { TaskGrouping.matches($0, parsed) }
-        return TaskGrouping.statusGroups(listed, sort: prefs.sort)
+        return tasks(channel[channelId]?.ids ?? []).filter { TaskGrouping.matches($0, parsed) && filters.matches($0) }
+    }
+
+    /// The board's columns for Mine or All (§15.12): every status column; under a status filter
+    /// only the picked ones that hold tasks (Colo 6077). Counts are the server's totals when
+    /// All is capped.
+    func boardColumns(_ scope: TaskScope) -> [TaskBoardColumn] {
+        let result = scope == .mine ? mine : all
+        let statuses = result.query?.statuses ?? prefs.statuses
+        let groups = TaskGrouping.boardColumns(tasks(result.ids), statuses: statuses, sort: prefs.sort)
+        return TaskGrouping.shownColumns(TaskGrouping.boardCounts(groups, totals: result.statusTotals), statusFiltered: !statuses.isEmpty)
+    }
+
+    /// A channel's board (41 as a board): its tasks passing `search` and `filters`.
+    func channelBoardColumns(_ channelId: String, search: String = "", filters: TaskFilters = TaskFilters()) -> [TaskBoardColumn] {
+        let groups = TaskGrouping.boardColumns(channelTasks(channelId, search: search, filters: filters), statuses: filters.statuses, sort: prefs.sort)
+        return TaskGrouping.shownColumns(TaskGrouping.boardCounts(groups, totals: nil), statusFiltered: !filters.statuses.isEmpty)
     }
 
     #if DEBUG
@@ -786,6 +865,36 @@ struct TaskSearch: Equatable, Sendable {
     var isEmpty: Bool { text.isEmpty }
 }
 
+/// One board column (§15.12 §2–3): a status, its cards in list order, and the count its header
+/// shows (the server's total for the filters when known, else the cards).
+struct TaskBoardColumn: Identifiable, Equatable, Sendable {
+    var status: TaskStatus
+    var tasks: [TaskItem]
+    var count: Int
+
+    var id: String { status.wire }
+    var title: String { status.name }
+}
+
+/// The filter bar's four filters (§15.12 §7): status, channel, assignee, creator. Not
+/// remembered across launches (as the original app); sort is kept apart, per server.
+struct TaskFilters: Hashable, Sendable {
+    var statuses: Set<TaskStatus> = []
+    var channelIds: [String] = []
+    var assignees: [AssigneeFilter] = []
+    var creators: [AssigneeFilter] = []
+
+    var isEmpty: Bool { statuses.isEmpty && channelIds.isEmpty && assignees.isEmpty && creators.isEmpty }
+
+    /// Clear all: the four filters (not the search or the sort).
+    mutating func clear() { self = TaskFilters() }
+
+    /// Client-side, as the server filters: In progress takes In review along.
+    func matches(_ task: TaskItem) -> Bool {
+        TaskQuery(statuses: statuses, channelIds: channelIds, assignees: assignees, creators: creators).matchesFilters(task)
+    }
+}
+
 enum TaskGrouping {
     /// `activity`: newest activity first; `activityAsc`: oldest first; `created`: newest first.
     /// Ties by number, highest first.
@@ -837,18 +946,62 @@ enum TaskGrouping {
         return groups
     }
 
+    /// The board's columns (§15.12 §2): In progress · Todo · Backlog · Done · Closed, empty ones
+    /// kept (fixed places); under a status filter only the picked columns. In review sits in In
+    /// progress. Tasks of an unknown status have no column.
+    static func boardColumns(_ tasks: [TaskItem], statuses: Set<TaskStatus>, sort: TaskSort) -> [TaskGroup] {
+        let sorted = self.sort(tasks, by: sort)
+        let picked = Set(statuses.map(\.groupKey))
+        let shown = picked.isEmpty ? TaskStatus.menuOrder : TaskStatus.menuOrder.filter(picked.contains)
+        return shown.map { status in
+            TaskGroup(id: status.wire, status: status, tasks: sorted.filter { $0.status.groupKey == status })
+        }
+    }
+
+    /// Columns with their header counts: `totals` (the server's, per grouped status) when given
+    /// and not below what is held, else the cards held.
+    static func boardCounts(_ groups: [TaskGroup], totals: [TaskStatus: Int]?) -> [TaskBoardColumn] {
+        groups.compactMap { group in
+            guard let status = group.status else { return nil }
+            let total = totals?[status].map { max($0, group.tasks.count) } ?? group.tasks.count
+            return TaskBoardColumn(status: status, tasks: group.tasks, count: total)
+        }
+    }
+
+    /// Under a status filter an empty column is left out (Colo 6077); unfiltered, every column
+    /// keeps its place, empty or not (45c).
+    static func shownColumns(_ columns: [TaskBoardColumn], statusFiltered: Bool) -> [TaskBoardColumn] {
+        statusFiltered ? columns.filter { $0.count > 0 || !$0.tasks.isEmpty } : columns
+    }
+
+    /// Counts by status with In review added to In progress (the board's columns).
+    static func groupedTotals(_ counts: [TaskStatus: Int]) -> [TaskStatus: Int] {
+        var totals: [TaskStatus: Int] = [:]
+        for (status, count) in counts where status != .unknown {
+            totals[status.groupKey, default: 0] += count
+        }
+        return totals
+    }
+
+    /// Open tasks: Todo and In progress (with In review), not Backlog (§15.13).
+    static func openCount(_ tasks: [TaskItem]) -> Int {
+        tasks.filter(\.status.isOpen).count
+    }
+
     /// Open (Todo, In progress, In review) with no activity for 3 days.
     static func isStale(_ task: TaskItem, now: Date = Date()) -> Bool {
         guard task.status.isOpen, let date = task.activityDate else { return false }
         return date < now.addingTimeInterval(-3 * 24 * 3600)
     }
 
-    /// Where a task belongs in Mine for this person (realtime patches).
-    static func mineMembership(_ task: TaskItem, me: String, now: Date) -> (assigned: Bool, started: Bool) {
+    /// Where a task belongs in Mine for this person (realtime patches). With a status filter
+    /// (`statusFiltered`) neither group is limited by status here: the filter decides.
+    static func mineMembership(_ task: TaskItem, me: String, now: Date, statusFiltered: Bool = false) -> (assigned: Bool, started: Bool) {
         let mine: (TaskActor?) -> Bool = { $0?.type == "user" && $0?.id == me }
-        let assigned = mine(task.assignee) && [.inProgress, .inReview, .todo, .backlog].contains(task.status)
         let fromMyMessage = (task.sourceSenderType ?? "user") == "user" && task.sourceSenderId == me
         let mineOrigin = mine(task.creator) || fromMyMessage
+        if statusFiltered { return (mine(task.assignee), mineOrigin) }
+        let assigned = mine(task.assignee) && [.inProgress, .inReview, .todo, .backlog].contains(task.status)
         let recentDone = task.status == .done && (task.completedAt ?? task.activityDate).map { $0 >= now.addingTimeInterval(-TaskStore.recentDoneWindow) } == true
         let started = mineOrigin && (!task.status.isFinished || recentDone)
         return (assigned, started)
@@ -877,16 +1030,29 @@ private extension Character {
 
 // MARK: Preferences
 
+/// How a task list is shown (§15.12 §1): the list (default) or the board.
+enum TaskViewMode: String, Sendable, Hashable {
+    case list
+    case board
+}
+
 /// The Tasks lists' choices, per server (UserDefaults `raft.tasks.<serverId>.<name>`): scope,
-/// sort, filters, folded groups, last channel used for a new task.
+/// sort, list or board (the Tasks tab and channel task lists apart), folded groups, last channel
+/// used for a new task. The filter bar's four filters live here too but are not saved (§15.12
+/// §7, as the original app): they last while the app runs.
 @MainActor
 @Observable
 final class TaskListPrefs {
     var scope: TaskScope { didSet { save(scope.rawValue, "scope") } }
     var sort: TaskSort { didSet { save(sort.rawValue, "sort") } }
-    var statuses: Set<TaskStatus> { didSet { save(TaskStatus.allCases.filter(statuses.contains).map(\.wire), "statuses") } }
-    var channelIds: [String] { didSet { save(channelIds, "channels") } }
-    var assignees: [AssigneeFilter] { didSet { save(assignees.map(\.wire), "assignees") } }
+    /// The Tasks tab: list or board.
+    var tabView: TaskViewMode { didSet { save(tabView.rawValue, "view") } }
+    /// Channel task lists (41): list or board.
+    var channelView: TaskViewMode { didSet { save(channelView.rawValue, "channelView") } }
+    var statuses: Set<TaskStatus> = []
+    var channelIds: [String] = []
+    var assignees: [AssigneeFilter] = []
+    var creators: [AssigneeFilter] = []
     private(set) var collapsed: Set<String> { didSet { save(collapsed.sorted(), "collapsed") } }
     var lastChannelId: String? { didSet { save(lastChannelId, "lastChannelId") } }
 
@@ -907,9 +1073,10 @@ final class TaskListPrefs {
         let read: (String) -> Any? = { name in defaults?.object(forKey: keyPrefix + name) }
         scope = (read("scope") as? String).flatMap(TaskScope.init(rawValue:)) ?? .mine
         sort = (read("sort") as? String).flatMap(TaskSort.init(rawValue:)) ?? .activity
-        statuses = Set(((read("statuses") as? [String]) ?? []).map { TaskStatus(wire: $0) }.filter { $0 != .unknown })
-        channelIds = (read("channels") as? [String]) ?? []
-        assignees = ((read("assignees") as? [String]) ?? []).compactMap(AssigneeFilter.init(wire:))
+        tabView = (read("view") as? String).flatMap(TaskViewMode.init(rawValue:)) ?? .list
+        channelView = (read("channelView") as? String).flatMap(TaskViewMode.init(rawValue:)) ?? .list
+        // Filters saved by builds before the filter bar: no longer restored, so dropped.
+        for name in ["statuses", "channels", "assignees"] { defaults?.removeObject(forKey: keyPrefix + name) }
         collapsed = (read("collapsed") as? [String]).map(Set.init) ?? Self.defaultCollapsed
         lastChannelId = read("lastChannelId") as? String
     }
@@ -922,17 +1089,27 @@ final class TaskListPrefs {
 
     func toggleCollapsed(_ key: String) { setCollapsed(key, !isCollapsed(key)) }
 
-    var hasFilters: Bool { !statuses.isEmpty || !channelIds.isEmpty || !assignees.isEmpty }
+    var hasFilters: Bool { !filters.isEmpty }
 
-    func clearFilters() {
-        statuses = []
-        channelIds = []
-        assignees = []
+    /// The four filters together (the filter bar).
+    var filters: TaskFilters {
+        get { TaskFilters(statuses: statuses, channelIds: channelIds, assignees: assignees, creators: creators) }
+        set {
+            if statuses != newValue.statuses { statuses = newValue.statuses }
+            if channelIds != newValue.channelIds { channelIds = newValue.channelIds }
+            if assignees != newValue.assignees { assignees = newValue.assignees }
+            if creators != newValue.creators { creators = newValue.creators }
+        }
     }
 
-    /// The saved choices as a query (search text is the view's).
+    /// Clear all: status, channel, assignee and creator (not the search or the sort).
+    func clearFilters() {
+        filters = TaskFilters()
+    }
+
+    /// The choices as a query (search text is the view's).
     func query(search: String? = nil) -> TaskQuery {
-        TaskQuery(statuses: statuses, channelIds: channelIds, assignees: assignees, q: search, sort: sort)
+        TaskQuery(statuses: statuses, channelIds: channelIds, assignees: assignees, creators: creators, q: search, sort: sort)
     }
 
     private func save(_ value: Any?, _ name: String) {

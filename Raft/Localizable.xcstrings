@@ -1903,6 +1903,42 @@
         }
       }
     },
+    "ios_chat_more_profile" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ChatMoreMenu.swift:40",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Profile"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "资料"
+          }
+        }
+      }
+    },
+    "ios_chat_more_tasks_a11y" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ChatMoreMenu.swift:69",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tasks, %1$d open"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "任务，%1$d 个未完成"
+          }
+        }
+      }
+    },
     "ios_common_done" : {
       "comment" : "gen-strings: Raft/UI/Tasks/TaskEmptyStates.swift:57, Raft/UI/Tasks/Page/AssigneePicker.swift:98",
       "extractionState" : "manual",
@@ -5701,6 +5737,24 @@
         }
       }
     },
+    "ios_tasks_board_empty_column" : {
+      "comment" : "gen-strings: Raft/UI/Tasks/TaskFilterBar.swift:45",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No tasks"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无任务"
+          }
+        }
+      }
+    },
     "ios_tasks_channel_empty" : {
       "comment" : "gen-strings: Raft/UI/Tasks/TaskEmptyStates.swift:52",
       "extractionState" : "manual",
@@ -5715,24 +5769,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ 里还没有任务"
-          }
-        }
-      }
-    },
-    "ios_tasks_chip_remove_hint" : {
-      "comment" : "gen-strings: Raft/UI/Tasks/TaskFilterMenu.swift:197",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Removes this filter"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "移除此筛选条件"
           }
         }
       }
@@ -5827,80 +5863,152 @@
         }
       }
     },
-    "ios_tasks_filter" : {
-      "comment" : "gen-strings: Raft/UI/Tasks/TaskFilterMenu.swift:65",
+    "ios_tasks_filter_a11y_assignee" : {
+      "comment" : "gen-strings: Raft/UI/Tasks/TaskFilterBar.swift:36",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Filter"
+            "value" : "Assignee filter: %1$@"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "筛选"
+            "value" : "负责人筛选：%1$@"
           }
         }
       }
     },
-    "ios_tasks_filter_assignee" : {
-      "comment" : "gen-strings: Raft/UI/Tasks/TaskFilterMenu.swift:59",
+    "ios_tasks_filter_a11y_channel" : {
+      "comment" : "gen-strings: Raft/UI/Tasks/TaskFilterBar.swift:35",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Assignee…"
+            "value" : "Channel filter: %1$@"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "负责人…"
+            "value" : "频道筛选：%1$@"
           }
         }
       }
     },
-    "ios_tasks_filter_channel" : {
-      "comment" : "gen-strings: Raft/UI/Tasks/TaskFilterMenu.swift:53",
+    "ios_tasks_filter_a11y_creator" : {
+      "comment" : "gen-strings: Raft/UI/Tasks/TaskFilterBar.swift:37",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Channel…"
+            "value" : "Creator filter: %1$@"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "频道…"
+            "value" : "创建者筛选：%1$@"
           }
         }
       }
     },
-    "ios_tasks_filter_sort" : {
-      "comment" : "gen-strings: Raft/UI/Tasks/TaskFilterMenu.swift:80, Raft/UI/Tasks/TaskFilterMenu.swift:81",
+    "ios_tasks_filter_a11y_status" : {
+      "comment" : "gen-strings: Raft/UI/Tasks/TaskFilterBar.swift:34",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Filter and sort"
+            "value" : "Status filter: %1$@"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "筛选和排序"
+            "value" : "状态筛选：%1$@"
           }
         }
       }
     },
-    "ios_tasks_filter_status" : {
-      "comment" : "gen-strings: Raft/UI/Tasks/TaskFilterMenu.swift:47",
+    "ios_tasks_filter_chip_assignee" : {
+      "comment" : "gen-strings: Raft/UI/Tasks/TaskFilterBar.swift:16",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assignee"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "负责人"
+          }
+        }
+      }
+    },
+    "ios_tasks_filter_chip_channel" : {
+      "comment" : "gen-strings: Raft/UI/Tasks/TaskFilterBar.swift:15",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Channel"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "频道"
+          }
+        }
+      }
+    },
+    "ios_tasks_filter_chip_count" : {
+      "comment" : "gen-strings: Raft/UI/Tasks/TaskFilterBar.swift:59",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ %2$d"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ %2$d"
+          }
+        }
+      }
+    },
+    "ios_tasks_filter_chip_creator" : {
+      "comment" : "gen-strings: Raft/UI/Tasks/TaskFilterBar.swift:17",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Creator"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "创建者"
+          }
+        }
+      }
+    },
+    "ios_tasks_filter_chip_status" : {
+      "comment" : "gen-strings: Raft/UI/Tasks/TaskFilterBar.swift:14",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -6171,6 +6279,78 @@
         }
       }
     },
+    "ios_tasks_remove_filter_assignee" : {
+      "comment" : "gen-strings: Raft/UI/Tasks/TaskFilterBar.swift:26",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove assignee filter"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除负责人筛选"
+          }
+        }
+      }
+    },
+    "ios_tasks_remove_filter_channel" : {
+      "comment" : "gen-strings: Raft/UI/Tasks/TaskFilterBar.swift:25",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove channel filter"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除频道筛选"
+          }
+        }
+      }
+    },
+    "ios_tasks_remove_filter_creator" : {
+      "comment" : "gen-strings: Raft/UI/Tasks/TaskFilterBar.swift:27",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove creator filter"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除创建者筛选"
+          }
+        }
+      }
+    },
+    "ios_tasks_remove_filter_status" : {
+      "comment" : "gen-strings: Raft/UI/Tasks/TaskFilterBar.swift:24",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove status filter"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除状态筛选"
+          }
+        }
+      }
+    },
     "ios_tasks_row_assigned" : {
       "comment" : "gen-strings: Raft/UI/Tasks/TaskRow.swift:116",
       "extractionState" : "manual",
@@ -6243,6 +6423,42 @@
         }
       }
     },
+    "ios_tasks_search_assignees" : {
+      "comment" : "gen-strings: Raft/UI/Tasks/TaskFilterBar.swift:46",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search assignees"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索负责人"
+          }
+        }
+      }
+    },
+    "ios_tasks_search_creators" : {
+      "comment" : "gen-strings: Raft/UI/Tasks/TaskFilterBar.swift:47",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search creators"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索创建者"
+          }
+        }
+      }
+    },
     "ios_tasks_see_all" : {
       "comment" : "gen-strings: Raft/UI/Tasks/TaskEmptyStates.swift:44",
       "extractionState" : "manual",
@@ -6280,7 +6496,7 @@
       }
     },
     "ios_tasks_sort" : {
-      "comment" : "gen-strings: Raft/UI/Tasks/TaskFilterMenu.swift:31",
+      "comment" : "gen-strings: Raft/UI/Tasks/TaskFilterBar.swift:311",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -6297,8 +6513,26 @@
         }
       }
     },
+    "ios_tasks_sort_a11y" : {
+      "comment" : "gen-strings: Raft/UI/Tasks/TaskFilterBar.swift:50",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sort: %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "排序：%1$@"
+          }
+        }
+      }
+    },
     "ios_tasks_sort_created" : {
-      "comment" : "gen-strings: Raft/UI/Tasks/TaskFilterMenu.swift:135",
+      "comment" : "gen-strings: Raft/UI/Tasks/TaskFilterBar.swift:124",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -6316,7 +6550,7 @@
       }
     },
     "ios_tasks_sort_least" : {
-      "comment" : "gen-strings: Raft/UI/Tasks/TaskFilterMenu.swift:134",
+      "comment" : "gen-strings: Raft/UI/Tasks/TaskFilterBar.swift:123",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -6334,7 +6568,7 @@
       }
     },
     "ios_tasks_sort_recent" : {
-      "comment" : "gen-strings: Raft/UI/Tasks/TaskFilterMenu.swift:133",
+      "comment" : "gen-strings: Raft/UI/Tasks/TaskFilterBar.swift:122",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -6347,6 +6581,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "最近更新"
+          }
+        }
+      }
+    },
+    "ios_tasks_view_board" : {
+      "comment" : "gen-strings: Raft/UI/Tasks/TaskFilterBar.swift:43",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show as board"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以看板显示"
+          }
+        }
+      }
+    },
+    "ios_tasks_view_list" : {
+      "comment" : "gen-strings: Raft/UI/Tasks/TaskFilterBar.swift:44",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show as list"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以列表显示"
           }
         }
       }
