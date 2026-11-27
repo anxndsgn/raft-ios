@@ -61,6 +61,8 @@ struct StreamGeometry: Equatable {
     var top: CGFloat = 0
     var visible: CGFloat = 0
     var contentHeight: CGFloat = 0
+    /// `isFarFromEnd` of the same geometry.
+    var far = false
 
     init() {}
 
@@ -68,6 +70,7 @@ struct StreamGeometry: Equatable {
         top = geometry.contentOffset.y + geometry.contentInsets.top
         visible = geometry.containerSize.height
         contentHeight = geometry.contentSize.height
+        far = isFarFromEnd(geometry)
     }
 
     /// The largest visible-top content y: the content's end at the bottom of the visible area.
@@ -972,6 +975,16 @@ struct ChatView: View {
         }
         .onScrollGeometryChange(for: StreamGeometry.self) { StreamGeometry($0) } action: { old, value in
             geometry = value
+            // The far flag's own handler (below) can be dropped: while the lazy rows' estimates
+            // swing during a landing SwiftUI reports "Geometry action is cycling between duplicate
+            // values" and stops calling it, and `farFromEnd` stayed false a screen and more from
+            // the end. A scroll then came to rest "pinned" on the end marker's stale report and
+            // the hold pulled the stream thousands of points up (Luke's cheatsheet, Duo folded).
+            if value.far != farFromEnd {
+                slog("far \(farFromEnd)→\(value.far) (from the geometry)")
+                farFromEnd = value.far
+                if value.far { reanchor() }
+            }
             slog("geo top \(f(old.top))→\(f(value.top)) vis \(f(old.visible))→\(f(value.visible)) h \(f(old.contentHeight))→\(f(value.contentHeight)) maxTop \(f(value.maxTop))")
             releaseLandedPosition()
             holdBottom(old: old, new: value)
