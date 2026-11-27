@@ -654,6 +654,13 @@ struct ChatView: View {
             .onChange(of: holdsBottom) { _, held in
                 unpinnedAfterSeq = held ? nil : store.messages.last?.seq
             }
+            .onChange(of: isHidden) { _, hidden in slog("hidden → \(hidden)") }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+                guard StreamLog.enabled else { return }
+                let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect) ?? .zero
+                let duration = (note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0
+                slog("keyboard will change → minY \(f(end.minY)) h \(f(end.height)) dur \(duration)")
+            }
             .task { await start() }
             .task(id: store.phase == .loaded) {
                 guard store.phase == .loaded, !revealed else { return }
@@ -706,7 +713,9 @@ struct ChatView: View {
     }
 
     private func start() async {
+        slog("start phase \(store.phase) loadedAtOpen \(loadedAtOpen)")
         await store.start(focusMessageId: ref.focusMessageId)
+        slog("started phase \(store.phase) messages \(store.messages.count)")
         guard !didFocus, let focus = store.focusMessageId else {
             landing = false
             // Lazy rows are measured as they appear; settle on the real bottom once they are.
@@ -724,6 +733,7 @@ struct ChatView: View {
                     reanchor()
                 }
                 opening = false
+                slog("opening done")
                 reanchor()
             }
             return
@@ -832,11 +842,12 @@ struct ChatView: View {
                 // estimate of the lazy rows and was not always reported again once they were
                 // measured (a DM opened 86pt past its end, below an empty band).
                 Color.clear.frame(height: 0)
-                    .background(WindowAttachObserver(onAttach: attachedToWindow, onScrollView: { track.scrollView = $0 }).frame(width: 1, height: 1))
+                    .background(WindowAttachObserver(onAttach: attachedToWindow, onScrollView: { track.scrollView = $0; StreamFrameSampler.shared.watch($0) }).frame(width: 1, height: 1))
                     .onGeometryChange(for: StreamEnd.self) { g in
                         StreamEnd(content: g.frame(in: .named(AnchoredLanding.space)).maxY, screen: g.frame(in: .global).maxY)
                     } action: { old, new in
                         streamEnd = new
+                        slog("end content \(f(old.content))→\(f(new.content)) screen \(f(old.screen))→\(f(new.screen))")
                         if track.jumping { landJump() }
                         // A pinned send's row is laid out (or it grew: an image, a reply): lift.
                         if track.lifting, track.liftSend != 0, new.content != old.content {
@@ -879,6 +890,7 @@ struct ChatView: View {
             composerBar
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: {
                     barTop = $0
+                    slog("barTop \(f($0))")
                     // The composer's final top moved after a send's row came in: lift to it.
                     if track.lifting, track.liftSend != 0, track.liftRowIn { liftOnSend() }
                 }
@@ -906,6 +918,7 @@ struct ChatView: View {
         }
         .onScrollGeometryChange(for: StreamGeometry.self) { StreamGeometry($0) } action: { old, value in
             geometry = value
+            slog("geo top \(f(old.top))→\(f(value.top)) vis \(f(old.visible))→\(f(value.visible)) h \(f(old.contentHeight))→\(f(value.contentHeight)) maxTop \(f(value.maxTop))")
             releaseLandedPosition()
             holdBottom(old: old, new: value)
             // Resting past the end (an empty screen over the composer) while held: re-anchor.
@@ -921,6 +934,7 @@ struct ChatView: View {
         }
         .onScrollPhaseChange { old, phase in
             scrollIdle = phase == .idle
+            slog("phase \(old)→\(phase)")
             #if RAFT_PERF
             PerfMonitor.shared.setScrolling(phase != .idle)
             #endif
@@ -944,8 +958,17 @@ struct ChatView: View {
         .onChange(of: store.phase) { loadOlderIfNeeded() }
     }
 
+    /// A debug log line with the stream's state (`StreamLog`, `RAFT_STREAM_LOG=1`).
+    private func slog(_ what: @autoclosure () -> String) {
+        guard StreamLog.enabled else { return }
+        StreamLog.note("\(store.title) \(what()) | hold \(holdsBottom) open \(opening) settled \(endSettled) hidden \(isHidden) idle \(scrollIdle) jump \(track.jumping) lift \(track.lifting) kbd \(composerFocused) \(StreamLog.describe(track.scrollView))")
+    }
+
+    private func f(_ value: CGFloat) -> String { String(format: "%.1f", value) }
+
     /// Scrolls the stream so its visible top (`StreamGeometry.top`) is `top`, by offset.
     private func scrollStream(toTop top: CGFloat) {
+        slog("scrollStream toTop \(f(top))")
         track.requestedTop = top
         position.scrollTo(y: top)
     }
@@ -966,6 +989,7 @@ struct ChatView: View {
         }
         guard abs(geometry.top - requested) < 0.5 else { return }
         track.requestedTop = nil
+        slog("release landed position at \(f(requested))")
         var still = Transaction(animation: nil)
         still.disablesAnimations = true
         withTransaction(still) { position = ScrollPosition() }
@@ -1022,7 +1046,12 @@ struct ChatView: View {
         // with it, and this only corrects what the anchor left (build 6 §2: no re-pin afterwards).
         // The end's offset (the estimate until the end is laid out), through `EndHold`.
         let target = holdTarget(old: old, new: new)
-        guard let correction = track.endHold.correction(top: new.top, target: target), track.corrections.allow() else { return }
+        guard let correction = track.endHold.correction(top: new.top, target: target) else { return }
+        guard track.corrections.allow() else {
+            slog("holdBottom REFUSED by gate \(correction) top \(f(new.top)) target \(f(target))")
+            return
+        }
+        slog("holdBottom \(correction) top \(f(new.top)) target \(f(target))")
         switch correction {
         case .offset(let y): scrollStream(toTop: y)
         case .lastRow: if !entries.isEmpty { position.scrollTo(id: BottomPin.tailID, anchor: .bottom) }
@@ -1081,7 +1110,12 @@ struct ChatView: View {
               let streamEnd, let barTop, let target = endTop(visible: geometry.visible),
               streamEnd.content + 12 > geometry.visible else { return }
         let gap = barTop - (streamEnd.screen + 12)
-        guard abs(gap) >= 0.5, track.endHold.mayRequest(top: geometry.top, target: target), track.corrections.allow() else { return }
+        guard abs(gap) >= 0.5, track.endHold.mayRequest(top: geometry.top, target: target) else { return }
+        guard track.corrections.allow() else {
+            slog("settleOnEnd REFUSED by gate gap \(f(gap)) target \(f(target))")
+            return
+        }
+        slog("settleOnEnd force \(force) gap \(f(gap)) top \(f(geometry.top)) → \(f(target))")
         scrollStream(toTop: target)
     }
 
@@ -1098,7 +1132,11 @@ struct ChatView: View {
         // each other in every layout pass (the Duo composer freeze); by id it is the tail now
         // (`BottomPin.tailID`), which lands on the target.
         if farFromEnd || streamEnd == nil, !entries.isEmpty {
-            guard track.corrections.allow() else { return }
+            guard track.corrections.allow() else {
+                slog("reanchor REFUSED by gate")
+                return
+            }
+            slog("reanchor by id (far \(farFromEnd) end \(streamEnd == nil ? "nil" : "set"))")
             position.scrollTo(id: BottomPin.tailID, anchor: .bottom)
         } else {
             settleOnEnd(force: true)
@@ -1114,6 +1152,16 @@ struct ChatView: View {
     /// request reaches the scroll view), then onto the bar by offset; before the slide's first
     /// frame.
     private func attachedToWindow() {
+        slog("attached to window")
+        if let inject = StreamLog.injectPastEnd, let scrollView = track.scrollView {
+            // Debug: put the scroll view past its content as the device left it (XIN 5902 A).
+            Task {
+                try? await Task.sleep(for: .milliseconds(inject))
+                let y = scrollView.contentSize.height + 300
+                slog("INJECT past end → \(f(y))")
+                scrollView.setContentOffset(CGPoint(x: 0, y: y), animated: false)
+            }
+        }
         guard holdsBottom, !landing, store.phase == .loaded, !isEmpty, !entries.isEmpty else { return }
         position.scrollTo(id: BottomPin.tailID, anchor: .bottom)
         Task {
