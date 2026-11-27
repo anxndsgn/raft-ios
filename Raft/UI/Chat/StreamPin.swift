@@ -388,3 +388,117 @@ struct EndHold {
 final class EndHoldBox {
     var hold = EndHold()
 }
+
+/// The stream's scroll view as UIKit has it: what is on screen, whatever SwiftUI last read.
+struct StreamViewport: Equatable {
+    /// `contentOffset.y`.
+    var offset: CGFloat
+    /// `adjustedContentInset` top and bottom (the header, the composer, the keyboard).
+    var insetTop: CGFloat
+    var insetBottom: CGFloat
+    /// `bounds.height`.
+    var height: CGFloat
+    /// `contentSize.height`: the lazy rows' estimate until they are laid out.
+    var contentHeight: CGFloat
+    /// The scroll view's top on screen.
+    var screenY: CGFloat = 0
+
+    /// The visible height between the insets.
+    var visible: CGFloat { height - insetTop - insetBottom }
+    /// The offset that puts the content's end (as `contentHeight` says) on the bottom inset.
+    var maxOffset: CGFloat { max(contentHeight - height + insetBottom, -insetTop) }
+}
+
+/// The last check of a held stream (XIN 5902 A, a real iPhone): its end must be laid out and on
+/// the composer, measured on the scroll view itself.
+///
+/// The device opened #all with the list blank for 2s, until it was dragged: the scroll view stood
+/// where no row was laid out while every SwiftUI reading said it was on the end. Such a state
+/// gives the stream's own corrections nothing to act on: the end marker reports only while laid
+/// out (its last report is stale, or there is none), the hold's fallback target is the estimate's
+/// end where it already stands, and a request refused by `ScrollCorrectionGate` was never asked
+/// again. Here the end marker's report is checked against the scroll view's real offset: a
+/// report that does not match it is not from this offset (the end is not laid out there).
+enum ViewportGuard {
+    enum Verdict: Equatable {
+        /// The end is laid out and on the composer (or the content is short).
+        case fine
+        /// The end is laid out but not on the composer: this offset puts it there.
+        case settle(CGFloat)
+        /// The end is not laid out at this offset: go to the content's end by offset, where the
+        /// lazy stack lays the last rows out (and the end marker reports again).
+        case snap(CGFloat)
+    }
+
+    /// `end`: the end marker's last report (nil: never laid out).
+    static func verdict(_ viewport: StreamViewport, end: StreamEnd?, gap: CGFloat = BottomPin.gap, tolerance: CGFloat = 0.5) -> Verdict {
+        guard viewport.height > 0, viewport.visible > 0 else { return .fine }
+        guard let end, isFresh(end, viewport) else {
+            // Not laid out here: the content's end (the estimate), nudged when already there so
+            // the move lays the stack out again.
+            let target = viewport.maxOffset
+            return .snap(abs(viewport.offset - target) < tolerance ? target - 1 : target)
+        }
+        // Short content shows where it lies.
+        guard end.content + gap > viewport.visible + tolerance else { return .fine }
+        let bottom = viewport.screenY + viewport.height - viewport.insetBottom
+        let miss = end.screen + gap - bottom
+        guard abs(miss) >= tolerance else { return .fine }
+        return .settle(viewport.offset + miss)
+    }
+
+    /// The report matches the scroll view's offset: the marker is laid out at this offset.
+    static func isFresh(_ end: StreamEnd, _ viewport: StreamViewport) -> Bool {
+        abs(end.screen - (end.content - viewport.offset + viewport.screenY)) < 1
+    }
+
+    /// How often the guard may write, per visit and per second: a hard cap, whatever the hold
+    /// and the guard measure (they can never trade places for long, review b7 #3).
+    struct Budget: Equatable {
+        static let perVisit = 8
+        static let perSecond = 3
+        private(set) var used = 0
+        private var recent: [CFTimeInterval] = []
+
+        mutating func allow(now: CFTimeInterval) -> Bool {
+            recent.removeAll { now - $0 >= 1 }
+            guard used < Self.perVisit, recent.count < Self.perSecond else { return false }
+            used += 1
+            recent.append(now)
+            return true
+        }
+    }
+
+    /// Which pages the guard watches: opt-in per page. The task page opens at its head with no
+    /// scroll of its own (§15.5): never there.
+    enum Page: Equatable {
+        case chat
+        case task
+    }
+
+    /// When the guard may act at all (Colo 5915): never on a task page, never during a stream
+    /// motion of its own (a far jump, jump to latest, a send's lift, a landing, the keyboard, a
+    /// scroll), and then only
+    /// - while the visit is untouched (entered, the list not yet dragged or tapped) and held on
+    ///   the end, or
+    /// - when no message is on screen at all (parked in empty space).
+    static func mayAct(page: Page, untouched: Bool, held: Bool, busy: Bool, parkedInEmptySpace: Bool) -> Bool {
+        guard page == .chat, !busy else { return false }
+        return (untouched && held) || parkedInEmptySpace
+    }
+
+    /// No message on screen: the visible band (between the insets) lies wholly past the end of
+    /// the rows or above their start. The end is the marker's report only when it is fresh (laid
+    /// out at this offset): an older page loaded above moves every row down, and a stale report
+    /// then put a history reader "past the end" (review b7 #1). Otherwise the scroll view's
+    /// content size.
+    static func isParkedInEmptySpace(_ viewport: StreamViewport, end: StreamEnd?) -> Bool {
+        guard viewport.height > 0, viewport.visible > 0 else { return false }
+        let fresh = end.flatMap { isFresh($0, viewport) ? $0 : nil }
+        let contentEnd = fresh?.content ?? viewport.contentHeight
+        guard contentEnd > 0 else { return false }
+        let top = viewport.offset + viewport.insetTop
+        let bottom = viewport.offset + viewport.height - viewport.insetBottom
+        return top >= contentEnd || bottom <= 0
+    }
+}

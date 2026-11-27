@@ -126,6 +126,18 @@ final class StreamTrack {
     weak var scrollView: UIScrollView?
     /// The stream motion last followed (`StreamFollow`).
     var motionKey: StreamMotionKey?
+    /// Draws keyboard offset changes that came without the keyboard's animation along it.
+    let keyboardFollower = KeyboardScrollFollower()
+    /// A `ViewportGuard` check is scheduled for the next turn.
+    var viewportCheckPending = false
+    /// The guard's writes this visit (`ViewportGuard.Budget`).
+    var viewportBudget = ViewportGuard.Budget()
+    /// This visit has not touched the list yet (no drag, no tap): the guard's first case.
+    var untouched = true
+    /// The keyboard move whose end is awaited (a settle once it has run).
+    var keyboardMoveStart: CFTimeInterval?
+    /// Held on the end and not landing elsewhere: the end follows the keyboard.
+    var followsKeyboard = false
 }
 
 /// What the chat derives from its store, kept until the inputs change: the page's body runs on
@@ -400,6 +412,8 @@ struct ChatView: View {
     /// The scroll facts written on every frame of a scroll (`StreamTrack`): not observed, so a
     /// scroll does not evaluate this page's body (and every visible row) again on each frame.
     @State private var track = StreamTrack()
+    /// This page's registration with `KeyboardMotion`.
+    @State private var keyboardListener = UUID()
     private var geometry: StreamGeometry {
         get { track.geometry }
         nonmutating set { track.geometry = newValue }
@@ -653,6 +667,15 @@ struct ChatView: View {
             }
             .onChange(of: holdsBottom) { _, held in
                 unpinnedAfterSeq = held ? nil : store.messages.last?.seq
+                track.followsKeyboard = held && !landing
+            }
+            .onChange(of: landing) { _, landing in track.followsKeyboard = holdsBottom && !landing }
+            .onChange(of: isHidden) { _, hidden in slog("hidden → \(hidden)") }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+                guard StreamLog.enabled else { return }
+                let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect) ?? .zero
+                let duration = (note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0
+                slog("keyboard will change → minY \(f(end.minY)) h \(f(end.height)) dur \(duration)")
             }
             .task { await start() }
             .task(id: store.phase == .loaded) {
@@ -683,6 +706,12 @@ struct ChatView: View {
                 if !Task.isCancelled { showsSpinner = true }
             }
             .onAppear {
+                track.untouched = true
+                track.viewportBudget = ViewportGuard.Budget()
+                // Back from a thread: the follower watches again.
+                if let scrollView = track.scrollView, !track.keyboardFollower.isAttached { track.keyboardFollower.attach(scrollView) }
+                track.followsKeyboard = holdsBottom && !landing
+                KeyboardMotion.shared.listen(keyboardListener) { move in keyboardMoveBegan(move) }
                 store.isVisible = scenePhase == .active
                 #if RAFT_PERF
                 PerfMonitor.shared.reset(store.title)
@@ -691,7 +720,11 @@ struct ChatView: View {
                 if let draft = PreviewGallery.takeDraft(for: store.channelId) { composer = draft }
                 #endif
             }
-            .onDisappear { store.isVisible = false }
+            .onDisappear {
+                store.isVisible = false
+                KeyboardMotion.shared.stopListening(keyboardListener)
+                track.keyboardFollower.detach()
+            }
             .onChange(of: scenePhase) { _, phase in store.isVisible = phase == .active }
             .onChange(of: store.errorMessage) { _, message in
                 guard let message else { return }
@@ -706,7 +739,9 @@ struct ChatView: View {
     }
 
     private func start() async {
+        slog("start phase \(store.phase) loadedAtOpen \(loadedAtOpen)")
         await store.start(focusMessageId: ref.focusMessageId)
+        slog("started phase \(store.phase) messages \(store.messages.count)")
         guard !didFocus, let focus = store.focusMessageId else {
             landing = false
             // Lazy rows are measured as they appear; settle on the real bottom once they are.
@@ -724,7 +759,9 @@ struct ChatView: View {
                     reanchor()
                 }
                 opening = false
+                slog("opening done")
                 reanchor()
+                scheduleViewportCheck()
             }
             return
         }
@@ -832,11 +869,12 @@ struct ChatView: View {
                 // estimate of the lazy rows and was not always reported again once they were
                 // measured (a DM opened 86pt past its end, below an empty band).
                 Color.clear.frame(height: 0)
-                    .background(WindowAttachObserver(onAttach: attachedToWindow, onScrollView: { track.scrollView = $0 }).frame(width: 1, height: 1))
+                    .background(WindowAttachObserver(onAttach: attachedToWindow, onScrollView: { attachScrollView($0) }).frame(width: 1, height: 1))
                     .onGeometryChange(for: StreamEnd.self) { g in
                         StreamEnd(content: g.frame(in: .named(AnchoredLanding.space)).maxY, screen: g.frame(in: .global).maxY)
                     } action: { old, new in
                         streamEnd = new
+                        slog("end content \(f(old.content))→\(f(new.content)) screen \(f(old.screen))→\(f(new.screen))")
                         if track.jumping { landJump() }
                         // A pinned send's row is laid out (or it grew: an image, a reply): lift.
                         if track.lifting, track.liftSend != 0, new.content != old.content {
@@ -868,6 +906,8 @@ struct ChatView: View {
         // over the whole page it also saw taps in the composer (As task, +, send) and dropped the
         // keyboard on each.
         .simultaneousGesture(TapGesture().onEnded {
+            // Touched: the viewport guard stands aside for the rest of the visit.
+            track.untouched = false
             if composer.mentionQuery != nil { composer.dismissedQuery = composer.mentionQuery }
             composerFocused = false
         })
@@ -879,6 +919,7 @@ struct ChatView: View {
             composerBar
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: {
                     barTop = $0
+                    slog("barTop \(f($0))")
                     // The composer's final top moved after a send's row came in: lift to it.
                     if track.lifting, track.liftSend != 0, track.liftRowIn { liftOnSend() }
                 }
@@ -906,12 +947,14 @@ struct ChatView: View {
         }
         .onScrollGeometryChange(for: StreamGeometry.self) { StreamGeometry($0) } action: { old, value in
             geometry = value
+            slog("geo top \(f(old.top))→\(f(value.top)) vis \(f(old.visible))→\(f(value.visible)) h \(f(old.contentHeight))→\(f(value.contentHeight)) maxTop \(f(value.maxTop))")
             releaseLandedPosition()
             holdBottom(old: old, new: value)
             // Resting past the end (an empty screen over the composer) while held: re-anchor.
             if value.visible > 0, value.top > value.maxTop + value.visible / 2 { reanchor() }
             checkEndSettled()
             updateJumpShown()
+            if scrollIdle { scheduleViewportCheck() }
         }
         .onScrollGeometryChange(for: Bool.self, of: isFarFromEnd) { _, far in
             farFromEnd = far
@@ -921,6 +964,7 @@ struct ChatView: View {
         }
         .onScrollPhaseChange { old, phase in
             scrollIdle = phase == .idle
+            slog("phase \(old)→\(phase)")
             #if RAFT_PERF
             PerfMonitor.shared.setScrolling(phase != .idle)
             #endif
@@ -928,6 +972,8 @@ struct ChatView: View {
                 // A touch during a send's lift: it is committed first (the stream where it is drawn).
                 if track.lifting, track.liftSend != 0 { commitLift(tick: track.liftSend) }
                 track.touches += 1
+                track.untouched = false
+                track.keyboardFollower.cancel()
                 track.endHold.reset()
                 dismissDrag = holdsBottom && composerFocused
                 holdsBottom = false
@@ -937,6 +983,7 @@ struct ChatView: View {
             } else if phase == .idle, old == .interacting || old == .decelerating || old == .animating {
                 // A scroll came to rest: held again when it rests pinned (build 6 §2).
                 holdsBottom = isPinnedNow && !landing
+                scheduleViewportCheck()
             }
         }
         .onChange(of: edges.nearTop) { loadOlderIfNeeded() }
@@ -944,8 +991,129 @@ struct ChatView: View {
         .onChange(of: store.phase) { loadOlderIfNeeded() }
     }
 
+    /// The stream's scroll view, once it is in a window: kept, followed along the keyboard.
+    private func attachScrollView(_ scrollView: UIScrollView) {
+        track.scrollView = scrollView
+        StreamFrameSampler.shared.watch(scrollView)
+        let track = track
+        track.keyboardFollower.allowed = { [weak track] in
+            guard let track else { return false }
+            return !track.jumping && !track.lifting && track.followsKeyboard
+        }
+        track.keyboardFollower.attach(scrollView)
+    }
+
+    /// Asks for the stream's end by id (the tail, `BottomPin.tailID`). A position that already
+    /// holds this request is let go first: set again to an equal value, it is no new request and
+    /// the scroll view does not move (the attach's request was such a repeat: the observer joins
+    /// the window twice in a push). The check that follows makes sure it landed.
+    private func requestTail() {
+        if position.viewID != nil || position.edge != nil {
+            var still = Transaction(animation: nil)
+            still.disablesAnimations = true
+            withTransaction(still) { position = ScrollPosition() }
+        }
+        track.requestedTop = nil
+        position.scrollTo(id: BottomPin.tailID, anchor: .bottom)
+        scheduleViewportCheck()
+    }
+
+    /// Runs `verifyViewport` once on the next turn (after this layout pass).
+    private func scheduleViewportCheck() {
+        // Opt-in per page: the chat's, not the task page's (`ViewportGuard.Page`).
+        guard task == nil, !track.viewportCheckPending else { return }
+        track.viewportCheckPending = true
+        DispatchQueue.main.async {
+            track.viewportCheckPending = false
+            verifyViewport()
+        }
+    }
+
+    /// The last check of the held stream (`ViewportGuard`): its end laid out on the composer,
+    /// measured on the scroll view itself, after the corrections of a layout have run.
+    private func verifyViewport() {
+        guard store.phase == .loaded, !isEmpty, !entries.isEmpty,
+              let scrollView = track.scrollView, scrollView.window != nil else { return }
+        let inset = scrollView.adjustedContentInset
+        let viewport = StreamViewport(
+            offset: scrollView.contentOffset.y,
+            insetTop: inset.top,
+            insetBottom: inset.bottom,
+            height: scrollView.bounds.height,
+            contentHeight: scrollView.contentSize.height,
+            // The frame's top on screen (its bounds begin at the offset).
+            screenY: scrollView.convert(CGPoint(x: 0, y: scrollView.bounds.minY), to: nil).y
+        )
+        // The stream's own motions: a scroll, a landing, a far jump or jump to latest, a send's
+        // lift, the keyboard, older pages loading above, an arrival's drawn push-in.
+        let busy = !scrollIdle || landing || track.jumping || track.lifting || sendLift || KeyboardMotion.shared.isMoving()
+            || holdingForOlder || store.isLoadingOlder || followOffset != 0
+            || scrollView.isTracking || scrollView.isDecelerating
+        let parked = ViewportGuard.isParkedInEmptySpace(viewport, end: streamEnd)
+        guard ViewportGuard.mayAct(page: task == nil ? .chat : .task, untouched: track.untouched, held: holdsBottom, busy: busy, parkedInEmptySpace: parked) else { return }
+        let verdict = ViewportGuard.verdict(viewport, end: streamEnd)
+        guard verdict != .fine else { return }
+        guard track.viewportBudget.allow(now: CACurrentMediaTime()) else {
+            slog("viewport guard out of budget \(verdict)")
+            return
+        }
+        slog("viewport guard \(verdict) write \(track.viewportBudget.used) parked \(parked) untouched \(track.untouched)")
+        switch verdict {
+        case .fine:
+            return
+        case .settle(let y), .snap(let y):
+            // On the scroll view itself: SwiftUI's position may hold a request it would not
+            // repeat. Let go of it, so it is not resolved again over this.
+            if position.viewID != nil || position.edge != nil || track.requestedTop != nil {
+                var still = Transaction(animation: nil)
+                still.disablesAnimations = true
+                withTransaction(still) { position = ScrollPosition() }
+                track.requestedTop = nil
+            }
+            // The hold's "asked from here" memory (the Duo freeze fix) is kept, but after a snap
+            // the end is laid out anew and asked for from there.
+            if case .snap = verdict { track.endHold.reset() }
+            scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: y), animated: false)
+        }
+        // Until it is fine (a snap lays the end out; the next check settles it on the bar).
+        scheduleViewportCheck()
+    }
+
+    /// A keyboard move begins (`KeyboardMotion`, before SwiftUI lays it out): the bottom
+    /// size-change anchor alone moves the held end with it. A position still holding a request
+    /// is let go (resolved again on the new insets, it put the list back where the request was
+    /// for a frame: the reverse flash on close, XIN 5902 B).
+    private func keyboardMoveBegan(_ move: KeyboardMotion.Move) {
+        guard holdsBottom, !track.jumping, !track.lifting, !landing else { return }
+        if position.viewID != nil || position.edge != nil || track.requestedTop != nil {
+            var still = Transaction(animation: nil)
+            still.disablesAnimations = true
+            withTransaction(still) { position = ScrollPosition() }
+            track.requestedTop = nil
+        }
+        track.endHold.reset()
+        track.keyboardMoveStart = move.start
+        let start = move.start
+        DispatchQueue.main.asyncAfter(deadline: .now() + move.duration + KeyboardMotion.settleMargin + 0.02) {
+            guard track.keyboardMoveStart == start else { return }
+            track.keyboardMoveStart = nil
+            // What the anchor left, if anything (`settleOnEnd` acts only on a real gap).
+            settleOnEnd(force: false)
+            scheduleViewportCheck()
+        }
+    }
+
+    /// A debug log line with the stream's state (`StreamLog`, `RAFT_STREAM_LOG=1`).
+    private func slog(_ what: @autoclosure () -> String) {
+        guard StreamLog.enabled else { return }
+        StreamLog.note("\(store.title) \(what()) | hold \(holdsBottom) open \(opening) settled \(endSettled) hidden \(isHidden) idle \(scrollIdle) jump \(track.jumping) lift \(track.lifting) kbd \(composerFocused) \(StreamLog.describe(track.scrollView))")
+    }
+
+    private func f(_ value: CGFloat) -> String { String(format: "%.1f", value) }
+
     /// Scrolls the stream so its visible top (`StreamGeometry.top`) is `top`, by offset.
     private func scrollStream(toTop top: CGFloat) {
+        slog("scrollStream toTop \(f(top))")
         track.requestedTop = top
         position.scrollTo(y: top)
     }
@@ -966,6 +1134,7 @@ struct ChatView: View {
         }
         guard abs(geometry.top - requested) < 0.5 else { return }
         track.requestedTop = nil
+        slog("release landed position at \(f(requested))")
         var still = Transaction(animation: nil)
         still.disablesAnimations = true
         withTransaction(still) { position = ScrollPosition() }
@@ -1017,15 +1186,25 @@ struct ChatView: View {
         // Older messages loading above keep the bottom too (the size-change anchor is the bottom then).
         guard holdsBottom, scrollIdle, !landing, !track.jumping, !track.lifting, store.phase == .loaded,
               new.visible > 0, new.contentHeight > new.visible else { return }
+        // The keyboard moves the end with the bottom size-change anchor, on its own curve
+        // (`KeyboardFollow`); a correction made in its frames was a second writer (XIN 5902 B).
+        guard !KeyboardMotion.shared.isMoving(), !StreamLog.muted else { return }
         // A change of the visible height alone (the keyboard, the composer's height, back from a
         // thread with the vertical bar) is held too: the bottom size-change anchor moves the end
         // with it, and this only corrects what the anchor left (build 6 §2: no re-pin afterwards).
         // The end's offset (the estimate until the end is laid out), through `EndHold`.
         let target = holdTarget(old: old, new: new)
-        guard let correction = track.endHold.correction(top: new.top, target: target), track.corrections.allow() else { return }
+        guard let correction = track.endHold.correction(top: new.top, target: target) else { return }
+        guard track.corrections.allow() else {
+            slog("holdBottom REFUSED by gate \(correction) top \(f(new.top)) target \(f(target))")
+            // Refused, it was never asked again: nothing else ran until a drag (XIN 5902 A).
+            scheduleViewportCheck()
+            return
+        }
+        slog("holdBottom \(correction) top \(f(new.top)) target \(f(target))")
         switch correction {
         case .offset(let y): scrollStream(toTop: y)
-        case .lastRow: if !entries.isEmpty { position.scrollTo(id: BottomPin.tailID, anchor: .bottom) }
+        case .lastRow: if !entries.isEmpty { requestTail() }
         }
     }
 
@@ -1078,10 +1257,17 @@ struct ChatView: View {
     /// otherwise only while held. Content shorter than the visible area is left where it is.
     private func settleOnEnd(force: Bool) {
         guard holdsBottom, force || scrollIdle, !landing, !track.jumping, !track.lifting, store.phase == .loaded,
+              !KeyboardMotion.shared.isMoving(), !StreamLog.muted,
               let streamEnd, let barTop, let target = endTop(visible: geometry.visible),
               streamEnd.content + 12 > geometry.visible else { return }
         let gap = barTop - (streamEnd.screen + 12)
-        guard abs(gap) >= 0.5, track.endHold.mayRequest(top: geometry.top, target: target), track.corrections.allow() else { return }
+        guard abs(gap) >= 0.5, track.endHold.mayRequest(top: geometry.top, target: target) else { return }
+        guard track.corrections.allow() else {
+            slog("settleOnEnd REFUSED by gate gap \(f(gap)) target \(f(target))")
+            scheduleViewportCheck()
+            return
+        }
+        slog("settleOnEnd force \(force) gap \(f(gap)) top \(f(geometry.top)) → \(f(target))")
         scrollStream(toTop: target)
     }
 
@@ -1091,15 +1277,21 @@ struct ChatView: View {
     /// holds the wrong place. By id the stack lays the last row out again (the marker then
     /// reports and `settleOnEnd` fixes the bar's height left by the bottom-edge anchor).
     private func reanchor() {
-        guard holdsBottom, scrollIdle, !landing, !track.jumping, !track.lifting, store.phase == .loaded, !isEmpty else { return }
+        guard holdsBottom, scrollIdle, !landing, !track.jumping, !track.lifting, store.phase == .loaded, !isEmpty,
+              !KeyboardMotion.shared.isMoving(), !StreamLog.muted else { return }
         // By id only while the end is not laid out (a screen or more away, or not yet): a laid
         // out end is held by its offset, the same target as `holdBottom` (past the end too). A
         // by-id scroll to the last row landed 12pt lower than that target, and the two undid
         // each other in every layout pass (the Duo composer freeze); by id it is the tail now
         // (`BottomPin.tailID`), which lands on the target.
         if farFromEnd || streamEnd == nil, !entries.isEmpty {
-            guard track.corrections.allow() else { return }
-            position.scrollTo(id: BottomPin.tailID, anchor: .bottom)
+            guard track.corrections.allow() else {
+                slog("reanchor REFUSED by gate")
+                scheduleViewportCheck()
+                return
+            }
+            slog("reanchor by id (far \(farFromEnd) end \(streamEnd == nil ? "nil" : "set"))")
+            requestTail()
         } else {
             settleOnEnd(force: true)
         }
@@ -1114,19 +1306,38 @@ struct ChatView: View {
     /// request reaches the scroll view), then onto the bar by offset; before the slide's first
     /// frame.
     private func attachedToWindow() {
+        slog("attached to window")
+        #if DEBUG
+        if let inject = StreamLog.injectPastEnd, let scrollView = track.scrollView {
+            // Debug: put the scroll view past its content as the device left it (XIN 5902 A).
+            Task {
+                try? await Task.sleep(for: .milliseconds(inject))
+                let y = scrollView.contentSize.height + 300
+                slog("INJECT past end → \(f(y))\(StreamLog.injectMutes ? " (corrections muted)" : "")")
+                StreamLog.muted = StreamLog.injectMutes
+                scrollView.setContentOffset(CGPoint(x: 0, y: y), animated: false)
+            }
+        }
+        #endif
         guard holdsBottom, !landing, store.phase == .loaded, !isEmpty, !entries.isEmpty else { return }
-        position.scrollTo(id: BottomPin.tailID, anchor: .bottom)
+        requestTail()
         Task {
             try? await Task.sleep(for: .milliseconds(16))
             settleOnEnd(force: true)
+            scheduleViewportCheck()
         }
     }
 
     private func loadOlderIfNeeded() {
         guard edges.nearTop, store.phase == .loaded, store.hasOlder, !store.isLoadingOlder, !holdingForOlder else { return }
         holdingForOlder = true
+        slog("older page requested (messages \(store.messages.count))")
         Task {
             await store.loadOlder()
+            slog("older page merged (messages \(store.messages.count) hasOlder \(store.hasOlder))")
+            // Rows came in above: the end marker's report (from where it was last laid out) no
+            // longer says where the end is. Not held, nothing needs it until it reports again.
+            if !holdsBottom { streamEnd = nil }
             try? await Task.sleep(for: .milliseconds(250))
             holdingForOlder = false
         }
@@ -1631,7 +1842,7 @@ struct ChatView: View {
         // The marker's last report is from where it was last laid out: not the end's place now.
         streamEnd = nil
         track.jumping = true
-        if !entries.isEmpty { position.scrollTo(id: BottomPin.tailID, anchor: .bottom) }
+        if !entries.isEmpty { requestTail() }
         Task {
             try? await Task.sleep(for: .milliseconds(500))
             // Never laid out there (a request lost): the hold's own way back to the end.
@@ -1644,6 +1855,7 @@ struct ChatView: View {
     private func landJump() {
         track.jumping = false
         if streamEnd == nil { reanchor() } else { settleOnEnd(force: true) }
+        scheduleViewportCheck()
     }
 
     /// A swipe that began pinned took the keyboard down (`dismissDrag`): back on the end on S,

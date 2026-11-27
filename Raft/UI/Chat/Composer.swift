@@ -1,3 +1,4 @@
+import GameController
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
@@ -723,7 +724,7 @@ extension View {
     }
 }
 
-private struct ComposerBarInsets: ViewModifier {
+struct ComposerBarInsets: ViewModifier {
     let focused: Bool
     static let screenInset: CGFloat = 38
     /// A software keyboard is on screen (its own safe area then carries the bar).
@@ -737,9 +738,16 @@ private struct ComposerBarInsets: ViewModifier {
 
     /// From the screen's bottom edge (keyboard down) or the keyboard's top.
     private var bottom: CGFloat {
-        guard focused else { return Self.screenInset }
-        // Focused with a hardware keyboard: 8 above the home indicator.
-        return keyboardUp ? 8 : 8 + bottomSafeArea
+        ComposerBarInsets.bottom(focused: focused, keyboardUp: keyboardUp, hardwareKeyboard: GCKeyboard.coalesced != nil, bottomSafeArea: bottomSafeArea)
+    }
+
+    /// Focused with a hardware keyboard: 8 above the home indicator. Focused before the software
+    /// keyboard's notification (the focus lands first): still the screen inset, so the bar and the
+    /// held list do not step 4pt one frame before the keyboard moves (XIN 5902 B).
+    static func bottom(focused: Bool, keyboardUp: Bool, hardwareKeyboard: Bool, bottomSafeArea: CGFloat) -> CGFloat {
+        guard focused else { return screenInset }
+        if keyboardUp { return 8 }
+        return hardwareKeyboard ? 8 + bottomSafeArea : screenInset
     }
 
     func body(content: Content) -> some View {
