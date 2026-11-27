@@ -217,7 +217,7 @@ struct TasksView: View {
             case .loaded where !isEmpty:
                 VStack(spacing: 0) {
                     banner
-                    TaskBoardView(columns: columns, actions: rowActions, position: $boardColumn)
+                    TaskBoardView(columns: columns, actions: rowActions, position: $boardColumn, resetKey: AnyHashable(prefs.filters))
                 }
                 .ignoresSafeArea(.container, edges: .bottom)
             case .idle, .loading:

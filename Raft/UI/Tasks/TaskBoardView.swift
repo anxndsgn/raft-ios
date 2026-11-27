@@ -26,6 +26,18 @@ struct TaskBoardView: View {
     /// Off on a channel's own board.
     var showsChannel = true
     @Binding var position: String?
+    /// A change (the filters) sends the board back to its first column (Colo 6077).
+    var resetKey: AnyHashable = 0
+
+    /// At rest on a column other than the first, the previous column's trailing edge would show
+    /// in the leading margin; it is masked then (not while dragging, so columns slide out to
+    /// the screen's edge).
+    @State private var settled = true
+
+    private var hidesLeadingMargin: Bool {
+        guard settled, let position, let first = columns.first?.id else { return false }
+        return position != first
+    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -43,6 +55,28 @@ struct TaskBoardView: View {
             .scrollTargetBehavior(.viewAligned)
             .contentMargins(.horizontal, TaskBoardLayout.margin, for: .scrollContent)
             .scrollPosition(id: $position)
+            .onScrollPhaseChange { _, phase in
+                settled = phase == .idle
+            }
+            .mask {
+                HStack(spacing: 0) {
+                    Color.black
+                        .opacity(hidesLeadingMargin ? 0 : 1)
+                        .frame(width: TaskBoardLayout.margin)
+                    Color.black
+                }
+                .animation(.easeOut(duration: 0.15), value: hidesLeadingMargin)
+            }
+        }
+        .onAppear {
+            if let position, !columns.contains(where: { $0.id == position }) { self.position = columns.first?.id }
+        }
+        .onChange(of: resetKey) {
+            position = columns.first?.id
+        }
+        .onChange(of: columns.map(\.id)) { _, ids in
+            // The column it rested on is gone (filtered out): back to the first.
+            if let position, !ids.contains(position) { self.position = ids.first }
         }
         .accessibilityIdentifier("tasks-board")
     }
@@ -66,7 +100,10 @@ struct TaskBoardColumnView: View {
         // board's sideways scroll view the bar's own soft edge blurred the header itself.
         VStack(spacing: 0) {
             TaskBoardColumnHeader(status: column.status, title: column.title, count: column.count)
+                .background(Color.raftCanvasWarm)
+                .zIndex(1)
             cards(now: now)
+                .clipped()
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tasks-column-\(column.id)")

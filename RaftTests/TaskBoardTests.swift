@@ -91,6 +91,11 @@ struct TaskBoardGroupingTests {
         #expect(byAgent.flatMap(\.tasks).map(\.id) == ["t2"])
         let searched = store.channelBoardColumns("c2", search: "login", filters: TaskFilters(statuses: [.inProgress]))
         #expect(searched.map(\.id) == ["in_progress"] && searched[0].tasks.map(\.id) == ["t2"])
+        // Under a status filter an empty picked column is left out (Colo 6077); unfiltered it stays.
+        let picked = store.channelBoardColumns("c1", filters: TaskFilters(statuses: [.backlog, .done]))
+        #expect(picked.map(\.id) == ["done"])
+        #expect(store.channelBoardColumns("c1", filters: TaskFilters(statuses: [.backlog])).isEmpty)
+        #expect(store.channelBoardColumns("c1").map(\.id).contains("backlog"))
         #expect(store.channelGroups("c1", filters: TaskFilters(statuses: [.done])).map(\.id) == ["done"])
     }
 
@@ -305,5 +310,17 @@ struct TaskCapsuleNumberTests {
             run[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] == nil ? nil : String(text[run.range].characters)
         }
         #expect(colored == ["#"])
+    }
+}
+
+@MainActor
+struct TaskBoardFilteredColumnsTests {
+    @Test func emptyPickedColumnsAreLeftOutOnlyUnderAStatusFilter() {
+        let columns = TaskGrouping.boardCounts(TaskGrouping.boardColumns([item("t1", 1, .done)], statuses: [.backlog, .done], sort: .activity), totals: nil)
+        #expect(TaskGrouping.shownColumns(columns, statusFiltered: true).map(\.id) == ["done"])
+        #expect(TaskGrouping.shownColumns(columns, statusFiltered: false).map(\.id) == ["backlog", "done"])
+        // A capped list's server total keeps a column whose cards are not held.
+        let counted = TaskGrouping.boardCounts(TaskGrouping.boardColumns([], statuses: [.todo], sort: .activity), totals: [.todo: 3])
+        #expect(TaskGrouping.shownColumns(counted, statusFiltered: true).map(\.id) == ["todo"])
     }
 }

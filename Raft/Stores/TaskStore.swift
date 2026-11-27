@@ -795,19 +795,20 @@ final class TaskStore {
         return tasks(channel[channelId]?.ids ?? []).filter { TaskGrouping.matches($0, parsed) && filters.matches($0) }
     }
 
-    /// The board's columns for Mine or All (§15.12): every status column (only the filtered
-    /// ones under a status filter), each counting the server's total when All is capped.
+    /// The board's columns for Mine or All (§15.12): every status column; under a status filter
+    /// only the picked ones that hold tasks (Colo 6077). Counts are the server's totals when
+    /// All is capped.
     func boardColumns(_ scope: TaskScope) -> [TaskBoardColumn] {
         let result = scope == .mine ? mine : all
         let statuses = result.query?.statuses ?? prefs.statuses
         let groups = TaskGrouping.boardColumns(tasks(result.ids), statuses: statuses, sort: prefs.sort)
-        return TaskGrouping.boardCounts(groups, totals: result.statusTotals)
+        return TaskGrouping.shownColumns(TaskGrouping.boardCounts(groups, totals: result.statusTotals), statusFiltered: !statuses.isEmpty)
     }
 
     /// A channel's board (41 as a board): its tasks passing `search` and `filters`.
     func channelBoardColumns(_ channelId: String, search: String = "", filters: TaskFilters = TaskFilters()) -> [TaskBoardColumn] {
         let groups = TaskGrouping.boardColumns(channelTasks(channelId, search: search, filters: filters), statuses: filters.statuses, sort: prefs.sort)
-        return TaskGrouping.boardCounts(groups, totals: nil)
+        return TaskGrouping.shownColumns(TaskGrouping.boardCounts(groups, totals: nil), statusFiltered: !filters.statuses.isEmpty)
     }
 
     #if DEBUG
@@ -965,6 +966,12 @@ enum TaskGrouping {
             let total = totals?[status].map { max($0, group.tasks.count) } ?? group.tasks.count
             return TaskBoardColumn(status: status, tasks: group.tasks, count: total)
         }
+    }
+
+    /// Under a status filter an empty column is left out (Colo 6077); unfiltered, every column
+    /// keeps its place, empty or not (45c).
+    static func shownColumns(_ columns: [TaskBoardColumn], statusFiltered: Bool) -> [TaskBoardColumn] {
+        statusFiltered ? columns.filter { $0.count > 0 || !$0.tasks.isEmpty } : columns
     }
 
     /// Counts by status with In review added to In progress (the board's columns).

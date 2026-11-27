@@ -162,7 +162,7 @@ struct ChannelTasksView: View {
             case .loaded where !isEmpty:
                 VStack(spacing: 0) {
                     banner
-                    TaskBoardView(columns: columns, actions: rowActions, showsChannel: false, position: $boardColumn)
+                    TaskBoardView(columns: columns, actions: rowActions, showsChannel: false, position: $boardColumn, resetKey: AnyHashable(filters))
                 }
                 .ignoresSafeArea(.container, edges: .bottom)
             case .idle, .loading:
