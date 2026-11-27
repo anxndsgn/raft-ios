@@ -223,13 +223,16 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
     static let bottomGap: CGFloat = 12
     /// The re-pin after a swipe's dismissal: one ease-in-out curve over a duration (a spring's
     /// tail left the last point to ~0.6s), from rest (the swipe's momentum is dropped), its
-    /// peak speed 1.5× the mean kept under `repinPeakSpeed`, within `repinDuration`.
+    /// peak speed kept under `repinPeakSpeed` (`repinPeak`× the mean), within `repinDuration`.
     /// Timed from its first drawn frame: the keyboard's leaving lays the page out first (an
     /// ~80ms stall on the simulator), and a curve begun at the release caught up in one 36pt
     /// step. 0.32 at most: with that stall, settled ~0.4s after the release.
-    static let repinDuration: ClosedRange<TimeInterval> = 0.25...0.32
+    static let repinDuration: ClosedRange<TimeInterval> = 0.25...0.31
     /// 20pt a 60Hz frame.
     static let repinPeakSpeed: CGFloat = 1200
+    /// Cosine ramps over the first and last quarter, steady between: peak 1/(1 − 0.25) of the mean.
+    static let repinRamp: Double = 0.25
+    static var repinPeak: Double { 1 / (1 - repinRamp) }
 
     private var items: [LVKChatItem] = []
     private var environment: EnvironmentValues?
@@ -248,6 +251,8 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
     private var repinLink: CADisplayLink?
     private var repinReleased: CFTimeInterval = 0
     private var repinRun: (start: CFTimeInterval, from: CGFloat, duration: TimeInterval)?
+    /// The curve's own clock: a frame at most a tick (a stall delays the curve, never skips it).
+    private var repinClock: (elapsed: TimeInterval, last: CFTimeInterval) = (0, 0)
     private let sizer: UIHostingController<AnyView> = {
         let host = UIHostingController(rootView: AnyView(EmptyView()))
         host.sizingOptions = []
@@ -526,7 +531,7 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
             list.scrollToBottom(animated: false)
             return
         }
-        let duration = min(max(TimeInterval(1.5 * abs(distance) / Self.repinPeakSpeed), Self.repinDuration.lowerBound), Self.repinDuration.upperBound)
+        let duration = min(max(Self.repinPeak * TimeInterval(abs(distance) / Self.repinPeakSpeed), Self.repinDuration.lowerBound), Self.repinDuration.upperBound)
         repinUntil = CACurrentMediaTime() + duration + 0.05
         repinLink?.invalidate()
         repinRun = (0, list.contentOffset.y, duration)
@@ -550,17 +555,31 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         if run.start == 0 {
             // The first frame drawn: the curve's clock starts here (`repinDuration`).
             repinRun?.start = link.timestamp
+            repinClock = (0, link.timestamp)
             return
         }
-        let t = min(max((link.targetTimestamp - run.start) / run.duration, 0), 1)
-        // Smoothstep: from rest to rest, its peak speed 1.5× the mean (a cubic in-out's is 3×).
-        let p = t * t * (3 - 2 * t)
+        let frame = max(link.targetTimestamp - link.timestamp, 1.0 / 120)
+        repinClock.elapsed += min(link.targetTimestamp - repinClock.last, frame)
+        repinClock.last = link.targetTimestamp
+        let t = min(max(repinClock.elapsed / run.duration, 0), 1)
+        let p = Self.repinCurve(t)
         let target = list.maximumContentOffset.y
         list.setContentOffset(CGPoint(x: list.contentOffset.x, y: run.from + (target - run.from) * CGFloat(p)), animated: false)
         if t >= 1 {
             StreamLog.note(String(format: "lvk re-pin settled %.3fs after its first frame, %.3fs after the release", CACurrentMediaTime() - run.start, CACurrentMediaTime() - repinReleased))
             stopRepin()
         }
+    }
+
+    /// From rest to rest: cosine ramps (`repinRamp`) and a steady middle.
+    static func repinCurve(_ u: Double) -> Double {
+        let a = repinRamp, v = repinPeak
+        func ramp(_ x: Double) -> Double { v / 2 * (x - a / .pi * sin(.pi * x / a)) }
+        if u <= 0 { return 0 }
+        if u >= 1 { return 1 }
+        if u < a { return ramp(u) }
+        if u > 1 - a { return 1 - ramp(1 - u) }
+        return v * a / 2 + v * (u - a)
     }
 
     private func stopRepin() {
