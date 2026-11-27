@@ -227,8 +227,16 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
     var onTap: () -> Void = {}
     var onPinned: (Bool) -> Void = { _ in }
     var onFarFromEnd: (Bool) -> Void = { _ in }
+    var onLanded: (String?) -> Void = { _ in }
     var hasOlder = false
-    /// The safe area's top and the floating title's inset: the first row starts below them.
+    /// A message to open on (search, Activity, a notification): the first layout centres it
+    /// instead of resting on the end (`land`). Taken once.
+    var landingTarget: String?
+    private var landed = false
+    /// The floating title's inset (`headerInset`): the first row starts below it and the status
+    /// bar (`listTop`). The page's GeometryReader ignores the top safe area, so its proxy has
+    /// none to give: the status bar is read from the window here (build 8: at the top of the
+    /// history the first date line sat under the title pill, 62pt short on the Pro Max).
     var topInset: CGFloat = 0 {
         didSet { if topInset != oldValue { setNeedsLayout() } }
     }
@@ -314,7 +322,7 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
                 .configure { [weak self] row, item, _ in
                     guard let self else { return }
                     row.isMessage = item.isMessage
-                    row.show(self.hosted(item, lift: row.lift))
+                    row.show(self.hosted(item, lift: row.lift, drawn: true))
                 }
         }
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
@@ -349,6 +357,7 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
             // Every row is refilled and measured again. Pinned, the end stays.
             let pinned = isPinned
             self.styleKey = styleKey
+            drawnHeights = [:]
             list.reloadData()
             if pinned { pinAfterLayout() }
         }
@@ -356,6 +365,11 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         guard new != items else { return }
         let old = items
         items = new
+        // A changed row is measured afresh (its drawn height was for what it showed before).
+        if !drawnHeights.isEmpty {
+            let before = Dictionary(old.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            for item in new where before[item.id] != item { drawnHeights[item.id] = nil }
+        }
         let reveal = controller?.revealsNextUpdate ?? false
         controller?.revealsNextUpdate = false
         let pinned = !pinnedOnce || isPinned
@@ -394,9 +408,18 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         StreamLog.note(String(format: "lvk anchor %@ kept: offset +%.1f, now %.1f below the top (was %.1f)", String(anchor.id.suffix(6)), dy, list.rectForRow(with: anchor.id).minY - list.contentOffset.y, anchor.offset))
     }
 
-    private func hosted(_ item: LVKChatItem, lift: LVKRowLift?) -> AnyView {
+    /// `drawn`: the row on screen (not the sizer). Its content reports its height as laid out
+    /// (`rowDrew`) and sits at the row's top: a row taller than its content (measured before an
+    /// image came in) is not centred on it, a gap above and below.
+    private func hosted(_ item: LVKChatItem, lift: LVKRowLift?, drawn: Bool = false) -> AnyView {
+        let id = item.id
         let view = render(item)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { [weak self] size in
+                guard drawn else { return }
+                self?.rowDrew(id, size: size)
+            }
+            .frame(maxWidth: .infinity, maxHeight: drawn ? .infinity : nil, alignment: .topLeading)
             .coordinateSpace(name: LVKRowLift.space)
             .environment(\.lvkRowLift, lift)
             .environment(\.litextMessageBody, true)
@@ -412,9 +435,49 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
     }
 
     private func measure(_ item: LVKChatItem, width: CGFloat) -> CGFloat {
+        if drawnWidth != width {
+            drawnWidth = width
+            drawnHeights = [:]
+        }
+        if let drawn = drawnHeights[item.id] { return drawn }
         sizer.rootView = hosted(item, lift: nil)
         let size = sizer.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
         return max(1, ceil(size.height))
+    }
+
+    /// Rows drawn at another height than they were measured at: a row's content changed size
+    /// after it was measured, not its item (build 8 §x: an image whose size came with its load —
+    /// the 4:3 placeholder measured, the real ratio drawn, 50–90pt of blank around the row — a
+    /// thread summary, a card filled in). Measured again at the height drawn, which wins over
+    /// the sizer's for that row until its item changes (the sizer's fresh view has none of the
+    /// row's state). Coalesced to one pass a turn; on the end, the end stays.
+    private var drawnHeights: [String: CGFloat] = [:]
+    private var drawnWidth: CGFloat = 0
+    private var remeasure: Set<String> = []
+
+    private func rowDrew(_ id: String, size: CGSize) {
+        let drawn = max(1, ceil(size.height))
+        // Laid out at the list's width only (a row view mounting is sized from zero).
+        guard drawnWidth > 0, abs(size.width - drawnWidth) < 1, list.content.contains(where: { $0.id == id }) else { return }
+        let laid = list.rectForRow(with: id).height
+        guard laid > 0, abs(drawn - laid) >= 1, drawnHeights[id] != drawn else { return }
+        drawnHeights[id] = drawn
+        let first = remeasure.isEmpty
+        remeasure.insert(id)
+        StreamLog.note(String(format: "lvk row %@ drawn %.1f, laid out %.1f: measured again", String(id.suffix(6)), drawn, laid))
+        guard first else { return }
+        DispatchQueue.main.async { [weak self] in self?.remeasureDrawnRows() }
+    }
+
+    private func remeasureDrawnRows() {
+        let ids = remeasure.filter { id in list.content.contains { $0.id == id } }
+        remeasure = []
+        guard !ids.isEmpty else { return }
+        let pinned = pinnedOnce && isPinned && !list.isScrollOffsetOwnedByUser && repinRun == nil
+        list.invalidateLayout(forRowsWith: Array(ids), animated: false)
+        list.layoutIfNeeded()
+        if pinned { list.scrollToBottom(animated: false) }
+        lastOffsetY = list.contentOffset.y
     }
 
     // MARK: Layout
@@ -435,17 +498,26 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         let pinned = pinnedOnce && isPinned && !list.isScrollOffsetOwnedByUser
         let widthChanged = bounds.width != lastWidth
         lastWidth = bounds.width
-        let insets = UIEdgeInsets(top: topInset, left: 0, bottom: Self.bottomGap, right: 0)
+        let top = listTop
+        let insets = UIEdgeInsets(top: top, left: 0, bottom: Self.bottomGap, right: 0)
         if list.contentInset != insets {
             let wasPinned = pinnedOnce && isPinned
             list.contentInset = insets
-            list.verticalScrollIndicatorInsets = UIEdgeInsets(top: topInset, left: 0, bottom: 0, right: 0)
+            list.verticalScrollIndicatorInsets = UIEdgeInsets(top: top, left: 0, bottom: 0, right: 0)
             if wasPinned { pinAfterLayout() }
         }
         if list.frame != bounds { list.frame = bounds }
         pinIfReady()
         // A new width (Duo fold/unfold, rotation) reflows every row; on the end, stay there.
         if pinned, widthChanged { pinAfterLayout() }
+    }
+
+    /// Where the rows start: under the status bar (the part of the window's top safe area this
+    /// view reaches into) and the floating title.
+    private var listTop: CGFloat {
+        guard let window else { return topInset }
+        let reach = window.safeAreaInsets.top - convert(CGPoint.zero, to: window).y
+        return topInset + max(0, reach)
     }
 
     override func didMoveToWindow() {
@@ -497,10 +569,52 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         guard !pinnedOnce, bounds.width > 0, bounds.height > 0, !items.isEmpty else { return }
         pinnedOnce = true
         list.layoutIfNeeded()
-        list.scrollToBottom(animated: false)
+        if !land() { list.scrollToBottom(animated: false) }
         // Again with the rows in: the page's controllers are all in place by now.
         adoptAsContentScrollView()
         reportEdges()
+    }
+
+    /// The first layout on the landing target, as the SwiftUI stream lands (`AnchoredLanding`):
+    /// centred in the visible area (under the title, over the composer), kept inside the content
+    /// (a message near either end sits as near the centre as the content allows). ListViewKit
+    /// measures the rows the viewport shows there before it moves; the rows above and below are
+    /// measured as they come in, the list keeping what is on screen in place. A target not among
+    /// the rows (not a row of this stream) rests on the end, as the SwiftUI stream's landing
+    /// does. Reports the row landed on (nil: none), for the highlight.
+    private func land() -> Bool {
+        guard !landed, let target = landingTarget else { return false }
+        landed = true
+        let present = items.contains { $0.id == target }
+        if present {
+            // ListViewKit measures the rows around it on the way (`scrollToRow`), then the
+            // offset is the SwiftUI stream's (`landingOffset`), twice: on the measured frame.
+            for _ in 0..<2 {
+                list.scrollToRow(with: target, at: .middle, animated: false)
+                list.layoutIfNeeded()
+                let y = Self.landingOffset(row: list.rectForRow(with: target), height: list.bounds.height, top: list.contentInset.top, range: list.minimumContentOffset.y...list.maximumContentOffset.y)
+                list.setContentOffset(CGPoint(x: list.contentOffset.x, y: y), animated: false)
+                list.layoutIfNeeded()
+            }
+            lastOffsetY = list.contentOffset.y
+            let rect = list.rectForRow(with: target)
+            StreamLog.note(String(format: "lvk landed on %@: row %.1f–%.1f, offset %.1f (%.1f…%.1f)", String(target.suffix(6)), rect.minY, rect.maxY, list.contentOffset.y, list.minimumContentOffset.y, list.maximumContentOffset.y))
+        } else {
+            StreamLog.note("lvk landing target \(target.suffix(6)) not a row: on the end")
+        }
+        DispatchQueue.main.async { [weak self] in self?.onLanded(present ? target : nil) }
+        return present
+    }
+
+    /// The landing's offset, as the SwiftUI stream lands (`AnchoredLanding.finalStep`): there the
+    /// row's middle ends up half the visible height (title to composer) below the screen's top
+    /// edge, the centre it works out taken from the visible top while the scroll view measures
+    /// from its own (measured on the Pro Max: the same message's row 376pt from the top, with
+    /// the visible area 120…870). Kept inside the content: a message near either end sits as
+    /// near there as the content allows.
+    static func landingOffset(row: CGRect, height: CGFloat, top: CGFloat, range: ClosedRange<CGFloat>) -> CGFloat {
+        let wanted = row.midY - max(0, height - top) / 2
+        return min(max(wanted, range.lowerBound), range.upperBound)
     }
 
     private func pinAfterLayout() {
@@ -508,8 +622,20 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         list.scrollToBottom(animated: false)
     }
 
+    /// Jump to latest from far up (a landing's window, a long read): the last screens only are
+    /// scrolled through, as the SwiftUI stream's jump approaches its end (`jumpApproachRows`).
     func scrollToBottom(animated: Bool) {
-        list.scrollToBottom(animated: animated && window != nil)
+        let animated = animated && window != nil
+        if animated {
+            list.layoutIfNeeded()
+            let approach = list.maximumContentOffset.y - 1.5 * list.bounds.height
+            if list.contentOffset.y < approach {
+                list.stopMomentum()
+                list.setContentOffset(CGPoint(x: list.contentOffset.x, y: approach), animated: false)
+                list.layoutIfNeeded()
+            }
+        }
+        list.scrollToBottom(animated: animated)
     }
 
     // MARK: Scrolling
@@ -746,11 +872,13 @@ struct LVKChatList: UIViewRepresentable {
     let hasOlder: Bool
     let styleKey: String
     let controller: LVKChatController
+    var landOn: String? = nil
     let render: (LVKChatItem) -> AnyView
     let onNearTop: () -> Void
     let onTap: () -> Void
     let onPinned: (Bool) -> Void
     let onFarFromEnd: (Bool) -> Void
+    var onLanded: (String?) -> Void = { _ in }
 
     func makeUIView(context: Context) -> LVKChatContainer {
         let container = LVKChatContainer()
@@ -767,6 +895,8 @@ struct LVKChatList: UIViewRepresentable {
         container.onTap = onTap
         container.onPinned = onPinned
         container.onFarFromEnd = onFarFromEnd
+        container.onLanded = onLanded
+        if container.landingTarget == nil { container.landingTarget = landOn }
         container.hasOlder = hasOlder
         container.topInset = topInset
         container.update(items: items, environment: context.environment, styleKey: styleKey)

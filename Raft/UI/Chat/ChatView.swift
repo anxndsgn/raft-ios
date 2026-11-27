@@ -501,6 +501,9 @@ struct ChatView: View {
     @State private var opensAtTop: Bool
     /// The ListViewKit list's handle (`LVKSwitch`: every channel).
     @State private var lvk = LVKChatController()
+    /// The ListViewKit list's landing (search, Activity, a notification → a message): the row it
+    /// opens centred on (`LVKChatContainer.landingTarget`), set once the window around it is in.
+    @State private var lvkLandOn: String?
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(MessageTextSize.storageKey) private var messageTextSize: MessageTextSize = defaultMessageTextSize
 
@@ -773,10 +776,16 @@ struct ChatView: View {
         await store.start(focusMessageId: ref.focusMessageId, from: task != nil ? .oldest : .newest)
         slog("started phase \(store.phase) messages \(store.messages.count)")
         if usesLVK {
-            // The ListViewKit list opens on its end by itself (no landing on a message: spike).
-            landing = false
-            opening = false
+            // The ListViewKit list opens on its end by itself, or (a focused message) centred on
+            // it as the SwiftUI stream lands (`AnchoredLanding`): its rows are held back while
+            // `landing` (the newest page comes in before the window around the message), then
+            // laid out once, on the message (`LVKChatContainer.land`), which is then flashed.
+            if !didFocus, let focus = store.focusMessageId {
+                lvkLandOn = entries.entryId(forMessage: focus)
+            }
             didFocus = true
+            opening = false
+            landing = false
             return
         }
         // Opened at the top with the live tail loaded: what arrives from now on is counted on
@@ -1688,10 +1697,11 @@ struct ChatView: View {
         GeometryReader { proxy in
             LVKChatList(
                 items: lvkItems,
-                topInset: proxy.safeAreaInsets.top + headerInset,
+                topInset: headerInset,
                 hasOlder: store.phase == .loaded && store.hasOlder,
                 styleKey: "\(colorScheme)|\(typeSize)|\(messageTextSize.rawValue)",
                 controller: lvk,
+                landOn: lvkLandOn,
                 render: { lvkRow($0) },
                 onNearTop: { lvkLoadOlder() },
                 onTap: {
@@ -1699,7 +1709,13 @@ struct ChatView: View {
                     composerFocused = false
                 },
                 onPinned: { pinned in if holdsBottom != pinned { holdsBottom = pinned } },
-                onFarFromEnd: { far in if jumpShown != far { jumpShown = far } }
+                onFarFromEnd: { far in if jumpShown != far { jumpShown = far } },
+                onLanded: { id in
+                    // Shown with the highlight on, as the SwiftUI stream's landing.
+                    guard let id else { return }
+                    interactions.flash(id)
+                    focusedEntry = id
+                }
             )
         }
         .ignoresSafeArea(.container, edges: .top)
@@ -1724,7 +1740,8 @@ struct ChatView: View {
 
     /// The rows: the entries and typing rows (`streamItems`), the older page's spinner on top.
     private var lvkItems: [LVKChatItem] {
-        guard store.phase == .loaded, !isEmpty else { return [] }
+        // Landing on a message: nothing until the window around it is in (`start`).
+        guard store.phase == .loaded, !isEmpty, !landing else { return [] }
         var items: [LVKChatItem] = []
         if store.isLoadingOlder { items.append(LVKChatItem(id: "lvk.older", kind: .loadingOlder)) }
         for item in streamItems {
