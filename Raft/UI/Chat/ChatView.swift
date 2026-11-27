@@ -1033,6 +1033,7 @@ struct ChatView: View {
             guard let track else { return false }
             return !track.jumping && !track.lifting && track.followsKeyboard
         }
+        track.keyboardFollower.onRelease = { releasedDuringRepin() }
         track.keyboardFollower.attach(scrollView)
     }
 
@@ -2005,6 +2006,19 @@ struct ChatView: View {
             settleOnEnd(force: false)
             scheduleViewportCheck()
         }
+    }
+
+    /// The finger let go while a release re-pins the end (`backOnEndAlongKeyboard`). The
+    /// keyboard's release notification comes before the pan's end (the simulator's trace:
+    /// 80–110ms before), and the pan's end then began the drag's deceleration over the re-pin:
+    /// the list flung on 180–390pt past the end, and on 775pt in a DM, after the keyboard had
+    /// gone (b7 round 2). The momentum is stopped and the end taken back along the rest of the
+    /// keyboard's move.
+    private func releasedDuringRepin() {
+        guard let start = track.repinMoveStart, let move = KeyboardMotion.shared.move, move.start == start,
+              let end = track.keyboardFollower.endOffset, let offset = track.keyboardFollower.offset else { return }
+        slog("released during the re-pin: back on end delta \(f(end - offset))")
+        track.keyboardFollower.shift(by: end - offset, along: move)
     }
 
     /// The focus goes with a drag's dismissal at its release, on the keyboard's animation, as a

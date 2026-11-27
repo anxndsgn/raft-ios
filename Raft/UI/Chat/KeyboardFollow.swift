@@ -21,18 +21,34 @@ import UIKit
 @MainActor @Observable
 final class KeyboardPresence {
     static let shared = KeyboardPresence()
-    private(set) var up = false
+
+    /// Whether the keyboard is up (its last notification's end frame is on screen).
+    ///
+    /// Stored apart from what is observed (`revision`): Observation tells SwiftUI on the
+    /// change's willSet, and in the keyboard's notification SwiftUI can evaluate the bar at once,
+    /// in that willSet. An observed `up` was then read before it was set: the bar kept its old
+    /// insets until some other change evaluated it again (b7 round 2: on a tap close the bar
+    /// stayed glued to the keyboard and stepped 20–28pt in one frame near its end; in a
+    /// simulator session it never took the 8pt keyboard gap at all). Set first, then observed:
+    /// any evaluation from the change reads the new value.
+    var up: Bool {
+        access(keyPath: \.revision)
+        return stored
+    }
+    @ObservationIgnored private var stored = false
+    private var revision = 0
 
     /// A notification's move: up when its end frame is on screen, on the keyboard's animation.
     func update(endTop: CGFloat, screenHeight: CGFloat, animation: Animation?) {
         let up = Self.isUp(endTop: endTop, screenHeight: screenHeight)
-        guard up != self.up else { return }
+        guard up != stored else { return }
+        stored = up
         if let animation {
-            withAnimation(animation) { self.up = up }
+            withAnimation(animation) { revision &+= 1 }
         } else {
             var still = Transaction(animation: nil)
             still.disablesAnimations = true
-            withTransaction(still) { self.up = up }
+            withTransaction(still) { revision &+= 1 }
         }
     }
 
@@ -197,6 +213,25 @@ enum KeyboardFollow {
         return delta
     }
 
+    /// How a re-pin of `delta` is animated with `remaining` of the keyboard's move left: on the
+    /// keyboard's own curve over its rest while that moves it at most `maxFrameStep` a frame
+    /// (the keyboard's spring moves ~a third of the way in its first 33ms frame); a longer step
+    /// eases out (it starts at once: an ease in read as a pause after the release) over the rest, at least `minimumShift`, at most `maximumShift` (b7
+    /// round 2: re-pinned within 0.3s, no frame over 20pt). Nil: at once (nothing left to move).
+    static func shiftTiming(delta: CGFloat, remaining: TimeInterval) -> (duration: TimeInterval, keyboardCurve: Bool)? {
+        guard abs(delta) >= 0.5 else { return nil }
+        if abs(delta) * springFirstFrame <= maxFrameStep, remaining > 0.12 { return (remaining, true) }
+        // Long enough that its start, the fastest part, moves at most ~15pt a 33ms frame (an
+        // ease out starts at ~1.75× its average speed).
+        let paced = TimeInterval(abs(delta) * 1.75 * 0.033 / 15)
+        return (min(max(remaining, minimumShift, paced), maximumShift), false)
+    }
+
+    static let maxFrameStep: CGFloat = 18
+    static let springFirstFrame: CGFloat = 0.35
+    static let minimumShift: TimeInterval = 0.25
+    static let maximumShift: TimeInterval = 0.3
+
     /// The smallest step against the keyboard followed (smaller ones are within a frame's
     /// tolerance).
     static let againstMinimum: CGFloat = 8
@@ -300,12 +335,24 @@ final class KeyboardScrollFollower {
     private static let strips = false
     #endif
     private static let keyPrefix = "raft.keyboardFollow."
+    /// A release's re-pin (`shift`), UIKit's animation kept under this follower's name.
+    private static let shiftPrefix = keyPrefix + "shift."
     /// The follower's own change (`shift`): not observed as another writer's.
     private var shifting = false
+    /// Called when a finger lets go of the list (its pan ends), after UIKit has begun the
+    /// release's deceleration.
+    var onRelease: (() -> Void)?
+    private let release = PanRelease()
 
     func attach(_ scrollView: UIScrollView) {
         guard self.scrollView !== scrollView || observation == nil else { return }
+        if let old = self.scrollView, old !== scrollView { old.panGestureRecognizer.removeTarget(release, action: #selector(PanRelease.changed(_:))) }
         self.scrollView = scrollView
+        // After the scroll view's own target (added when it was made): its release has begun the
+        // deceleration when this runs.
+        release.action = { [weak self] in self?.onRelease?() }
+        scrollView.panGestureRecognizer.removeTarget(release, action: #selector(PanRelease.changed(_:)))
+        scrollView.panGestureRecognizer.addTarget(release, action: #selector(PanRelease.changed(_:)))
         observation = scrollView.observe(\.contentOffset, options: [.old, .new]) { [weak self] _, change in
             guard let old = change.oldValue, let new = change.newValue else { return }
             MainActor.assumeIsolated {
@@ -319,17 +366,20 @@ final class KeyboardScrollFollower {
     var isAttached: Bool { observation != nil }
 
     /// A touch on the list: its drawing goes back to the model at once, so what is drawn under
-    /// the finger is what the touch hits.
-    func cancel() {
+    /// the finger is what the touch hits. `shifts`: a release's re-pin (`shift`) too; not when the
+    /// offset changes under a drag that is ending (its re-pin is what goes on: removed, the list
+    /// stepped 72pt in one frame).
+    func cancel(shifts: Bool = true) {
         recent = nil
         guard let layer = scrollView?.layer else { return }
-        for key in layer.animationKeys() ?? [] where key.hasPrefix(Self.keyPrefix) {
+        for key in layer.animationKeys() ?? [] where key.hasPrefix(Self.keyPrefix) && (shifts || !key.hasPrefix(Self.shiftPrefix)) {
             layer.removeAnimation(forKey: key)
         }
     }
 
     func detach() {
         cancel()
+        scrollView?.panGestureRecognizer.removeTarget(release, action: #selector(PanRelease.changed(_:)))
         KeyboardMotion.shared.stopListening(listener)
         observation = nil
         scrollView = nil
@@ -339,7 +389,7 @@ final class KeyboardScrollFollower {
     private func offsetChanged(old: CGFloat, new: CGFloat) {
         guard old != new, !shifting, let scrollView else { return }
         guard !scrollView.isTracking, !scrollView.isDecelerating else {
-            cancel()
+            cancel(shifts: false)
             return
         }
         let animated = UIView.inheritedAnimationDuration > 0
@@ -364,7 +414,8 @@ final class KeyboardScrollFollower {
         guard let scrollView else { return }
         let now = CACurrentMediaTime()
         // Animations of the bounds that are not this follower's: the change follows already.
-        var systemKeys = (scrollView.layer.animationKeys() ?? []).filter { !$0.hasPrefix(Self.keyPrefix) && $0.hasPrefix("bounds") }
+        // A re-pin of this follower's (`shift`) is UIKit's own animation of the bounds too.
+        var systemKeys = (scrollView.layer.animationKeys() ?? []).filter { (!$0.hasPrefix(Self.keyPrefix) && $0.hasPrefix("bounds")) || $0.hasPrefix(Self.shiftPrefix) }
         if Self.strips {
             Self.strip(scrollView)
             systemKeys = []
@@ -382,11 +433,13 @@ final class KeyboardScrollFollower {
     }
 
     /// Moves the offset by `delta` now (0: only stops a drag's momentum), in a UIKit animation
-    /// on the keyboard's own curve over the rest of its `move`.
+    /// along the rest of the keyboard's `move` (`KeyboardFollow.shiftTiming`).
     ///
     /// Not drawn as this follower's additive drawing (`draw`): the release's own bounds
     /// animations (the keyboard's safe area, the composer folding as the focus goes) are UIKit's,
     /// and over an additive drawing of ours the list was drawn 60pt past both ends for a frame.
+    /// The animation is kept under this follower's keys, so a debug strip of the system's
+    /// animations (`RAFT_KEYBOARD_STRIP=1`) leaves it (stripped, the re-pin was one 99pt frame).
     func shift(by delta: CGFloat, along move: KeyboardMotion.Move) {
         guard let scrollView else { return }
         let step = abs(delta) >= 0.5 ? delta : 0
@@ -394,17 +447,44 @@ final class KeyboardScrollFollower {
         shifting = true
         // Stops the momentum where it is, first.
         scrollView.setContentOffset(scrollView.contentOffset, animated: false)
-        let remaining = move.remaining(at: CACurrentMediaTime())
-        if step != 0, remaining > 0.02 {
-            UIView.animate(withDuration: remaining, delay: 0, options: [UIView.AnimationOptions(rawValue: UInt(move.curve) << 16), .beginFromCurrentState, .allowUserInteraction]) {
+        // Where the list is drawn. A re-pin begun while the finger was still down (the close's
+        // notification comes 20–110ms before the pan's end) was not drawn until the scroll view's
+        // release, and then only its tail, at 22–25pt a frame: it is begun again from here.
+        let shown = scrollView.layer.presentation()?.bounds.origin.y ?? scrollView.contentOffset.y
+        let left = target.y - shown
+        if abs(left) >= 0.5, let timing = KeyboardFollow.shiftTiming(delta: left, remaining: move.remaining(at: CACurrentMediaTime())) {
+            for key in scrollView.layer.animationKeys() ?? [] where key.hasPrefix(Self.shiftPrefix) {
+                scrollView.layer.removeAnimation(forKey: key)
+            }
+            UIView.performWithoutAnimation { scrollView.contentOffset.y = shown }
+            let before = Set(scrollView.layer.animationKeys() ?? [])
+            let curve = timing.keyboardCurve ? UIView.AnimationOptions(rawValue: UInt(move.curve) << 16) : .curveEaseOut
+            UIView.animate(withDuration: timing.duration, delay: 0, options: [curve, .allowUserInteraction]) {
                 scrollView.contentOffset = target
             }
+            for key in scrollView.layer.animationKeys() ?? [] where !before.contains(key) && !key.hasPrefix(Self.keyPrefix) {
+                guard let animation = scrollView.layer.animation(forKey: key) else { continue }
+                scrollView.layer.removeAnimation(forKey: key)
+                counter += 1
+                scrollView.layer.add(animation, forKey: Self.shiftPrefix + "\(counter)." + key)
+            }
+            StreamLog.note(String(format: "keyboard shift %.1f (%.1f from the drawn %.1f) over %.3fs (%@)", step, left, shown, timing.duration, timing.keyboardCurve ? "keyboard curve" : "ease out"))
         } else {
             scrollView.contentOffset = target
+            StreamLog.note(String(format: "keyboard shift %.1f at once (momentum stopped)", step))
         }
         shifting = false
-        StreamLog.note(String(format: "keyboard shift %.1f along the keyboard over %.3fs", step, remaining))
     }
+
+    /// The scroll view's largest offset: its content's end on the bottom bar.
+    var endOffset: CGFloat? {
+        guard let scrollView else { return nil }
+        let inset = scrollView.adjustedContentInset
+        return max(scrollView.contentSize.height + inset.bottom - scrollView.bounds.height, -inset.top)
+    }
+
+    /// The offset now (the model's, where an animation goes).
+    var offset: CGFloat? { scrollView?.contentOffset.y }
 
     /// Draws an offset change just made (`delta`: new − old) along the rest of the keyboard's
     /// `move`, from where the list was drawn: the offset, the layout and every reading are the new
@@ -458,5 +538,16 @@ final class KeyboardScrollFollower {
         for key in scrollView.layer.animationKeys() ?? [] where !key.hasPrefix(keyPrefix) && key.hasPrefix("bounds") {
             scrollView.layer.removeAnimation(forKey: key)
         }
+    }
+}
+
+/// A pan gesture's target that reports its release (ended or cancelled).
+@MainActor
+final class PanRelease: NSObject {
+    var action: (() -> Void)?
+
+    @objc func changed(_ pan: UIPanGestureRecognizer) {
+        guard pan.state == .ended || pan.state == .cancelled else { return }
+        action?()
     }
 }

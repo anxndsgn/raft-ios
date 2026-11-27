@@ -289,6 +289,45 @@ struct ComposerBarInsetsTests {
         spring.mass = 3; spring.stiffness = 1000; spring.damping = 500
         #expect(KeyboardPresence.animation(spring, duration: 0.38) == .interpolatingSpring(mass: 3, stiffness: 1000, damping: 500, initialVelocity: 0))
     }
+
+    /// Observation tells of a change on its willSet, where SwiftUI may evaluate the bar at once:
+    /// what it reads there is the new value (b7 round 2: the bar kept its old insets, glued to
+    /// the keyboard on a tap close, 38pt over it when it was up).
+    @MainActor @Test func aChangeIsReadAsTheNewValueWhenItIsTold() {
+        let presence = KeyboardPresence()
+        let seen = Seen()
+        withObservationTracking { _ = presence.up } onChange: { MainActor.assumeIsolated { seen.values.append(presence.up) } }
+        presence.update(endTop: 609, screenHeight: 956, animation: nil)
+        #expect(seen.values == [true])
+        #expect(presence.up)
+        withObservationTracking { _ = presence.up } onChange: { MainActor.assumeIsolated { seen.values.append(presence.up) } }
+        presence.update(endTop: 956, screenHeight: 956, animation: .easeOut)
+        #expect(seen.values == [true, false])
+    }
+
+    private final class Seen: @unchecked Sendable { var values: [Bool] = [] }
+}
+
+/// A swipe's release re-pin (`KeyboardScrollFollower.shift`, b7 round 2): along the keyboard's
+/// own curve when its first frame is small, else an ease out of 0.25–0.3s paced to ~15pt a frame.
+struct KeyboardShiftTimingTests {
+    @Test func nothingToShift() {
+        #expect(KeyboardFollow.shiftTiming(delta: 0.2, remaining: 0.3) == nil)
+    }
+
+    @Test func aSmallShiftRidesTheKeyboardsCurve() {
+        let timing = KeyboardFollow.shiftTiming(delta: 40, remaining: 0.3)
+        #expect(timing?.keyboardCurve == true)
+        #expect(timing?.duration == 0.3)
+    }
+
+    @Test func aLargerOneOrOneAtTheMovesEndEasesOutWithinAThirdOfASecond() {
+        for (delta, remaining) in [(CGFloat(74), 0.38), (-74, 0.05), (20, 0.05), (600, 0.38)] {
+            let timing = KeyboardFollow.shiftTiming(delta: delta, remaining: remaining)
+            #expect(timing?.keyboardCurve == false)
+            #expect(timing.map { $0.duration >= 0.25 && $0.duration <= 0.3 } == true)
+        }
+    }
 }
 
 /// The thread's first open (b7 acceptance: a blank page and a spinner for ~220ms).
