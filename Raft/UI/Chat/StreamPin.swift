@@ -388,3 +388,71 @@ struct EndHold {
 final class EndHoldBox {
     var hold = EndHold()
 }
+
+/// The stream's scroll view as UIKit has it: what is on screen, whatever SwiftUI last read.
+struct StreamViewport: Equatable {
+    /// `contentOffset.y`.
+    var offset: CGFloat
+    /// `adjustedContentInset` top and bottom (the header, the composer, the keyboard).
+    var insetTop: CGFloat
+    var insetBottom: CGFloat
+    /// `bounds.height`.
+    var height: CGFloat
+    /// `contentSize.height`: the lazy rows' estimate until they are laid out.
+    var contentHeight: CGFloat
+    /// The scroll view's top on screen.
+    var screenY: CGFloat = 0
+
+    /// The visible height between the insets.
+    var visible: CGFloat { height - insetTop - insetBottom }
+    /// The offset that puts the content's end (as `contentHeight` says) on the bottom inset.
+    var maxOffset: CGFloat { max(contentHeight - height + insetBottom, -insetTop) }
+}
+
+/// The last check of a held stream (XIN 5902 A, a real iPhone): its end must be laid out and on
+/// the composer, measured on the scroll view itself.
+///
+/// The device opened #all with the list blank for 2s, until it was dragged: the scroll view stood
+/// where no row was laid out while every SwiftUI reading said it was on the end. Such a state
+/// gives the stream's own corrections nothing to act on: the end marker reports only while laid
+/// out (its last report is stale, or there is none), the hold's fallback target is the estimate's
+/// end where it already stands, and a request refused by `ScrollCorrectionGate` was never asked
+/// again. Here the end marker's report is checked against the scroll view's real offset: a
+/// report that does not match it is not from this offset (the end is not laid out there).
+enum ViewportGuard {
+    enum Verdict: Equatable {
+        /// The end is laid out and on the composer (or the content is short).
+        case fine
+        /// The end is laid out but not on the composer: this offset puts it there.
+        case settle(CGFloat)
+        /// The end is not laid out at this offset: go to the content's end by offset, where the
+        /// lazy stack lays the last rows out (and the end marker reports again).
+        case snap(CGFloat)
+    }
+
+    /// `end`: the end marker's last report (nil: never laid out).
+    static func verdict(_ viewport: StreamViewport, end: StreamEnd?, gap: CGFloat = BottomPin.gap, tolerance: CGFloat = 0.5) -> Verdict {
+        guard viewport.height > 0, viewport.visible > 0 else { return .fine }
+        guard let end, isFresh(end, viewport) else {
+            // Not laid out here: the content's end (the estimate), nudged when already there so
+            // the move lays the stack out again.
+            let target = viewport.maxOffset
+            return .snap(abs(viewport.offset - target) < tolerance ? target - 1 : target)
+        }
+        // Short content shows where it lies.
+        guard end.content + gap > viewport.visible + tolerance else { return .fine }
+        let bottom = viewport.screenY + viewport.height - viewport.insetBottom
+        let miss = end.screen + gap - bottom
+        guard abs(miss) >= tolerance else { return .fine }
+        return .settle(viewport.offset + miss)
+    }
+
+    /// The report matches the scroll view's offset: the marker is laid out at this offset.
+    static func isFresh(_ end: StreamEnd, _ viewport: StreamViewport) -> Bool {
+        abs(end.screen - (end.content - viewport.offset + viewport.screenY)) < 1
+    }
+
+    /// Checks in a row that found the end missing before the guard stops (until the stream is
+    /// fine again): its corrections can never loop.
+    static let attempts = 6
+}

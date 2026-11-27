@@ -1,0 +1,153 @@
+import CoreGraphics
+import QuartzCore
+import Testing
+@testable import Raft
+
+/// The last check of a held stream, on the scroll view itself (`ViewportGuard`, XIN 5902 A: #all
+/// opened blank on an iPhone until dragged). Numbers from the Pro Max trace of #all: content end
+/// 5041.7, bounds 956, insets 119.7 / 86, the end on the bar at offset 4183.7.
+struct ViewportGuardTests {
+    let settled = StreamViewport(offset: 4183.7, insetTop: 119.7, insetBottom: 86, height: 956, contentHeight: 5054)
+
+    @Test func theEndOnTheComposerIsFine() {
+        let end = StreamEnd(content: 5041.7, screen: 858)
+        #expect(ViewportGuard.verdict(settled, end: end) == .fine)
+    }
+
+    /// The device's state: the scroll view past its content, every row out of sight. The end
+    /// marker's last report is from where it was laid out, not from here.
+    @Test func pastTheContentWithAStaleEndSnapsToTheEnd() {
+        var blank = settled
+        blank.offset = 5354
+        let stale = StreamEnd(content: 5041.7, screen: 858)
+        #expect(!ViewportGuard.isFresh(stale, blank))
+        #expect(ViewportGuard.verdict(blank, end: stale) == .snap(blank.maxOffset))
+        #expect(abs(blank.maxOffset - 4184) < 0.01)
+    }
+
+    /// Past the content where the marker did report (laid out): put back on the bar at once.
+    @Test func pastTheEndWithAFreshEndSettles() {
+        var past = settled
+        past.offset = 5354
+        let fresh = StreamEnd(content: 5041.7, screen: 5041.7 - 5354)
+        #expect(ViewportGuard.verdict(past, end: fresh) == .settle(4183.7))
+    }
+
+    /// The lazy rows' estimate (26415pt for 31 messages) with the scroll view on its end and the
+    /// end never laid out: SwiftUI's readings say "on the end"; the guard nudges it so the stack
+    /// lays the rows out there.
+    @Test func atTheEstimatesEndWithNoEndItNudges() {
+        let estimate = StreamViewport(offset: 25459, insetTop: 119.7, insetBottom: 86, height: 956, contentHeight: 26329)
+        #expect(ViewportGuard.verdict(estimate, end: nil) == .snap(estimate.maxOffset - 1))
+        var elsewhere = estimate
+        elsewhere.offset = 1000
+        #expect(ViewportGuard.verdict(elsewhere, end: nil) == .snap(estimate.maxOffset))
+    }
+
+    @Test func aFewPointsOffTheBarSettles() {
+        var low = settled
+        low.offset = 4191.7
+        let end = StreamEnd(content: 5041.7, screen: 5041.7 - 4191.7)
+        #expect(ViewportGuard.verdict(low, end: end) == .settle(4183.7))
+    }
+
+    @Test func shortContentIsLeftWhereItLies() {
+        let short = StreamViewport(offset: -400, insetTop: 119.7, insetBottom: 86, height: 956, contentHeight: 300)
+        let end = StreamEnd(content: 288, screen: 688)
+        #expect(ViewportGuard.verdict(short, end: end) == .fine)
+    }
+
+    /// Under the keyboard (inset 437) the same rule holds against the raised composer.
+    @Test func withTheKeyboardUpTheEndIsOnTheRaisedComposer() {
+        let up = StreamViewport(offset: 4534.7, insetTop: 119.7, insetBottom: 437, height: 956, contentHeight: 5054)
+        let end = StreamEnd(content: 5041.7, screen: 5041.7 - 4534.7)
+        #expect(ViewportGuard.verdict(up, end: end) == .fine)
+    }
+
+    @Test func noGeometryIsFine() {
+        let none = StreamViewport(offset: 0, insetTop: 0, insetBottom: 0, height: 0, contentHeight: 0)
+        #expect(ViewportGuard.verdict(none, end: nil) == .fine)
+    }
+}
+
+/// Which content-offset changes are drawn along the keyboard (`KeyboardFollow`, XIN 5902 B: on an
+/// iPhone the held list jumped the keyboard's height in one frame).
+struct KeyboardFollowTests {
+    /// Opening: the keyboard's top rises 347pt (-347); the anchor moves the offset up by it.
+    @Test func theAnchorsUnanimatedMoveIsFollowed() {
+        #expect(KeyboardFollow.followed(delta: 347, keyboardDelta: -347, moving: true, animated: false, touched: false, allowed: true) == 347)
+        // Closing, in steps as on the device (136, 99, 107): each one.
+        #expect(KeyboardFollow.followed(delta: -136, keyboardDelta: 347, moving: true, animated: false, touched: false, allowed: true) == -136)
+    }
+
+    @Test func anAnimatedMoveIsLeftToItsAnimation() {
+        #expect(KeyboardFollow.followed(delta: 347, keyboardDelta: -347, moving: true, animated: true, touched: false, allowed: true) == nil)
+    }
+
+    @Test func outsideAMoveOrWhileTouchedOrNotHeldNothingIsFollowed() {
+        #expect(KeyboardFollow.followed(delta: 347, keyboardDelta: -347, moving: false, animated: false, touched: false, allowed: true) == nil)
+        #expect(KeyboardFollow.followed(delta: 347, keyboardDelta: -347, moving: true, animated: false, touched: true, allowed: true) == nil)
+        #expect(KeyboardFollow.followed(delta: 347, keyboardDelta: -347, moving: true, animated: false, touched: false, allowed: false) == nil)
+    }
+
+    /// A change the other way (the list put back where a held request was: the reverse flash)
+    /// or far bigger than the keyboard is not the keyboard's: not drawn along it.
+    @Test func aMoveAgainstTheKeyboardOrTooFarIsNotTheKeyboards() {
+        #expect(KeyboardFollow.followed(delta: -93, keyboardDelta: -347, moving: true, animated: false, touched: false, allowed: true) == nil)
+        #expect(KeyboardFollow.followed(delta: 2000, keyboardDelta: -347, moving: true, animated: false, touched: false, allowed: true) == nil)
+        #expect(KeyboardFollow.followed(delta: 0.2, keyboardDelta: -347, moving: true, animated: false, touched: false, allowed: true) == nil)
+        // A frame of an interpolation (SwiftUI's composer spring moving the offset each frame).
+        #expect(KeyboardFollow.followed(delta: 30, keyboardDelta: -347, moving: true, animated: false, touched: false, allowed: true) == nil)
+        #expect(KeyboardFollow.followed(delta: -99, keyboardDelta: 366, moving: true, animated: false, touched: false, allowed: true) == -99)
+    }
+
+    /// Drawn from where the list is now, on the rest of the keyboard's curve: a change a third
+    /// into the move starts 1/(1-done) further out, so it is at -delta now and 0 at the end.
+    @Test func itRidesTheRestOfTheKeyboardsCurve() {
+        #expect(KeyboardFollow.additiveStart(delta: 347, done: 0) == -347)
+        #expect(abs(KeyboardFollow.additiveStart(delta: -100, done: 0.5)! - 200) < 0.001)
+        #expect(KeyboardFollow.additiveStart(delta: 347, done: 0.99) == nil)
+    }
+
+    /// The keyboard's spring (curve 7: mass 3, stiffness 1000, damping 500) and a bezier both run
+    /// 0 → 1 and only forward.
+    @Test func theKeyboardsCurveRunsForward() {
+        let spring = KeyboardFollow.Curve.spring(mass: 3, stiffness: 1000, damping: 500, velocity: 0, duration: 0.5)
+        let bezier = KeyboardFollow.Curve.bezier(CGPoint(x: 0.2, y: 0.9), CGPoint(x: 0.3, y: 1), duration: 0.38)
+        for curve in [spring, bezier] {
+            #expect(KeyboardFollow.progress(curve, elapsed: 0) == 0)
+            #expect(KeyboardFollow.progress(curve, elapsed: 1) == 1)
+            var last: CGFloat = 0
+            for step in 1..<30 {
+                let p = KeyboardFollow.progress(curve, elapsed: Double(step) * 0.01)
+                #expect(p >= last && p <= 1.0001)
+                last = p
+            }
+        }
+        #expect(abs(KeyboardFollow.bezier(CGPoint(x: 0.25, y: 0.25), CGPoint(x: 0.75, y: 0.75), x: 0.4) - 0.4) < 0.001)
+    }
+
+    @Test func aMoveIsMovingForItsDurationAndAFrame() {
+        let move = KeyboardMotion.Move(start: 10, duration: 0.35, curve: 7, fromTop: 956, toTop: 609, timing: nil)
+        #expect(move.rises)
+        #expect(move.isMoving(at: 10))
+        #expect(move.isMoving(at: 10.39))
+        #expect(!move.isMoving(at: 10.41))
+        #expect(!move.isMoving(at: 9.9))
+        #expect(abs(move.remaining(at: 10.1) - 0.25) < 0.0001)
+        #expect(move.remaining(at: 11) == 0)
+    }
+}
+
+/// The composer's bottom inset around the keyboard (§2.8; XIN 5902 B: a 4pt step on focus).
+struct ComposerBarInsetsTests {
+    @Test func focusBeforeTheKeyboardKeepsTheScreenInset() {
+        #expect(ComposerBarInsets.bottom(focused: false, keyboardUp: false, hardwareKeyboard: false, bottomSafeArea: 34) == 38)
+        #expect(ComposerBarInsets.bottom(focused: true, keyboardUp: false, hardwareKeyboard: false, bottomSafeArea: 34) == 38)
+        #expect(ComposerBarInsets.bottom(focused: true, keyboardUp: true, hardwareKeyboard: false, bottomSafeArea: 34) == 8)
+    }
+
+    @Test func aHardwareKeyboardSitsAboveTheHomeIndicator() {
+        #expect(ComposerBarInsets.bottom(focused: true, keyboardUp: false, hardwareKeyboard: true, bottomSafeArea: 34) == 42)
+    }
+}

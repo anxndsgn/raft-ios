@@ -10,6 +10,13 @@ enum StreamLog {
     /// Debug: milliseconds after the stream joins the window when its scroll view is put past
     /// its content (`RAFT_INJECT_PAST_END=<ms>`), the state a device push left it in (XIN 5902 A).
     static let injectPastEnd = ProcessInfo.processInfo.environment["RAFT_INJECT_PAST_END"].flatMap(Int.init)
+    /// Debug (`RAFT_INJECT_MUTE=1`, with the injection): the stream's own corrections stand
+    /// aside after it, as on the device where none acted; only the viewport guard is left.
+    static let injectMutes = ProcessInfo.processInfo.environment["RAFT_INJECT_MUTE"] == "1"
+    nonisolated(unsafe) static var muted = false
+    /// Debug (`RAFT_KEYBOARD_FOLLOW=0`): `KeyboardScrollFollower` only strips, to see build 6 with
+    /// `RAFT_KEYBOARD_STRIP=1` (the device's unanimated keyboard step) in the simulator.
+    static let keyboardFollowOff = ProcessInfo.processInfo.environment["RAFT_KEYBOARD_FOLLOW"] == "0"
     private static let log = Logger(subsystem: "com.xinan.raft", category: "stream")
     private static let start = CACurrentMediaTime()
 
