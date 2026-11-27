@@ -21,8 +21,13 @@ final class ComposerModel {
         var mimeType: String
         var data: Data
         var thumbnail: UIImage?
-        /// The image as the sent row draws it (`LocalSendImages.preview`), decoded after it is added.
+        /// The image as the sent row draws it (`LocalSendImages.display`), made off the main
+        /// thread after it is added; the send waits for it (`preparePreviews`).
         var preview: UIImage?
+        /// The decoded image's oriented pixel size (its ratio is the row's).
+        var pixelSize: CGSize?
+        /// The preview was made, or the data could not be decoded.
+        var previewDone = false
         var state: State
 
         var isImage: Bool { mimeType.hasPrefix("image/") }
@@ -38,10 +43,36 @@ final class ComposerModel {
     var highlightedMention = 0
     /// The query whose picker was closed by a tap on the stream.
     var dismissedQuery: String?
+    /// Sent: drawn empty (text hidden, one line, no tray, the placeholder) in the send's own
+    /// transaction, so the field clears and the panel collapses in one frame; the view swaps in a
+    /// new model once that frame is committed (`retiresAfterCommit`). Clearing the text view in
+    /// the send's transaction pushed its emptied text to the screen 2 frames before the panel's
+    /// layout (send-flow b6 #13).
+    var sent = false
+
+    /// The model that replaces this sent one: what was typed into the (hidden) field since the
+    /// send, `sentText`, is kept.
+    func successor(sentText: String) -> ComposerModel {
+        let next = ComposerModel()
+        if text != sentText, text.hasPrefix(sentText) { next.text = String(text.dropFirst(sentText.count)) }
+        return next
+    }
+
+    /// The sent text goes once the collapse (S, on the same clock) visibly moves: S starts
+    /// slowly (critically damped: ~5% at one frame, ~15% at two), so after 25ms, on the second
+    /// frame at 60Hz, or the first after a held one. At once, the send's first frame (the panel
+    /// still at its full height) showed the field emptied, held while the send's layout ran.
+    static let hidesSentText = Animation.linear(duration: 0.001).delay(0.025)
+
+    /// How long a sent model stays (`sent`) before a new one replaces it: until the collapse
+    /// (S, 0.3s) has run. Replaced a frame after the send, the new model's work (the text view
+    /// emptied, the keyboard's suggestions, the page's body) held the collapse's first frame on
+    /// screen for ~80ms: the field was empty at its full height for 2 frames.
+    static let retiresAfterCommit: Duration = .milliseconds(350)
 
     /// `@query` being typed at the end of the text (the picker's input), if any.
     var mentionQuery: String? {
-        guard let at = text.lastIndex(of: "@") else { return nil }
+        guard !sent, let at = text.lastIndex(of: "@") else { return nil }
         if at > text.startIndex {
             let before = text[text.index(before: at)]
             guard before.isWhitespace || "([{".contains(before) else { return nil }
@@ -55,12 +86,15 @@ final class ComposerModel {
     var trimmedText: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var canSend: Bool {
-        !trimmedText.isEmpty || attachments.contains { if case .failed = $0.state { false } else { true } }
+        guard !sent else { return false }
+        return !trimmedText.isEmpty || attachments.contains { if case .failed = $0.state { false } else { true } }
     }
 
     var isUploading: Bool { attachments.contains { $0.state == .uploading } }
     /// Unsent text or files: keeps the composer expanded with the keyboard down.
-    var hasDraft: Bool { !text.isEmpty || !attachments.isEmpty }
+    var hasDraft: Bool { !sent && (!text.isEmpty || !attachments.isEmpty) }
+    /// Drawn empty: no text, or sent (`sent`).
+    var showsEmpty: Bool { sent || text.isEmpty }
 
     /// Mentions still written in the text.
     var resolvedMentions: [MessageMention] {
@@ -108,22 +142,53 @@ final class ComposerModel {
         }
     }
 
+    /// Previews being made (`decodePreview`), by attachment.
+    @ObservationIgnored private var previewTasks: [UUID: Task<Void, Never>] = [:]
+
     private func decodePreview(_ id: UUID, data: Data) {
-        Task {
-            let preview = await Task.detached(priority: .userInitiated) { LocalSendImages.preview(data) }.value
-            guard let preview, let index = attachments.firstIndex(where: { $0.id == id }) else { return }
-            attachments[index].preview = preview
+        guard previewTasks[id] == nil else { return }
+        let scale = Self.displayScale
+        previewTasks[id] = Task {
+            let made = await Task.detached(priority: .userInitiated) { LocalSendImages.display(data, scale: scale) }.value
+            previewTasks[id] = nil
+            guard let index = attachments.firstIndex(where: { $0.id == id }) else { return }
+            attachments[index].preview = made?.image
+            attachments[index].pixelSize = made?.pixelSize
+            attachments[index].previewDone = true
         }
     }
 
-    /// The files as the pending row shows them: each image's preview is put in
-    /// `LocalSendImages` under its `local:` id (decoded now if it was not yet).
+    /// An image's preview is not made yet: the send waits for it (`preparePreviews`) rather than
+    /// decode it on the main thread as its row joins the stream (send-flow b6 #12).
+    var needsPreviews: Bool {
+        attachments.contains { $0.isImage && !$0.previewDone }
+    }
+
+    /// Makes (off the main thread) every image preview not made yet, and waits for them all.
+    func preparePreviews() async {
+        for item in attachments where item.isImage && !item.previewDone {
+            decodePreview(item.id, data: item.data)
+        }
+        while let task = previewTasks.values.first {
+            await task.value
+        }
+    }
+
+    /// The screen's scale, for the previews' bitmaps.
+    static var displayScale: CGFloat {
+        let scale = UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.screen.scale }.first
+            ?? UITraitCollection.current.displayScale
+        return scale > 0 ? scale : 3
+    }
+
+    /// The files as the pending row shows them: each image's preview (made beforehand,
+    /// `preparePreviews`; never decoded here) is put in `LocalSendImages` under its `local:` id.
     func localAttachments() -> [MessageAttachment] {
         attachments.map { item in
             var size: CGSize?
-            if item.isImage, let preview = item.preview ?? LocalSendImages.preview(item.data) {
+            if item.isImage, let preview = item.preview {
                 LocalSendImages.shared.set(preview, for: item.localId)
-                size = preview.size
+                size = item.pixelSize ?? CGSize(width: preview.size.width * preview.scale, height: preview.size.height * preview.scale)
             }
             return MessageAttachment(
                 id: item.localId,
@@ -308,15 +373,17 @@ struct ComposerPanel: View {
                 joinContent(join)
                     .transition(.opacity.animation(.easeOut(duration: 0.15)))
             } else {
-                let tray = expanded && !model.attachments.isEmpty
+                let tray = expanded && !model.attachments.isEmpty && !model.sent
                 if tray {
                     // Full panel width: the tray's own content margins inset the thumbnails to
                     // the field's text (16), so they scroll out to the panel's edge.
                     AttachmentTray(model: model, retry: retryUpload)
                         .padding(EdgeInsets(top: 10, leading: 0, bottom: 8, trailing: 0))
                         // Sent (or emptied): gone at once as the panel collapses, never fading
-                        // over the field (send-flow b6 #5).
-                        .transition(.asymmetric(insertion: .opacity, removal: .identity))
+                        // over the field (send-flow b6 #5). Sent, on the frame the collapse moves,
+                        // like the field's text (#13): removed in the send's first frame, the
+                        // panel stood empty at its full height for 2 frames.
+                        .transition(.asymmetric(insertion: .opacity, removal: .opacity.animation(ComposerModel.hidesSentText)))
                 }
                 // +, field, As task and send are always laid out together against the panel's
                 // current width, so in every frame of the morph (and if focus lands before
@@ -454,13 +521,16 @@ struct ComposerPanel: View {
         .font(RaftFont.body.font)
         .foregroundStyle(Color.raftTextPrimary)
         .lineLimit(expanded ? 1...5 : 1...1)
+        // Sent: its text hidden as the panel collapses, never before (#13, `hidesSentText`).
+        .opacity(model.sent ? 0 : 1)
+        .animation(model.sent ? ComposerModel.hidesSentText : nil, value: model.sent)
         // Empty and expanded: one line's height (`oneLineProbe`), so a send's emptied field is
         // one line in the send's own transaction and the panel collapses on its S spring. The
         // text view's height followed a programmatic clear ~0.1s later, and the panel snapped.
-        .frame(height: expanded && model.text.isEmpty ? oneLineHeight : nil, alignment: .top)
+        .frame(height: expanded && model.showsEmpty ? oneLineHeight : nil, alignment: .top)
         .background(alignment: .top) { oneLineProbe }
         .overlay(alignment: .leading) {
-            if model.text.isEmpty {
+            if model.showsEmpty {
                 Text(verbatim: placeholder)
                     .font(RaftFont.body.font)
                     .foregroundStyle(Color.raftTextTertiary)

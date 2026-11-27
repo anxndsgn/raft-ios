@@ -22,13 +22,14 @@ struct HomeSearchToolbarItems: ToolbarContent {
     let namespace: Namespace.ID
     let serverName: String
     @Environment(AppModel.self) private var model
+    @Environment(Workspace.self) private var workspace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
             Button(action: open) {
                 Image(systemName: "magnifyingglass")
-                    .background(SearchZoomAnchor())
+                    .background(SearchZoomAnchor(prewarmPage: prewarmPage))
             }
             .accessibilityLabel(Text(L10n.t("home_nav_search", "Search")))
             .raftLargeContent(systemImage: "magnifyingglass", label: L10n.t("home_nav_search", "Search"))
@@ -37,6 +38,17 @@ struct HomeSearchToolbarItems: ToolbarContent {
         }
         .matchedTransitionSource(id: MessageSearchZoom.sourceId, in: namespace)
         ToolbarSpacer(.fixed, placement: .topBarTrailing)
+    }
+
+    /// The page as it opens, for `SearchPagePrewarm` (its own environment: it is drawn off screen,
+    /// outside the stack).
+    private func prewarmPage() -> AnyView {
+        AnyView(
+            MessageSearchView(workspace: workspace)
+                .environment(model)
+                .environment(workspace)
+                .environment(\.searchPagePrewarm, true)
+        )
     }
 
     /// Pushed without the system zoom, whose spring runs about 1s before it ends: our own zoom
@@ -60,35 +72,45 @@ struct HomeSearchToolbarItems: ToolbarContent {
 
 /// Puts a view behind Home's search glyph so the tap can find where the button is on screen.
 private struct SearchZoomAnchor: UIViewRepresentable {
+    let prewarmPage: () -> AnyView
+
     func makeUIView(context: Context) -> UIView {
         let view = AnchorView()
         view.isUserInteractionEnabled = false
         view.backgroundColor = .clear
+        view.prewarmPage = prewarmPage
         MessageSearchZoom.anchor = view
         return view
     }
 
     func updateUIView(_ view: UIView, context: Context) {
+        (view as? AnchorView)?.prewarmPage = prewarmPage
         MessageSearchZoom.anchor = view
     }
 
     final class AnchorView: UIView {
+        var prewarmPage: (() -> AnyView)?
+
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            if let window { SearchPagePrewarm.schedule(in: window) }
+            if let window, let prewarmPage { SearchPagePrewarm.schedule(in: window, page: prewarmPage) }
         }
     }
 }
 
-/// The search page's header and hint built and drawn once, off screen, while Home is idle (about
-/// 55ms, 1s after Home first shows). Without it the first open in a process drew the page about
-/// 70ms later than the next ones (about 210ms after the tap instead of 140ms on the simulator):
-/// the zoom's card had filled the screen by then and showed blank until the page came.
+/// The search page itself (`MessageSearchView`, as it opens: header, field, recent searches or
+/// the hint) built and drawn once, off screen, while Home is idle (1s after Home first shows), so
+/// the first open in a process is as light as the next ones (send-flow b6 #15). Its types, their
+/// conformances and the field's text system are then known: a cold open built the page on the
+/// main thread for about 170ms (a third of it finding protocol conformances of types not used
+/// before), and the zoom's card had filled most of the screen, blank, by the time the page came.
+/// The header and hint alone (before) covered only part of it. Drawn without the open zoom or
+/// focus (`searchPagePrewarm`).
 @MainActor
 enum SearchPagePrewarm {
     private static var scheduled = false
 
-    static func schedule(in window: UIWindow) {
+    static func schedule(in window: UIWindow, page: @escaping () -> AnyView) {
         guard !scheduled else { return }
         scheduled = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak window] in
@@ -96,12 +118,12 @@ enum SearchPagePrewarm {
                 scheduled = false
                 return
             }
-            let host = UIHostingController(rootView: SearchPagePrewarmView())
+            let host = UIHostingController(rootView: page())
             host.view.backgroundColor = .clear
             host.view.isUserInteractionEnabled = false
             host.view.accessibilityElementsHidden = true
-            // Right of the screen: laid out and drawn, never seen.
-            host.view.frame = CGRect(x: window.bounds.width + 40, y: 0, width: window.bounds.width, height: 320)
+            // Right of the screen, the screen's size: laid out and drawn, never seen.
+            host.view.frame = CGRect(x: window.bounds.width + 40, y: 0, width: window.bounds.width, height: window.bounds.height)
             window.addSubview(host.view)
             host.view.layoutIfNeeded()
             // Drawn in this turn's commit; gone after it.
@@ -110,33 +132,9 @@ enum SearchPagePrewarm {
     }
 }
 
-private struct SearchPagePrewarmView: View {
-    @State private var text = ""
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        ScrollView {
-            Text(verbatim: "Search messages")
-                .raftFont(.preview)
-                .foregroundStyle(Color.raftTextTertiary)
-                .frame(maxWidth: .infinity)
-                .padding(.top, 150)
-        }
-        .scrollEdgeEffectStyle(.soft, for: .top)
-        .background(Color.raftCanvasWarm)
-        .safeAreaBar(edge: .top, spacing: 0) {
-            SearchHeader(
-                text: $text,
-                prompt: L10n.t("ios_search_messages_prompt", "Search messages"),
-                focus: $focused,
-                submit: {},
-                close: {},
-                fieldIdentifier: "search-prewarm",
-                top: 12
-            )
-        }
-        .accessibilityHidden(true)
-    }
+extension EnvironmentValues {
+    /// The search page drawn off screen by `SearchPagePrewarm`: no open zoom, no focus.
+    @Entry var searchPagePrewarm = false
 }
 
 /// `AppRoute.messageSearch`: the page. It opens with its own zoom out of Home's button
@@ -167,6 +165,7 @@ struct MessageSearchView: View {
     /// The field took focus when the page first opened (`focusOnOpen`).
     @State private var focusedOnOpen = false
     @State private var announcedCount: Int?
+    @Environment(\.searchPagePrewarm) private var prewarm
 
     init(workspace: Workspace) {
         #if RAFT_PERF
@@ -213,6 +212,7 @@ struct MessageSearchView: View {
                 focus: $fieldFocused,
                 submit: { store.submit() },
                 close: cancel,
+                fieldIdentifier: prewarm ? "search-prewarm" : "search-field",
                 top: 12
             )
         }
@@ -223,10 +223,12 @@ struct MessageSearchView: View {
         .onAppear { PerfMonitor.shared.mark("appear") }
         #endif
         .background {
-            SearchOpenZoom { focusOnOpen() }
-                .frame(width: 0, height: 0)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+            if !prewarm {
+                SearchOpenZoom { focusOnOpen() }
+                    .frame(width: 0, height: 0)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
         }
     }
 
@@ -874,6 +876,11 @@ private struct SearchFieldSurface: ViewModifier {
 @MainActor
 final class SearchOpenZoomRun {
     static let duration: TimeInterval = 0.35
+    /// The card stands as the button this long before it grows (send-flow b6 #15): a spring begun
+    /// on the tap's commit was already 5–20% of the way in the first frame drawn (on the render
+    /// server's next frame, or a recording's), so the zoom seemed to start bigger than the button.
+    /// Delayed on the render server (Core Animation's begin time), not by the main thread.
+    static let startDelay: TimeInterval = 0.03
     /// Where in the zoom (a fraction of the way) the page's content starts to fade in.
     static let fadeFrom = 0.6
     /// The card's look at the start, the button's: its glass fill, shadow and rim.
@@ -931,12 +938,12 @@ final class SearchOpenZoomRun {
             card.removeFromSuperview()
             button?.alpha = buttonAlpha
         }
-        animator.startAnimation()
+        let begin = CACurrentMediaTime() + startDelay
+        animator.startAnimation(afterDelay: startDelay)
         // The shadow and the rim go on the same spring (UIKit does not animate them).
         fadeButtonEdges(of: card)
         // Committed now: the zoom runs while the push builds the page.
         CATransaction.flush()
-        let begin = CACurrentMediaTime()
         let run = SearchOpenZoomRun(animator: animator, card: card, host: host, endRadius: endRadius, begin: begin)
         #if RAFT_PERF
         PerfMonitor.shared.mark("zoom_start")
@@ -997,6 +1004,8 @@ final class SearchOpenZoomRun {
             animation.fromValue = fromValue
             animation.toValue = toValue
             animation.byValue = nil
+            // The button's edges until the spring starts (`startDelay`).
+            animation.fillMode = .backwards
             layer.add(animation, forKey: "searchOpen." + keyPath)
         }
     }

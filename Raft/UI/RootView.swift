@@ -189,7 +189,14 @@ struct RouteView: View {
     @Environment(Workspace.self) private var workspace
 
     var body: some View {
-        page.backButtonAccessibility()
+        if case .messageSearch = route {
+            // No navigation bar (its own header and ×): nothing to label, and the labeler's walk
+            // over the window's views and accessibility elements was ~10ms of the search open's
+            // first frame (send-flow b6 #15).
+            page
+        } else {
+            page.backButtonAccessibility()
+        }
     }
 
     @ViewBuilder private var page: some View {

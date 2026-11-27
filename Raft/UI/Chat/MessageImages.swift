@@ -98,6 +98,38 @@ final class LocalSendImages {
 
     static func isLocal(_ id: String) -> Bool { id.hasPrefix("local:") }
 
+    /// The image as the sent row draws it, made off the main thread before the row joins the
+    /// stream (send-flow b6 #12): oriented, decoded, and drawn into a bitmap of the tile's own
+    /// size at `scale` (aspect fill of `MessageImageLayout.first`), so its first frame on screen
+    /// neither decodes, converts nor scales it on the main thread. `pixelSize`: the oriented
+    /// decoded size (its ratio is the row's). Nil for data the system cannot decode.
+    nonisolated static func display(_ data: Data, scale: CGFloat) -> (image: UIImage, pixelSize: CGSize)? {
+        let scale = max(scale, 1)
+        guard let decoded = preview(data, maxPixel: 320 * scale)?.cgImage else { return nil }
+        let pixels = CGSize(width: decoded.width, height: decoded.height)
+        guard pixels.width > 0, pixels.height > 0 else { return nil }
+        let size = displaySize(pixels: pixels)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = scale
+        format.preferredRange = .standard
+        let alpha = decoded.alphaInfo
+        format.opaque = alpha == .none || alpha == .noneSkipFirst || alpha == .noneSkipLast
+        let source = UIImage(cgImage: decoded)
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            source.draw(in: CGRect(origin: .zero, size: size))
+        }
+        return (image, pixels)
+    }
+
+    /// The bitmap's size in points for an image of `pixels`: the first tile's size
+    /// (`MessageImageLayout.first`), widened or heightened to keep the image's ratio where the
+    /// tile clamps it (the tile then crops it, as `scaledToFill` does).
+    nonisolated static func displaySize(pixels: CGSize) -> CGSize {
+        let tile = MessageImageLayout.first(width: Int(pixels.width.rounded()), height: Int(pixels.height.rounded()), column: MessageImageLayout.maxWidth)
+        let fill = max(tile.width / pixels.width, tile.height / pixels.height)
+        return CGSize(width: (pixels.width * fill).rounded(), height: (pixels.height * fill).rounded())
+    }
+
     /// The image drawn in rows: oriented, at most `maxPixel` on its long side (a row draws it at
     /// most 240×320pt). Nil for data the system cannot decode.
     nonisolated static func preview(_ data: Data, maxPixel: CGFloat = 960) -> UIImage? {
