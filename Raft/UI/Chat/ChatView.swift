@@ -48,6 +48,8 @@ enum ChatRows {
 struct StreamEdges: Equatable {
     var nearTop: Bool
     var atBottom: Bool
+    /// Within 600pt of the end: the next newer page loads (loaded from the oldest, the task page).
+    var nearBottom = false
     /// The content is taller than the space it shows in (it can scroll).
     var overflows = true
 }
@@ -677,6 +679,9 @@ struct ChatView: View {
                 let duration = (note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0
                 slog("keyboard will change → minY \(f(end.minY)) h \(f(end.height)) dur \(duration)")
             }
+            .onChange(of: store.hasNewer) { _, newer in
+                if !newer, task != nil { countArrivalsFromHere() }
+            }
             .task { await start() }
             .task(id: store.phase == .loaded) {
                 guard store.phase == .loaded, !revealed else { return }
@@ -740,8 +745,12 @@ struct ChatView: View {
 
     private func start() async {
         slog("start phase \(store.phase) loadedAtOpen \(loadedAtOpen)")
-        await store.start(focusMessageId: ref.focusMessageId)
+        // The task page starts at its head over the discussion's first messages (§15.5).
+        await store.start(focusMessageId: ref.focusMessageId, from: task != nil ? .oldest : .newest)
         slog("started phase \(store.phase) messages \(store.messages.count)")
+        // Opened at the top with the live tail loaded: what arrives from now on is counted on
+        // the jump to latest (while newer pages are still to load, from the last of them).
+        if task != nil { countArrivalsFromHere() }
         guard !didFocus, let focus = store.focusMessageId else {
             landing = false
             // Lazy rows are measured as they appear; settle on the real bottom once they are.
@@ -940,7 +949,8 @@ struct ChatView: View {
         .onScrollGeometryChange(for: StreamEdges.self) { geometry in
             StreamEdges(
                 nearTop: geometry.visibleRect.minY < 600,
-                atBottom: geometry.visibleRect.maxY >= geometry.contentSize.height - 60
+                atBottom: geometry.visibleRect.maxY >= geometry.contentSize.height - 60,
+                nearBottom: geometry.visibleRect.maxY >= geometry.contentSize.height - 600
             )
         } action: { _, value in
             edges = value
@@ -982,13 +992,19 @@ struct ChatView: View {
                 backOnEndAfterDismiss()
             } else if phase == .idle, old == .interacting || old == .decelerating || old == .animating {
                 // A scroll came to rest: held again when it rests pinned (build 6 §2).
-                holdsBottom = isPinnedNow && !landing
+                // Not on the end of a window loaded from the oldest: newer pages still follow.
+                holdsBottom = isPinnedNow && !landing && !store.hasNewer
                 scheduleViewportCheck()
             }
         }
         .onChange(of: edges.nearTop) { loadOlderIfNeeded() }
         .onChange(of: store.isLoadingOlder) { loadOlderIfNeeded() }
-        .onChange(of: store.phase) { loadOlderIfNeeded() }
+        .onChange(of: store.phase) {
+            loadOlderIfNeeded()
+            loadNewerIfNeeded()
+        }
+        .onChange(of: edges.nearBottom) { loadNewerIfNeeded() }
+        .onChange(of: store.isLoadingNewer) { loadNewerIfNeeded() }
     }
 
     /// The stream's scroll view, once it is in a window: kept, followed along the keyboard.
@@ -1343,6 +1359,20 @@ struct ChatView: View {
         }
     }
 
+    /// The task page, not held on the end and attached to the live tail: messages after the
+    /// newest held are new arrivals (the jump-to-latest count, build 6 §2).
+    private func countArrivalsFromHere() {
+        guard !holdsBottom, !store.hasNewer, unpinnedAfterSeq == nil, store.phase == .loaded else { return }
+        unpinnedAfterSeq = store.messages.last?.seq
+    }
+
+    /// Loaded from the oldest (the task page): the next page goes on below as the end nears. It
+    /// joins below the visible rows (the size-change anchor is the top: the list does not move).
+    private func loadNewerIfNeeded() {
+        guard edges.nearBottom, store.phase == .loaded, store.hasNewer, !store.isLoadingNewer else { return }
+        Task { await store.loadNewer() }
+    }
+
     /// The people of the loaded messages and their reply previews; the channel's roster first.
     private var avatarNeeds: AvatarNeeds {
         guard store.phase == .loaded else { return AvatarNeeds() }
@@ -1639,7 +1669,8 @@ struct ChatView: View {
                 asTask: draft.asTask
             )
         }
-        let reveal = sendScroll
+        // Newer pages not loaded yet (the task page): the end is the newest page's, far below.
+        let reveal = store.hasNewer ? .jump : sendScroll
         if reveal == .hold, !store.isDetached, liftable {
             // Pinned (build 6 §1, §5): the composer collapses on S and the stream goes up on S by
             // what the row adds beyond what the composer gives back (`SendLift`); rows already
@@ -1820,6 +1851,17 @@ struct ChatView: View {
             holdsBottom = false
             Task { await scrollToEndSmoothly() }
         case .jump:
+            if store.hasNewer {
+                // Loaded from the oldest (the task page): the newest page, then on its end at
+                // once, as a far send in a channel (§3).
+                Task {
+                    await store.jumpToLatest()
+                    var still = Transaction(animation: nil)
+                    still.disablesAnimations = true
+                    withTransaction(still) { jumpToEnd() }
+                }
+                return
+            }
             if store.isDetached {
                 scrollToLatest()
                 return

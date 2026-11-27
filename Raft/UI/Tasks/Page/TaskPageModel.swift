@@ -410,14 +410,18 @@ final class TaskPageModel {
         return ConversationRef(channelId: id, title: channelName, kind: .task)
     }
 
-    /// Short discussions open at the top with the head in view (§15.5); long ones on the latest
-    /// message, as a channel does. Decided before the rows are laid out: the messages already
-    /// loaded when known, else the task's reply count.
+    /// Where the page's discussion opens (§15.5, XIN 5911): always at the top, the head fully in
+    /// view and the discussion's earliest messages under it, however long it is; never on the
+    /// latest message, and nothing scrolls it after the first frame. A discussion longer than a
+    /// screen shows "jump to latest"; arrivals leave the list where it is; a send of one's own
+    /// goes to the end as in a channel (send-flow §3). Decided before the rows are laid out.
+    /// `loadedCount`: the messages already loaded, when known (they no longer change the choice).
     func opensAtTop(loadedCount: Int?) -> Bool {
-        (loadedCount ?? task?.conversationReplyCount ?? 0) <= Self.shortDiscussion
+        Self.opensAtTop(loadedCount: loadedCount, replyCount: task?.conversationReplyCount)
     }
 
-    nonisolated static let shortDiscussion = 4
+    /// The initial anchor's choice for any discussion length (§15.5): the top.
+    nonisolated static func opensAtTop(loadedCount: Int?, replyCount: Int?) -> Bool { true }
 
     // MARK: Loading
 

@@ -22,6 +22,10 @@ private struct TaskPageScreen: View {
     /// navigation bar hidden on the page underneath. After Back or a swipe back Tasks had no
     /// title, filter or +, and its list sat under the status bar.
     @State private var pushSettled = false
+    /// The discussion whose store is ready to open at its first messages (`rewindToOldest`):
+    /// a held store showing a later window is emptied first, so the chat's first frame is the
+    /// head over the first messages, not that window under it (§15.5).
+    @State private var preparedDiscussion: String?
 
     init(ref: TaskRef, tasks: TaskStore) {
         _model = State(initialValue: TaskPageModel(ref: ref, tasks: tasks))
@@ -35,6 +39,11 @@ private struct TaskPageScreen: View {
             .sensoryFeedback(.error, trigger: model.errorTick)
             .task { await model.load() }
             .task(id: model.taskId) { await model.loadHistoryCount() }
+            .task(id: DiscussionKey(settled: pushSettled, channelId: model.conversationRef?.channelId)) {
+                guard pushSettled, let conversation = model.conversationRef else { return }
+                workspace.conversation(for: conversation).rewindToOldest()
+                preparedDiscussion = conversation.channelId
+            }
             .background {
                 AppearanceSettled { pushSettled = true }
                     .frame(width: 0, height: 0)
@@ -46,12 +55,17 @@ private struct TaskPageScreen: View {
     @ViewBuilder private var content: some View {
         if model.isDeleted {
             TaskDeletedView(number: model.number)
-        } else if pushSettled, let conversation = model.conversationRef, model.task != nil {
+        } else if pushSettled, let conversation = model.conversationRef, model.task != nil, preparedDiscussion == conversation.channelId {
             ChatView(store: workspace.conversation(for: conversation), ref: conversation, task: TaskPageContext(model: model))
         } else {
             TaskHeadOnlyPage(model: model)
         }
     }
+}
+
+private struct DiscussionKey: Hashable {
+    let settled: Bool
+    let channelId: String?
 }
 
 /// Calls `settled` once the page is on screen and its transition has ended (`viewDidAppear`),

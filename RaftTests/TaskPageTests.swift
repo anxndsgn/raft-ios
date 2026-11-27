@@ -516,15 +516,25 @@ struct TaskPageResolutionTests {
         #expect(model.isDeleted)
     }
 
-    @Test func shortDiscussionsOpenAtTheTop() async {
+    @Test func discussionsOpenAtTheTopWhateverTheirLength() async {
         let core = TestCore(session: sampleSession())
         let store = await makeTaskStore(core)
         store.upsert(makeTask(taskJSON()))
         let model = TaskPageModel(ref: TaskRef(channelId: "c1", number: 12), tasks: store)
-        // The task's reply count (2) until the messages are loaded.
+        // §15.5 (XIN 5911): the head first, never the latest message, short or long.
         #expect(model.opensAtTop(loadedCount: nil))
+        #expect(model.opensAtTop(loadedCount: 0))
         #expect(model.opensAtTop(loadedCount: 4))
-        #expect(!model.opensAtTop(loadedCount: 5))
+        #expect(model.opensAtTop(loadedCount: 5))
+        #expect(model.opensAtTop(loadedCount: 50))
+        #expect(model.opensAtTop(loadedCount: 500))
+    }
+
+    @Test func initialAnchorIgnoresTheReplyCount() {
+        for replies in [nil, 0, 1, 4, 5, 49, 50, 51, 1_000] as [Int?] {
+            #expect(TaskPageModel.opensAtTop(loadedCount: nil, replyCount: replies))
+            #expect(TaskPageModel.opensAtTop(loadedCount: replies, replyCount: replies))
+        }
     }
 }
 

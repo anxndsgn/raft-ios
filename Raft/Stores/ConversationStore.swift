@@ -80,6 +80,10 @@ final class ConversationStore {
     private(set) var threads: [String: ThreadInfo] = [:]
     private(set) var hasOlder = false
     private(set) var isLoadingOlder = false
+    /// Loaded from the oldest message (`LoadStart.oldest`, the task page): newer pages follow
+    /// as the list is scrolled down (`loadNewer`). Detached from the live tail until the last.
+    private(set) var hasNewer = false
+    private(set) var isLoadingNewer = false
     /// The plan hides older history (`historyLimited`); `hiddenHistory` says how much.
     private(set) var historyLimited = false
     private(set) var hiddenHistory: HiddenHistory?
@@ -165,8 +169,25 @@ final class ConversationStore {
 
     // MARK: Loading
 
-    /// The newest page, or the window around `focusMessageId` when it is not in that page.
-    func start(focusMessageId: String? = nil) async {
+    /// Where a plain open loads from: the newest page (channels, DMs, threads), or the oldest
+    /// (the task page: its head over the discussion's first messages, §15.5).
+    enum LoadStart: Sendable {
+        case newest
+        case oldest
+    }
+
+    /// The newest page (or with `.oldest` the oldest page), or the window around
+    /// `focusMessageId` when it is not in the newest page.
+    func start(focusMessageId: String? = nil, from loadStart: LoadStart = .newest) async {
+        if loadStart == .oldest, focusMessageId == nil {
+            // A held store that already starts at the first message keeps what it has.
+            if phase == .loaded, startsAtOldest {
+                self.focusMessageId = nil
+                return
+            }
+            await loadOldest()
+            return
+        }
         if phase == .loaded, focusMessageId == nil {
             // A plain open of a held store: an earlier focus (flashed then) is not shown again.
             self.focusMessageId = nil
@@ -191,6 +212,7 @@ final class ConversationStore {
             let page = try await api.messages(channelId: channelId, limit: pageSize)
             messages = Self.sorted(page.messages)
             hasOlder = page.messages.count >= pageSize
+            hasNewer = false
             historyLimited = page.historyLimited
             hiddenHistory = page.hiddenHistory
             threads = [:]
@@ -204,6 +226,70 @@ final class ConversationStore {
         }
     }
 
+    /// The oldest page (`after: 0`, oldest first on the live server): detached from the live
+    /// tail while newer pages remain (`loadNewer`); live messages wait for them.
+    func loadOldest() async {
+        if messages.isEmpty { phase = .loading }
+        do {
+            let page = try await api.messages(channelId: channelId, limit: pageSize, after: 0)
+            messages = Self.sorted(page.messages)
+            hasOlder = false
+            hasNewer = page.messages.count >= pageSize
+            historyLimited = page.historyLimited
+            hiddenHistory = page.hiddenHistory
+            threads = [:]
+            absorbThreads(page.threadSummariesByParentMessageId, from: page.messages)
+            isDetached = hasNewer
+            focusMessageId = nil
+            dropConfirmedPending()
+            phase = .loaded
+            scheduleMarkRead()
+        } catch {
+            fail(error)
+        }
+    }
+
+    /// The next page after the newest held (`after`), while loaded from the oldest. The last
+    /// one attaches the store to the live tail again, and what came in meanwhile is caught up.
+    func loadNewer() async {
+        guard hasNewer, !isLoadingNewer, phase == .loaded, let newest = newestSeq else { return }
+        isLoadingNewer = true
+        do {
+            let page = try await api.messages(channelId: channelId, limit: pageSize, after: newest)
+            merge(page.messages)
+            absorbThreads(page.threadSummariesByParentMessageId, from: page.messages)
+            hasNewer = page.messages.count >= pageSize
+            isLoadingNewer = false
+            if !hasNewer {
+                isDetached = false
+                dropConfirmedPending()
+                await catchUp()
+                scheduleMarkRead()
+            }
+        } catch {
+            isLoadingNewer = false
+            errorMessage = ErrorText.describe(error)
+        }
+    }
+
+    /// A held store showing a later window (opened as a channel, or after Jump to latest) goes
+    /// back to empty, so the task page loads its first messages again (`start(from: .oldest)`)
+    /// instead of showing that window under the head first. Pending sends stay.
+    func rewindToOldest() {
+        guard phase == .loaded, !startsAtOldest else { return }
+        messages = []
+        threads = [:]
+        hasOlder = false
+        hasNewer = false
+        isDetached = false
+        focusMessageId = nil
+        phase = .idle
+    }
+
+    /// The held messages start at the first one, and newer ones follow by `loadNewer` or live
+    /// (not a jump's window, whose newer messages only Jump to latest brings).
+    private var startsAtOldest: Bool { !hasOlder && (!isDetached || hasNewer) }
+
     /// The window around one message (`messages/context`), detached from the live tail when
     /// newer messages exist.
     func loadAround(messageId: String) async {
@@ -211,6 +297,7 @@ final class ConversationStore {
             let page = try await api.messageContext(messageId: messageId, channelId: channelId)
             messages = Self.sorted(page.messages)
             hasOlder = page.hasOlder
+            hasNewer = false
             historyLimited = page.historyLimited
             absorbThreads(page.threadSummariesByParentMessageId, from: page.messages)
             isDetached = page.hasNewer
@@ -479,12 +566,11 @@ final class ConversationStore {
         )
         do {
             let result = try await api.sendMessage(body)
+            // Detached (a jump, or the task page before its newer pages): the newest page first,
+            // the row staying until the server's copy takes its place on it.
+            if isDetached { await jumpToLatest() }
             pending.removeAll { $0.randomId == randomId }
-            if isDetached {
-                await jumpToLatest()
-            } else if phase == .loaded {
-                merge([result.message])
-            }
+            if phase == .loaded { merge([result.message]) }
         } catch {
             if let index = pending.firstIndex(where: { $0.randomId == randomId }) {
                 pending[index].state = .failed(ErrorText.describe(error))
