@@ -232,11 +232,11 @@ struct MessageSearchView: View {
         }
     }
 
-    /// The field takes focus once, in the open zoom's completion (or when a push without it has
-    /// ended). Not earlier: bringing the keyboard up blocks the main thread for a few hundred ms
-    /// (about 450ms on the simulator), and inside the zoom that was a visible stall, with the
-    /// keyboard sliding in over a page still growing. Not again when the page comes back (Back
-    /// from a result).
+    /// The field takes focus once, when the open zoom is ~90% of the way
+    /// (`SearchOpenZoomRun.focusAt`, or when a push without it has ended). Not earlier: bringing
+    /// the keyboard up blocks the main thread for a few hundred ms (about 450ms on the
+    /// simulator), and early in the zoom that was a visible stall, with the keyboard sliding in
+    /// over a page still growing. Not again when the page comes back (Back from a result).
     private func focusOnOpen() {
         #if RAFT_PERF
         PerfMonitor.shared.mark("opened")
@@ -883,6 +883,11 @@ final class SearchOpenZoomRun {
     static let startDelay: TimeInterval = 0.03
     /// Where in the zoom (a fraction of the way) the page's content starts to fade in.
     static let fadeFrom = 0.6
+    /// When the field takes focus, after the zoom's start (s): ~90% of the way (the card moves
+    /// under 10pt a frame after it). The keyboard's bring-up (a few hundred ms on the main thread
+    /// on the simulator) then falls on the zoom's nearly still tail, not its motion; at the zoom's
+    /// end it came 0.35–1.1s after the page (build7-final2 #8).
+    static let focusAt: TimeInterval = 0.15
     /// The card's look at the start, the button's: its glass fill, shadow and rim.
     private static let buttonFill = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.19, alpha: 1) : .white }
     private static let buttonShadowOpacity: Float = 0.14
@@ -1061,6 +1066,9 @@ final class SearchOpenZoomRun {
         }
         return found
     }
+
+    /// How long until the field takes focus (`focusAt`), from now.
+    var untilFocus: TimeInterval { max(0, begin + Self.focusAt - CACurrentMediaTime()) }
 
     /// The page in the stack takes over the zoom; `opened` runs in its completion. False when the
     /// zoom has already ended (the page shows as it is).
@@ -1252,7 +1260,15 @@ private struct SearchOpenZoom: UIViewControllerRepresentable {
                 self.zoom = nil
                 self.opened()
             }
-            if !took { zoom = nil }
+            if !took {
+                zoom = nil
+                return
+            }
+            // Focused near the zoom's end (`SearchOpenZoomRun.focusAt`); `opened` is once only.
+            DispatchQueue.main.asyncAfter(deadline: .now() + run.untilFocus) { [weak self] in
+                guard let self, self.zoom != nil else { return }
+                self.opened()
+            }
         }
 
         override func viewDidAppear(_ animated: Bool) {
