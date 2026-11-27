@@ -629,12 +629,23 @@ struct ChatView: View {
                             TaskMoreMenu(model: task.model)
                         }
                     }
+                    // The chat's ⋯ (§15.13): in the bar with the vertical bar, else floating.
+                    if verticalBar, showsMoreMenu {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            moreMenu
+                        }
+                    }
                 } else {
                     // A DM shows its peer under the bar (33a); the bar keeps only back and ⓘ
                     // (vertical on Duo folded / unfolded landscape), and the title stays for
                     // VoiceOver and the back menu.
                     ToolbarItem(placement: .principal) {
                         Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
+                    }
+                    if showsMoreMenu {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            moreMenu
+                        }
                     }
                     if let dmInfo {
                         ToolbarItem(placement: .topBarTrailing) {
@@ -871,13 +882,28 @@ struct ChatView: View {
         }
     }
 
-    /// The task page's ⋯ as a glass circle beside the floating capsule (`floatingGlassHeader`).
+    /// The task page's ⋯ (or a chat's, §15.13) as a glass circle beside the floating capsule
+    /// (`floatingGlassHeader`).
     @ViewBuilder private var taskMenu: some View {
         if let task, task.model.task != nil {
             TaskMoreMenu(model: task.model)
                 .menuStyle(.button)
                 .buttonStyle(FloatingHeaderButtonStyle())
+        } else if showsMoreMenu {
+            moreMenu
+                .menuStyle(.button)
+                .buttonStyle(FloatingHeaderButtonStyle())
         }
+    }
+
+    /// Channels and DMs have the ⋯ menu (Tasks, Channel info / Profile); task pages have their
+    /// own, task conversations none.
+    private var showsMoreMenu: Bool {
+        task == nil && (store.kind == .channel || store.kind == .directMessage)
+    }
+
+    private var moreMenu: ChatMoreMenu {
+        ChatMoreMenu(channelId: store.channelId, isDirectMessage: isDirectMessage, profile: dmInfo)
     }
 
     /// The task page's title tap: back to the head. Not skipped while the head reads as in view:
