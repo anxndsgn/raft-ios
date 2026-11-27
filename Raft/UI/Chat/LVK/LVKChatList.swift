@@ -224,7 +224,10 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
     /// The re-pin after a swipe's dismissal: one ease-in-out curve over a duration (a spring's
     /// tail left the last point to ~0.6s), from rest (the swipe's momentum is dropped), its
     /// peak speed 1.5× the mean kept under `repinPeakSpeed`, within `repinDuration`.
-    static let repinDuration: ClosedRange<TimeInterval> = 0.25...0.4
+    /// Timed from its first drawn frame: the keyboard's leaving lays the page out first (an
+    /// ~80ms stall on the simulator), and a curve begun at the release caught up in one 36pt
+    /// step. 0.32 at most: with that stall, settled ~0.4s after the release.
+    static let repinDuration: ClosedRange<TimeInterval> = 0.25...0.32
     /// 20pt a 60Hz frame.
     static let repinPeakSpeed: CGFloat = 1200
 
@@ -243,6 +246,7 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
     /// A re-pin of ours is running: the keyboard follower stands aside.
     private var repinUntil: CFTimeInterval = 0
     private var repinLink: CADisplayLink?
+    private var repinReleased: CFTimeInterval = 0
     private var repinRun: (start: CFTimeInterval, from: CGFloat, duration: TimeInterval)?
     private let sizer: UIHostingController<AnyView> = {
         let host = UIHostingController(rootView: AnyView(EmptyView()))
@@ -525,7 +529,8 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         let duration = min(max(TimeInterval(1.5 * abs(distance) / Self.repinPeakSpeed), Self.repinDuration.lowerBound), Self.repinDuration.upperBound)
         repinUntil = CACurrentMediaTime() + duration + 0.05
         repinLink?.invalidate()
-        repinRun = (CACurrentMediaTime(), list.contentOffset.y, duration)
+        repinRun = (0, list.contentOffset.y, duration)
+        repinReleased = CACurrentMediaTime()
         let target = DisplayLinkTarget()
         target.action = { [weak self] in self?.repinTick() }
         let link = CADisplayLink(target: target, selector: #selector(DisplayLinkTarget.tick))
@@ -542,13 +547,18 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
             stopRepin()
             return
         }
+        if run.start == 0 {
+            // The first frame drawn: the curve's clock starts here (`repinDuration`).
+            repinRun?.start = link.timestamp
+            return
+        }
         let t = min(max((link.targetTimestamp - run.start) / run.duration, 0), 1)
         // Smoothstep: from rest to rest, its peak speed 1.5× the mean (a cubic in-out's is 3×).
         let p = t * t * (3 - 2 * t)
         let target = list.maximumContentOffset.y
         list.setContentOffset(CGPoint(x: list.contentOffset.x, y: run.from + (target - run.from) * CGFloat(p)), animated: false)
         if t >= 1 {
-            StreamLog.note(String(format: "lvk re-pin settled after %.3fs", CACurrentMediaTime() - run.start))
+            StreamLog.note(String(format: "lvk re-pin settled %.3fs after its first frame, %.3fs after the release", CACurrentMediaTime() - run.start, CACurrentMediaTime() - repinReleased))
             stopRepin()
         }
     }
