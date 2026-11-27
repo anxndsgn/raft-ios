@@ -511,6 +511,7 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
 
     func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset: UnsafeMutablePointer<CGPoint>) {
         lastDragEnd = CACurrentMediaTime()
+        StreamLog.note(String(format: "lvk drag end: began pinned %d, keyboard went %d, up %d, rest %.1f, shown %.1f, velocity %.2f", dragBeganPinned ? 1 : 0, keyboardWentWithDrag ? 1 : 0, KeyboardPresence.shared.up ? 1 : 0, keyboardRestTop ?? -1, KeyboardScrollFollower.keyboardShownTop(near: list) ?? -1, velocity.y))
         guard dragBeganPinned else { return }
         if keyboardWentWithDrag || !KeyboardPresence.shared.up || keyboardGoesWithRelease(velocity: velocity.y) {
             // The swipe took the keyboard: no momentum, back on the end. Released with the

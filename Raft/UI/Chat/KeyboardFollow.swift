@@ -389,7 +389,6 @@ final class KeyboardScrollFollower {
     /// stepped 72pt in one frame).
     func cancel(shifts: Bool = true) {
         recent = nil
-        stopWaiting()
         guard let layer = scrollView?.layer else { return }
         for key in layer.animationKeys() ?? [] where key.hasPrefix(Self.keyPrefix) && (shifts || !key.hasPrefix(Self.shiftPrefix)) {
             layer.removeAnimation(forKey: key)
@@ -618,15 +617,6 @@ final class KeyboardScrollFollower {
         // LVK spike: the keyboard's begin read off where it is drawn now (its presentation),
         // solved on its own curve; on iOS 26 `keyboardBegin` finds no animation, and the
         // notification's time made the list lead the keyboard by ~2 frames (~90pt).
-        if keyboardBegin == nil, solvesBeginFromKeyboard, waitLink == nil,
-           let shown = Self.keyboardShownTop(near: scrollView), abs(move.toTop - move.fromTop) > 1,
-           abs(shown - move.fromTop) < 0.5, now - move.start < Self.keyboardStartWait {
-            // Not moved yet: when it will begin is not known (the iPhone Duo's begins a frame
-            // or two after the list's commit; begun now, the list led it by 24–32pt). Held where
-            // it is drawn until the keyboard is seen moving, then solved from there.
-            waitForKeyboard(delta: delta, along: move, old: old, new: new)
-            return
-        }
         if keyboardBegin == nil, solvesBeginFromKeyboard,
            let shown = Self.keyboardShownTop(near: scrollView), abs(move.toTop - move.fromTop) > 1 {
             let done = min(max((move.fromTop - shown) / (move.fromTop - move.toTop), 0), 1)
@@ -697,48 +687,6 @@ final class KeyboardScrollFollower {
         guard let view = keyboardView(near: scrollView), let window = view.window, let shown = view.layer.presentation() else { return nil }
         let origin = view.superview?.layer.presentation().map { $0.convert(shown.frame.origin, to: window.layer) } ?? shown.frame.origin
         return origin.y
-    }
-
-    /// How long after its notification a keyboard not yet moving is waited for (`draw`).
-    static let keyboardStartWait: CFTimeInterval = 0.1
-    private var waitLink: CADisplayLink?
-    private let waitTarget = DisplayLinkTarget()
-    private static let holdKey = keyPrefix + "hold"
-
-    /// Holds the list drawn where it was (the model offset already moved by `delta`) and
-    /// draws the move along the keyboard once it is seen moving (or the wait is over).
-    private func waitForKeyboard(delta: CGFloat, along move: KeyboardMotion.Move, old: CGFloat?, new: CGFloat?) {
-        guard let scrollView else { return }
-        let hold = CABasicAnimation(keyPath: "bounds.origin.y")
-        hold.fromValue = -delta
-        hold.toValue = -delta
-        hold.isAdditive = true
-        hold.duration = Self.keyboardStartWait + 0.1
-        hold.fillMode = .removed
-        hold.isRemovedOnCompletion = true
-        scrollView.layer.add(hold, forKey: Self.holdKey)
-        let started = CACurrentMediaTime()
-        waitTarget.action = { [weak self] in
-            guard let self, let scrollView = self.scrollView else { self?.stopWaiting(); return }
-            let shown = Self.keyboardShownTop(near: scrollView)
-            let moved = shown.map { abs($0 - move.fromTop) >= 0.5 } ?? true
-            guard moved || CACurrentMediaTime() - move.start >= Self.keyboardStartWait else { return }
-            self.stopWaiting(keepsHold: true)
-            StreamLog.note(String(format: "keyboard %@ %.3fs after the list's step: drawn along it now", moved ? "seen moving" : "still not moving", CACurrentMediaTime() - started))
-            // In the same pass: the hold off, the move on (no frame between them).
-            self.draw(delta: delta, along: move, old: old, new: new)
-            scrollView.layer.removeAnimation(forKey: Self.holdKey)
-        }
-        let link = CADisplayLink(target: waitTarget, selector: #selector(DisplayLinkTarget.tick))
-        link.add(to: .main, forMode: .common)
-        waitLink = link
-        StreamLog.note(String(format: "keyboard offset step %.1f held: the keyboard has not moved yet", delta))
-    }
-
-    private func stopWaiting(keepsHold: Bool = false) {
-        waitLink?.invalidate()
-        waitLink = nil
-        if !keepsHold { scrollView?.layer.removeAnimation(forKey: Self.holdKey) }
     }
 
     private static func strip(_ scrollView: UIScrollView) {
