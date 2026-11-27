@@ -45,6 +45,9 @@ struct ThreadView: View {
     @State private var corrections = ScrollCorrectionGate()
     /// The held end's corrections (`EndHold`), by reference.
     @State private var endHold = EndHoldBox()
+    /// The list followed along the keyboard's own curve (`KeyboardScrollFollower`, XIN 5902 B,
+    /// as the channel's).
+    @State private var keyboard = ThreadKeyboardTrack()
     /// More than a screen from the end: the jump-to-latest button shows.
     @State private var farFromEnd = false
     @State private var landingTarget: String?
@@ -140,6 +143,9 @@ struct ThreadView: View {
                 content
             }
             .scrollTargetLayout()
+            .background(alignment: .top) {
+                WindowAttachObserver(onAttach: {}, onScrollView: { attachScrollView($0) }).frame(width: 1, height: 1)
+            }
             .coordinateSpace(name: AnchoredLanding.space)
             .padding(.bottom, 12)
             // Typing rows, others' replies and a streamed reply's growth push in on S (build 6 §6).
@@ -194,6 +200,7 @@ struct ThreadView: View {
             scrollIdle = phase == .idle
             if phase == .interacting {
                 touches += 1
+                keyboard.follower.cancel()
                 endHold.hold.reset()
                 holdsBottom = false
                 opening = false
@@ -240,8 +247,18 @@ struct ThreadView: View {
         }
         .savedChecks(workspace.saved, ids: [store.parentMessageId] + (replies?.messages.map(\.id) ?? []), page: store.phase == .loaded ? (replies?.messages.first?.id ?? store.parentMessageId) : nil)
         .resolvesAvatars(workspace.directory, avatarNeeds)
-        .onAppear { replies?.isVisible = scenePhase == .active }
-        .onDisappear { replies?.isVisible = false }
+        .onAppear {
+            replies?.isVisible = scenePhase == .active
+            keyboard.follows = holdsBottom && !landing
+            KeyboardMotion.shared.listen(keyboard.listener) { move in keyboardMoveBegan(move) }
+            if let scrollView = keyboard.scrollView, !keyboard.follower.isAttached { keyboard.follower.attach(scrollView) }
+        }
+        .onDisappear {
+            replies?.isVisible = false
+            KeyboardMotion.shared.stopListening(keyboard.listener)
+            keyboard.follower.detach()
+        }
+        .onChange(of: holdsBottom && !landing) { _, follows in keyboard.follows = follows }
         .onChange(of: scenePhase) { _, phase in replies?.isVisible = phase == .active }
         .onChange(of: store.errorMessage) { _, message in
             guard let message else { return }
@@ -274,10 +291,39 @@ struct ThreadView: View {
         // Older messages loading above keep the bottom too (the size-change anchor is the bottom then).
         guard holdsBottom, scrollIdle, !landing, store.phase == .loaded,
               new.visible > 0, new.contentHeight > new.visible else { return }
+        // The keyboard moves the end with the bottom size-change anchor, on its own curve; a
+        // correction in its frames was a second writer (XIN 5902 B).
+        guard !KeyboardMotion.shared.isMoving() else { return }
         // A change of the visible height alone (the keyboard, the composer's height) is held too:
         // the bottom size-change anchor moves the end with it, and this only corrects what it left.
         guard case .offset(let target)? = endHold.hold.correction(top: new.top, target: new.maxTop), corrections.allow() else { return }
         position.scrollTo(y: target)
+    }
+
+    /// The replies' scroll view, once in a window: followed along the keyboard while held.
+    private func attachScrollView(_ scrollView: UIScrollView) {
+        keyboard.scrollView = scrollView
+        let keyboard = keyboard
+        keyboard.follower.allowed = { [weak keyboard] in keyboard?.follows ?? false }
+        keyboard.follower.attach(scrollView)
+    }
+
+    /// A keyboard move begins: the bottom size-change anchor alone moves the held end with it. A
+    /// position still holding a request is let go (resolved again on the new insets, it put the
+    /// list back for a frame). What the anchor left is corrected once the move has run.
+    private func keyboardMoveBegan(_ move: KeyboardMotion.Move) {
+        guard holdsBottom, !landing else { return }
+        if position.viewID != nil || position.edge != nil {
+            var still = Transaction(animation: nil)
+            still.disablesAnimations = true
+            withTransaction(still) { position = ScrollPosition() }
+        }
+        endHold.hold.reset()
+        let start = move.start
+        DispatchQueue.main.asyncAfter(deadline: .now() + move.duration + KeyboardMotion.settleMargin + 0.02) {
+            guard KeyboardMotion.shared.move?.start == start else { return }
+            holdBottom(old: geometry, new: geometry)
+        }
     }
 
     /// Many replies: the newest, or the focused / first unread one (§3-16).
@@ -740,4 +786,13 @@ struct ThreadView: View {
         UIPasteboard.general.url = url
         model.showToast(L10n.t("common_copied", "Copied"))
     }
+}
+
+/// The thread's keyboard follower and what it may do, by reference (read from UIKit callbacks).
+@MainActor
+final class ThreadKeyboardTrack {
+    let follower = KeyboardScrollFollower()
+    let listener = UUID()
+    weak var scrollView: UIScrollView?
+    var follows = false
 }

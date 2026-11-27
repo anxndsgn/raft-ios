@@ -7,6 +7,7 @@ import UIKit
 /// who made them, the keyboard, the scroll view's real offset. Off, it costs one Bool test.
 enum StreamLog {
     static let enabled = ProcessInfo.processInfo.environment["RAFT_STREAM_LOG"] == "1"
+#if DEBUG
     /// Debug: milliseconds after the stream joins the window when its scroll view is put past
     /// its content (`RAFT_INJECT_PAST_END=<ms>`), the state a device push left it in (XIN 5902 A).
     static let injectPastEnd = ProcessInfo.processInfo.environment["RAFT_INJECT_PAST_END"].flatMap(Int.init)
@@ -17,6 +18,12 @@ enum StreamLog {
     /// Debug (`RAFT_KEYBOARD_FOLLOW=0`): `KeyboardScrollFollower` only strips, to see build 6 with
     /// `RAFT_KEYBOARD_STRIP=1` (the device's unanimated keyboard step) in the simulator.
     static let keyboardFollowOff = ProcessInfo.processInfo.environment["RAFT_KEYBOARD_FOLLOW"] == "0"
+#else
+    static let injectPastEnd: Int? = nil
+    static let injectMutes = false
+    static let muted = false
+    static let keyboardFollowOff = false
+#endif
     private static let log = Logger(subsystem: "com.xinan.raft", category: "stream")
     private static let start = CACurrentMediaTime()
 

@@ -228,11 +228,15 @@ final class KeyboardScrollFollower {
     static let notificationLag: CFTimeInterval = 0.05
     /// Debug (`RAFT_KEYBOARD_STRIP=1`): the system's own animation of the change is removed, as
     /// on the device where it was missing, to see this follow in the simulator.
+    #if DEBUG
     private static let strips = ProcessInfo.processInfo.environment["RAFT_KEYBOARD_STRIP"] == "1"
+    #else
+    private static let strips = false
+    #endif
     private static let keyPrefix = "raft.keyboardFollow."
 
     func attach(_ scrollView: UIScrollView) {
-        guard self.scrollView !== scrollView else { return }
+        guard self.scrollView !== scrollView || observation == nil else { return }
         self.scrollView = scrollView
         observation = scrollView.observe(\.contentOffset, options: [.old, .new]) { [weak self] _, change in
             guard let old = change.oldValue, let new = change.newValue else { return }
@@ -243,7 +247,21 @@ final class KeyboardScrollFollower {
         KeyboardMotion.shared.listen(listener) { [weak self] move in self?.moveBegan(move) }
     }
 
+    /// Whether the follower watches a scroll view now.
+    var isAttached: Bool { observation != nil }
+
+    /// A touch on the list: its drawing goes back to the model at once, so what is drawn under
+    /// the finger is what the touch hits.
+    func cancel() {
+        recent = nil
+        guard let layer = scrollView?.layer else { return }
+        for key in layer.animationKeys() ?? [] where key.hasPrefix(Self.keyPrefix) {
+            layer.removeAnimation(forKey: key)
+        }
+    }
+
     func detach() {
+        cancel()
         KeyboardMotion.shared.stopListening(listener)
         observation = nil
         scrollView = nil
@@ -251,7 +269,11 @@ final class KeyboardScrollFollower {
     }
 
     private func offsetChanged(old: CGFloat, new: CGFloat) {
-        guard old != new, let scrollView, !scrollView.isTracking, !scrollView.isDecelerating else { return }
+        guard old != new, let scrollView else { return }
+        guard !scrollView.isTracking, !scrollView.isDecelerating else {
+            cancel()
+            return
+        }
         let animated = UIView.inheritedAnimationDuration > 0
         let now = CACurrentMediaTime()
         if let move = KeyboardMotion.shared.move, move.isMoving(at: now) {

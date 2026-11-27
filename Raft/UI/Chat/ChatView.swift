@@ -130,8 +130,8 @@ final class StreamTrack {
     let keyboardFollower = KeyboardScrollFollower()
     /// A `ViewportGuard` check is scheduled for the next turn.
     var viewportCheckPending = false
-    /// Checks in a row that found the end missing (`ViewportGuard.attempts`).
-    var viewportMisses = 0
+    /// The guard's writes this visit (`ViewportGuard.Budget`).
+    var viewportBudget = ViewportGuard.Budget()
     /// This visit has not touched the list yet (no drag, no tap): the guard's first case.
     var untouched = true
     /// The keyboard move whose end is awaited (a settle once it has run).
@@ -707,6 +707,9 @@ struct ChatView: View {
             }
             .onAppear {
                 track.untouched = true
+                track.viewportBudget = ViewportGuard.Budget()
+                // Back from a thread: the follower watches again.
+                if let scrollView = track.scrollView, !track.keyboardFollower.isAttached { track.keyboardFollower.attach(scrollView) }
                 track.followsKeyboard = holdsBottom && !landing
                 KeyboardMotion.shared.listen(keyboardListener) { move in keyboardMoveBegan(move) }
                 store.isVisible = scenePhase == .active
@@ -720,6 +723,7 @@ struct ChatView: View {
             .onDisappear {
                 store.isVisible = false
                 KeyboardMotion.shared.stopListening(keyboardListener)
+                track.keyboardFollower.detach()
             }
             .onChange(of: scenePhase) { _, phase in store.isVisible = phase == .active }
             .onChange(of: store.errorMessage) { _, message in
@@ -969,6 +973,7 @@ struct ChatView: View {
                 if track.lifting, track.liftSend != 0 { commitLift(tick: track.liftSend) }
                 track.touches += 1
                 track.untouched = false
+                track.keyboardFollower.cancel()
                 track.endHold.reset()
                 dismissDrag = holdsBottom && composerFocused
                 holdsBottom = false
@@ -1039,21 +1044,20 @@ struct ChatView: View {
             // The frame's top on screen (its bounds begin at the offset).
             screenY: scrollView.convert(CGPoint(x: 0, y: scrollView.bounds.minY), to: nil).y
         )
+        // The stream's own motions: a scroll, a landing, a far jump or jump to latest, a send's
+        // lift, the keyboard, older pages loading above, an arrival's drawn push-in.
         let busy = !scrollIdle || landing || track.jumping || track.lifting || sendLift || KeyboardMotion.shared.isMoving()
+            || holdingForOlder || store.isLoadingOlder || followOffset != 0
             || scrollView.isTracking || scrollView.isDecelerating
         let parked = ViewportGuard.isParkedInEmptySpace(viewport, end: streamEnd)
         guard ViewportGuard.mayAct(page: task == nil ? .chat : .task, untouched: track.untouched, held: holdsBottom, busy: busy, parkedInEmptySpace: parked) else { return }
         let verdict = ViewportGuard.verdict(viewport, end: streamEnd)
-        guard verdict != .fine else {
-            track.viewportMisses = 0
+        guard verdict != .fine else { return }
+        guard track.viewportBudget.allow(now: CACurrentMediaTime()) else {
+            slog("viewport guard out of budget \(verdict)")
             return
         }
-        guard track.viewportMisses < ViewportGuard.attempts else {
-            slog("viewport guard gave up \(verdict)")
-            return
-        }
-        track.viewportMisses += 1
-        slog("viewport guard \(verdict) miss \(track.viewportMisses)")
+        slog("viewport guard \(verdict) write \(track.viewportBudget.used) parked \(parked) untouched \(track.untouched)")
         switch verdict {
         case .fine:
             return
@@ -1066,7 +1070,9 @@ struct ChatView: View {
                 withTransaction(still) { position = ScrollPosition() }
                 track.requestedTop = nil
             }
-            track.endHold.reset()
+            // The hold's "asked from here" memory (the Duo freeze fix) is kept, but after a snap
+            // the end is laid out anew and asked for from there.
+            if case .snap = verdict { track.endHold.reset() }
             scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: y), animated: false)
         }
         // Until it is fine (a snap lays the end out; the next check settles it on the bar).
@@ -1301,6 +1307,7 @@ struct ChatView: View {
     /// frame.
     private func attachedToWindow() {
         slog("attached to window")
+        #if DEBUG
         if let inject = StreamLog.injectPastEnd, let scrollView = track.scrollView {
             // Debug: put the scroll view past its content as the device left it (XIN 5902 A).
             Task {
@@ -1311,6 +1318,7 @@ struct ChatView: View {
                 scrollView.setContentOffset(CGPoint(x: 0, y: y), animated: false)
             }
         }
+        #endif
         guard holdsBottom, !landing, store.phase == .loaded, !isEmpty, !entries.isEmpty else { return }
         requestTail()
         Task {
@@ -1325,6 +1333,9 @@ struct ChatView: View {
         holdingForOlder = true
         Task {
             await store.loadOlder()
+            // Rows came in above: the end marker's report (from where it was last laid out) no
+            // longer says where the end is. Not held, nothing needs it until it reports again.
+            if !holdsBottom { streamEnd = nil }
             try? await Task.sleep(for: .milliseconds(250))
             holdingForOlder = false
         }

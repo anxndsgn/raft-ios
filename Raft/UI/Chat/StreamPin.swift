@@ -452,9 +452,22 @@ enum ViewportGuard {
         abs(end.screen - (end.content - viewport.offset + viewport.screenY)) < 1
     }
 
-    /// Checks in a row that found the end missing before the guard stops (until the stream is
-    /// fine again): its corrections can never loop.
-    static let attempts = 6
+    /// How often the guard may write, per visit and per second: a hard cap, whatever the hold
+    /// and the guard measure (they can never trade places for long, review b7 #3).
+    struct Budget: Equatable {
+        static let perVisit = 8
+        static let perSecond = 3
+        private(set) var used = 0
+        private var recent: [CFTimeInterval] = []
+
+        mutating func allow(now: CFTimeInterval) -> Bool {
+            recent.removeAll { now - $0 >= 1 }
+            guard used < Self.perVisit, recent.count < Self.perSecond else { return false }
+            used += 1
+            recent.append(now)
+            return true
+        }
+    }
 
     /// Which pages the guard watches: opt-in per page. The task page opens at its head with no
     /// scroll of its own (§15.5): never there.
@@ -475,11 +488,14 @@ enum ViewportGuard {
     }
 
     /// No message on screen: the visible band (between the insets) lies wholly past the end of
-    /// the rows or above their start. The end is the marker's report (where it was laid out:
-    /// content coordinates hold), else the scroll view's content size.
+    /// the rows or above their start. The end is the marker's report only when it is fresh (laid
+    /// out at this offset): an older page loaded above moves every row down, and a stale report
+    /// then put a history reader "past the end" (review b7 #1). Otherwise the scroll view's
+    /// content size.
     static func isParkedInEmptySpace(_ viewport: StreamViewport, end: StreamEnd?) -> Bool {
         guard viewport.height > 0, viewport.visible > 0 else { return false }
-        let contentEnd = end?.content ?? viewport.contentHeight
+        let fresh = end.flatMap { isFresh($0, viewport) ? $0 : nil }
+        let contentEnd = fresh?.content ?? viewport.contentHeight
         guard contentEnd > 0 else { return false }
         let top = viewport.offset + viewport.insetTop
         let bottom = viewport.offset + viewport.height - viewport.insetBottom

@@ -100,26 +100,79 @@ struct ViewportGuardArmingTests {
         #expect(!ViewportGuard.mayAct(page: .chat, untouched: false, held: false, busy: true, parkedInEmptySpace: true))
     }
 
-    /// #all: rows end at 5041.7; bounds 956, insets 119.7 / 86.
+    /// #all: rows end at 5041.7 (content 5054); bounds 956, insets 119.7 / 86. The marker's
+    /// report is fresh where it was laid out at this offset (`at`).
     @Test func emptySpaceIsTheBandPastTheRowsEnd() {
-        let end = StreamEnd(content: 5041.7, screen: 858)
+        func at(_ offset: CGFloat) -> StreamEnd { StreamEnd(content: 5041.7, screen: 5041.7 - offset) }
         var v = StreamViewport(offset: 4183.7, insetTop: 119.7, insetBottom: 86, height: 956, contentHeight: 5054)
-        #expect(!ViewportGuard.isParkedInEmptySpace(v, end: end))
-        // Three screens up: messages on screen.
+        #expect(!ViewportGuard.isParkedInEmptySpace(v, end: at(v.offset)))
+        // Three screens up: messages on screen (the marker is not laid out there: its last report).
         v.offset = 1900
-        #expect(!ViewportGuard.isParkedInEmptySpace(v, end: end))
+        #expect(!ViewportGuard.isParkedInEmptySpace(v, end: at(4183.7)))
         // The last 20pt of a row still under the header's bottom edge: on screen.
         v.offset = 5041.7 - 119.7 - 20
-        #expect(!ViewportGuard.isParkedInEmptySpace(v, end: end))
-        // Wholly past the end (the device's blank list).
+        #expect(!ViewportGuard.isParkedInEmptySpace(v, end: at(v.offset)))
+        // Wholly past the end (the device's blank list), fresh or not.
         v.offset = 5354
-        #expect(ViewportGuard.isParkedInEmptySpace(v, end: end))
+        #expect(ViewportGuard.isParkedInEmptySpace(v, end: at(v.offset)))
+        #expect(ViewportGuard.isParkedInEmptySpace(v, end: at(4183.7)))
         // No report: the content size.
         v.offset = 5100
         #expect(ViewportGuard.isParkedInEmptySpace(v, end: nil))
         // Above the start.
         v.offset = -1000
-        #expect(ViewportGuard.isParkedInEmptySpace(v, end: end))
+        #expect(ViewportGuard.isParkedInEmptySpace(v, end: at(4183.7)))
+    }
+
+    /// Review b7 #1: the reader scrolled to the top, older pages load above; the bottom anchor
+    /// moves the offset down by each page. The marker's report (end 5041.7, from before) is
+    /// stale: past it is no longer past the rows' end, and the reader is never snapped.
+    @Test func scrollToTopOlderPagesLoadNeverSnapped() {
+        let stale = StreamEnd(content: 5041.7, screen: 858)
+        var v = StreamViewport(offset: -119.7, insetTop: 119.7, insetBottom: 86, height: 956, contentHeight: 5054)
+        #expect(!ViewportGuard.isParkedInEmptySpace(v, end: stale))
+        for page in 1...4 {
+            v.offset += 3000
+            v.contentHeight += 3000
+            #expect(!ViewportGuard.isFresh(stale, v))
+            #expect(!ViewportGuard.isParkedInEmptySpace(v, end: stale), "page \(page)")
+            // Not held and touched: the guard may not act at all.
+            #expect(!ViewportGuard.mayAct(page: .chat, untouched: false, held: false, busy: false,
+                                          parkedInEmptySpace: ViewportGuard.isParkedInEmptySpace(v, end: stale)))
+        }
+        // One page (≈ 7000 past the first offset, content 8054): the case of the review.
+        let one = StreamViewport(offset: 6880.3, insetTop: 119.7, insetBottom: 86, height: 956, contentHeight: 8054)
+        #expect(!ViewportGuard.isParkedInEmptySpace(one, end: stale))
+        // Cleared on the merge (`streamEnd = nil`): the content size.
+        #expect(!ViewportGuard.isParkedInEmptySpace(one, end: nil))
+    }
+
+    /// While older pages load (and the hold anchors the bottom) the guard is busy.
+    @Test func olderPagesLoadingIsBusy() {
+        #expect(!ViewportGuard.mayAct(page: .chat, untouched: true, held: true, busy: true, parkedInEmptySpace: true))
+    }
+
+    /// Review b7 #3: at most `perSecond` writes in any second and `perVisit` in a visit, whatever
+    /// the verdicts in between.
+    @Test func theGuardsWritesAreCapped() {
+        var budget = ViewportGuard.Budget()
+        var now: CFTimeInterval = 100
+        for _ in 0..<ViewportGuard.Budget.perSecond {
+            let allowed = budget.allow(now: now)
+            #expect(allowed)
+        }
+        let fourth = budget.allow(now: now + 0.5)
+        #expect(!fourth)
+        now += 1
+        var granted = budget.used
+        for step in 0..<40 where budget.allow(now: now + Double(step) * 0.1) { granted += 1 }
+        #expect(granted == ViewportGuard.Budget.perVisit)
+        let pastVisit = budget.allow(now: now + 100)
+        #expect(!pastVisit)
+        // A new visit starts afresh.
+        budget = ViewportGuard.Budget()
+        let fresh = budget.allow(now: now + 100)
+        #expect(fresh)
     }
 }
 
@@ -165,8 +218,8 @@ struct KeyboardFollowTests {
         #expect(KeyboardFollow.additiveStart(delta: 347, done: 0.99) == nil)
     }
 
-    /// The keyboard's spring (curve 7: mass 3, stiffness 1000, damping 500) and a bezier both run
-    /// 0 → 1 and only forward.
+    /// A spring and a bezier both run 0 → 1 and only forward. (The values are only a heavily
+    /// overdamped example: at runtime the keyboard's own `CASpringAnimation` is copied.)
     @Test func theKeyboardsCurveRunsForward() {
         let spring = KeyboardFollow.Curve.spring(mass: 3, stiffness: 1000, damping: 500, velocity: 0, duration: 0.5)
         let bezier = KeyboardFollow.Curve.bezier(CGPoint(x: 0.2, y: 0.9), CGPoint(x: 0.3, y: 1), duration: 0.38)
