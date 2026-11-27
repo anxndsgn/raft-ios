@@ -51,9 +51,10 @@ struct LitextMessageText: View {
                         onActions: rowLift == nil ? nil : { rowLift?.lift?() },
                         overflow: LitextBodyLabel.overflow(size: font.size * (font.systemScale ?? 1))
                     )
-                    // The label is drawn `overflow` taller than its text; the layout keeps the
+                    // The label is drawn taller than its text at both ends; the layout keeps the
                     // text's height (the row's height is the SwiftUI text's, as before).
-                    .padding(.bottom, -LitextBodyLabel.overflow(size: font.size * (font.systemScale ?? 1)))
+                    .padding(.top, -LitextBodyLabel.overflow(size: font.size * (font.systemScale ?? 1)).top)
+                    .padding(.bottom, -LitextBodyLabel.overflow(size: font.size * (font.systemScale ?? 1)).bottom)
                 case .code(let code, _):
                     MessageCodeBlock(code: code, font: font, color: .raftTextPrimary)
                 }
@@ -70,23 +71,35 @@ struct LitextMessageText: View {
 
 /// One prose block: a selectable Litext label, measured by Litext at SwiftUI's proposed width.
 ///
-/// The label draws only inside its bounds, and Litext measures the last line to its typographic
-/// descent: a colour emoji's bitmap and a chip's box (1pt past the run) reach below it and were
-/// cut. So the view is `overflow` taller than the text (the text stays at its top), and the caller
-/// takes `overflow` back with a negative bottom padding: the layout is unchanged.
+/// The label draws only inside its bounds, and Litext measures the lines to their typographic
+/// ascent and descent: a colour emoji's bitmap (above and below) and a chip's box (1pt past the
+/// run) reach past them and were cut. So the view is taller than the text at both ends: below,
+/// the text stays at its top; above, the view's bounds start at `-overflow.top`
+/// (`LitextBodyView`: the text, its selection and its links keep their coordinates). The caller
+/// takes both back with negative padding: the layout is unchanged, the label reaching over the
+/// header by `overflow.top` (its background clear, it draws nothing there).
 struct LitextBodyLabel: UIViewRepresentable {
     let text: NSAttributedString
     var onLink: (URL) -> Void
     var onActions: (() -> Void)?
-    var overflow: CGFloat = 0
+    var overflow: (top: CGFloat, bottom: CGFloat) = (0, 0)
 
-    /// Room below the last line for what is drawn past its descent, at body size `size`.
-    static func overflow(size: CGFloat) -> CGFloat { ceil(size * 0.35) }
+    /// Room above the first line and below the last for what is drawn past them, at body size
+    /// `size`.
+    static func overflow(size: CGFloat) -> (top: CGFloat, bottom: CGFloat) {
+        drawsOverflow ? (ceil(size * 0.2), ceil(size * 0.35)) : (0, 0)
+    }
 
-    func makeUIView(context: Context) -> TextLabelView {
-        let label = TextLabelView()
+    /// Off: the label exactly its text's height (the clipped rendering; tests' before/after).
+    nonisolated(unsafe) static var drawsOverflow = true
+
+
+    func makeUIView(context: Context) -> LitextBodyView {
+        let label = LitextBodyView()
+        label.topOverflow = overflow.top
         label.isSelectable = true
         label.backgroundColor = .clear
+        label.isOpaque = false
         label.lineRenderer = ChipLineRenderer.shared
         label.delegate = context.coordinator
         label.linkHighlightColor = UIColor.label.withAlphaComponent(0.12)
@@ -98,16 +111,17 @@ struct LitextBodyLabel: UIViewRepresentable {
         return label
     }
 
-    func updateUIView(_ label: TextLabelView, context: Context) {
+    func updateUIView(_ label: LitextBodyView, context: Context) {
         context.coordinator.parent = self
+        label.topOverflow = overflow.top
         if !label.attributedText.isEqual(to: text) { label.attributedText = text }
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView label: TextLabelView, context: Context) -> CGSize? {
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView label: LitextBodyView, context: Context) -> CGSize? {
         guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
         if !label.attributedText.isEqual(to: text) { label.attributedText = text }
         let size = label.sizeThatFits(CGSize(width: width, height: 0))
-        return CGSize(width: width, height: size.height + overflow)
+        return CGSize(width: width, height: size.height + overflow.top + overflow.bottom)
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
@@ -134,6 +148,20 @@ struct LitextBodyLabel: UIViewRepresentable {
             }
             return UIMenu(children: suggestedActions + [more])
         }
+    }
+}
+
+/// A Litext label whose text starts `topOverflow` below its top edge: its bounds' origin is at
+/// `-topOverflow`, so the text, the selection and the links keep their coordinates while the
+/// room above is drawn (what reaches above the first line).
+final class LitextBodyView: TextLabelView {
+    var topOverflow: CGFloat = 0 {
+        didSet { if topOverflow != oldValue { setNeedsLayout() } }
+    }
+
+    override func layoutSubviews() {
+        if bounds.origin.y != -topOverflow { bounds.origin.y = -topOverflow }
+        super.layoutSubviews()
     }
 }
 

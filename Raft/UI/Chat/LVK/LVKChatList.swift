@@ -102,6 +102,16 @@ final class LVKList: ListView<LVKChatItem> {
         nextScrollFrequency = nil
         super.scroll(to: offset, angularFrequency: frequency, preserveVelocity: preserveVelocity)
     }
+
+    /// Ends the momentum a release left (as `UIScrollView.setContentOffset(_:animated: false)`
+    /// does: ListViewKit's override of it moves the offset without stopping UIKit's deceleration).
+    func stopMomentum() {
+        guard isDecelerating else { return }
+        let selector = #selector(UIScrollView.setContentOffset(_:animated:))
+        typealias Set = @convention(c) (AnyObject, Selector, CGPoint, Bool) -> Void
+        let set = unsafeBitCast(class_getMethodImplementation(UIScrollView.self, selector), to: Set.self)
+        set(self, selector, contentOffset, false)
+    }
 }
 
 /// A list row hosting its SwiftUI content. Its long press opens the message's actions, except on
@@ -250,6 +260,8 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
     /// list goes back on its end once the finger lets go.
     private var dragBeganPinned = false
     private var keyboardWentWithDrag = false
+    /// The keyboard's drawn top when a pinned drag began (how far the drag has taken it).
+    private var keyboardRestTop: CGFloat?
     private var lastDragEnd: CFTimeInterval = 0
     /// A re-pin of ours is running: the keyboard follower stands aside.
     private var repinUntil: CFTimeInterval = 0
@@ -405,7 +417,7 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
 
     /// Held on the end with nobody else moving the list: a keyboard resize keeps the end there.
     private var followsKeyboard: Bool {
-        pinnedOnce && isPinned && !list.isScrollOffsetOwnedByUser && CACurrentMediaTime() >= repinUntil
+        pinnedOnce && isPinned && !list.isScrollOffsetOwnedByUser && CACurrentMediaTime() >= repinUntil && repinRun == nil
     }
 
     var draggedRecently: Bool {
@@ -493,14 +505,17 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         dragBeganPinned = isPinned && KeyboardPresence.shared.up
         keyboardWentWithDrag = false
+        keyboardRestTop = dragBeganPinned ? KeyboardScrollFollower.keyboardShownTop(near: list) : nil
         follower.cancel()
     }
 
     func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset: UnsafeMutablePointer<CGPoint>) {
         lastDragEnd = CACurrentMediaTime()
         guard dragBeganPinned else { return }
-        if keyboardWentWithDrag || !KeyboardPresence.shared.up {
-            // The swipe took the keyboard: no momentum, back on the end.
+        if keyboardWentWithDrag || !KeyboardPresence.shared.up || keyboardGoesWithRelease(velocity: velocity.y) {
+            // The swipe took the keyboard: no momentum, back on the end. Released with the
+            // keyboard dragged most of the way down, UIKit lets it go but tells only ~0.3s
+            // later (the list was parked meanwhile): re-pinned at the release.
             targetContentOffset.pointee = scrollView.contentOffset
             DispatchQueue.main.async { [weak self] in self?.repin() }
         } else {
@@ -510,6 +525,19 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
                 self.dragBeganPinned = false
             }
         }
+    }
+
+    /// Released with the keyboard dragged at least half way down and the finger not going back
+    /// up: UIKit dismisses it (it puts it back only for an upward fling or a short drag).
+    private func keyboardGoesWithRelease(velocity: CGFloat) -> Bool {
+        guard let rest = keyboardRestTop, let shown = KeyboardScrollFollower.keyboardShownTop(near: list), let window else { return false }
+        let hidden = window.screen.bounds.height
+        guard hidden - rest > 1 else { return false }
+        let done = (shown - rest) / (hidden - rest)
+        // `velocity`: the offset's, points per ms; a finger going down lowers the offset.
+        let goes = done >= 0.5 && velocity <= 0.1
+        StreamLog.note(String(format: "lvk release: keyboard %.0f%% down, velocity %.2f → %@", done * 100, velocity, goes ? "re-pin now" : "wait for the keyboard"))
+        return goes
     }
 
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
@@ -539,6 +567,9 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         let duration = min(max(Self.repinPeak * TimeInterval(abs(distance) / Self.repinPeakSpeed), Self.repinDuration.lowerBound), Self.repinDuration.upperBound)
         repinUntil = CACurrentMediaTime() + duration + 0.05
         repinLink?.invalidate()
+        // From rest: the release's momentum (a keyboard notification after the release) would
+        // carry the list on for a frame before the curve took it back.
+        list.stopMomentum()
         repinRun = (0, list.contentOffset.y, duration)
         repinReleased = CACurrentMediaTime()
         let target = DisplayLinkTarget()
@@ -559,7 +590,10 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         }
         if run.start == 0 {
             // The first frame drawn: the curve's clock starts here (`repinDuration`).
+            // From where it is drawn now (anything that moved it since `repin` is not undone).
+            list.stopMomentum()
             repinRun?.start = link.timestamp
+            repinRun?.from = list.contentOffset.y
             repinClock = (0, link.timestamp)
             return
         }
