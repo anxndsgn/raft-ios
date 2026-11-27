@@ -398,6 +398,16 @@ enum AssigneeFilter: Hashable, Sendable {
         case .agent(let id): task.assignee?.type == "agent" && task.assignee?.id == id
         }
     }
+
+    /// Whether `task` was created by this person or agent (the `creator=` filter; `.unassigned`
+    /// is not a creator and matches nothing).
+    func matchesCreator(_ task: TaskItem) -> Bool {
+        switch self {
+        case .unassigned: false
+        case .user(let id): task.creator?.type == "user" && task.creator?.id == id
+        case .agent(let id): task.creator?.type == "agent" && task.creator?.id == id
+        }
+    }
 }
 
 /// The filters of `GET tasks/server` (and `/counts`).
@@ -405,6 +415,8 @@ struct TaskQuery: Hashable, Sendable {
     var statuses: Set<TaskStatus> = []
     var channelIds: [String] = []
     var assignees: [AssigneeFilter] = []
+    /// `creator=user:id|agent:id` (comma list), the filter bar's Creator chip (§15.12 §7).
+    var creators: [AssigneeFilter] = []
     /// `assigned_to_me`, `created_by_me` or `from_my_message` (one value; the live server refuses
     /// a comma list with 400 INVALID_TASK_FILTER).
     var relation: String?
@@ -435,6 +447,8 @@ struct TaskQuery: Hashable, Sendable {
         if !statuses.isEmpty { items.append(URLQueryItem(name: "status", value: statuses.joined(separator: ","))) }
         if !channelIds.isEmpty { items.append(URLQueryItem(name: "channel", value: channelIds.joined(separator: ","))) }
         if !assignees.isEmpty { items.append(URLQueryItem(name: "assignee", value: assignees.map(\.wire).joined(separator: ","))) }
+        let creatorValues = creators.filter { $0 != .unassigned }.map(\.wire)
+        if !creatorValues.isEmpty { items.append(URLQueryItem(name: "creator", value: creatorValues.joined(separator: ","))) }
         if let relation, !relation.isEmpty { items.append(URLQueryItem(name: "relation", value: relation)) }
         if let completedSince {
             let formatter = ISO8601DateFormatter()
@@ -451,7 +465,7 @@ struct TaskQuery: Hashable, Sendable {
         return items
     }
 
-    /// The filters (status, channel, assignee) a task must pass to be listed (realtime inserts).
+    /// The filters (status, channel, assignee, creator) a task must pass to be listed (realtime inserts).
     /// `q` is not checked: a searched list only patches what it already holds.
     func matchesFilters(_ task: TaskItem) -> Bool {
         if !statuses.isEmpty {
@@ -461,6 +475,7 @@ struct TaskQuery: Hashable, Sendable {
         }
         if !channelIds.isEmpty, !channelIds.contains(task.channelId) { return false }
         if !assignees.isEmpty, !assignees.contains(where: { $0.matches(task) }) { return false }
+        if !creators.isEmpty, !creators.contains(where: { $0.matchesCreator(task) }) { return false }
         return true
     }
 

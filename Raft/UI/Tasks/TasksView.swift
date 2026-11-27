@@ -1,9 +1,11 @@
 import SwiftUI
 
-/// The Tasks tab's root (40): Mine / All, search, the active filters, groups of task rows.
-/// The scope, sort and filters are kept per server (`TaskListPrefs`); the search text is the
-/// view's own and applies 300ms after typing stops (clearing applies at once). A change of any of
-/// them loads the list again unless it is already loaded for that query.
+/// The Tasks tab's root (40 / 45): Mine / All, search, the filter bar, then the tasks as the list
+/// (groups of rows; everything scrolls) or the board (status columns under a fixed header). The
+/// toolbar's leading circle switches the two (kept per server); the scope and sort are kept per
+/// server too, the four filters only while the app runs (`TaskListPrefs`). The search text is
+/// the view's own and applies 300ms after typing stops (clearing applies at once). A change of
+/// any of them loads the list again unless it is already loaded for that query.
 struct TasksView: View {
     @Environment(AppModel.self) private var model
     @Environment(Workspace.self) private var workspace
@@ -16,11 +18,16 @@ struct TasksView: View {
     @State private var newTask: NewTaskOrigin?
     @State private var showsChannelFilter = false
     @State private var showsAssigneeFilter = false
+    @State private var showsCreatorFilter = false
     @State private var rowActions = TaskRowActions()
+    /// The board's column (§15.12 §2): the first at first, then where it was left, for the
+    /// session (not saved).
+    @State private var boardColumn: String?
 
     private var store: TaskStore { workspace.taskStore }
     private var prefs: TaskListPrefs { store.prefs }
     private var scope: TaskScope { prefs.scope }
+    private var mode: TaskViewMode { prefs.tabView }
     private var result: TaskListResult { scope == .mine ? store.mine : store.all }
     private var context: TaskListContext { scope == .mine ? .mine : .all }
     private var query: TaskQuery { Self.listQuery(prefs, search: appliedSearch) }
@@ -33,13 +40,13 @@ struct TasksView: View {
         var query: TaskQuery
     }
 
-    /// The saved choices plus the search text (trimmed, ≤ 200 characters; `#12` and `12` go as typed).
+    /// The choices plus the search text (trimmed, ≤ 200 characters; `#12` and `12` go as typed).
     static func listQuery(_ prefs: TaskListPrefs, search: String) -> TaskQuery {
         let parsed = TaskGrouping.parseSearch(search)
         return prefs.query(search: parsed.isEmpty ? nil : parsed.text)
     }
 
-    /// The assignee picker hands back a set; the saved filter keeps the order things were picked in.
+    /// The assignee picker hands back a set; the filter keeps the order things were picked in.
     static func mergeAssignees(_ current: [AssigneeFilter], _ selection: Set<AssigneeFilter>) -> [AssigneeFilter] {
         let kept = current.filter(selection.contains)
         let added = selection.subtracting(kept).sorted { $0.wire < $1.wire }
@@ -47,21 +54,13 @@ struct TasksView: View {
     }
 
     var body: some View {
-        let groups = scope == .mine ? store.mineGroups() : store.allGroups()
-        ScrollView {
-            LazyVStack(spacing: 0) {
-                scopePicker
-                    .padding(.horizontal, 16)
-                    .padding(.top, 6)
-                    .padding(.bottom, 12)
-                TaskSearchField(text: $search, focus: $searchFocused)
-                    .padding(.bottom, prefs.hasFilters ? 10 : 16)
-                if prefs.hasFilters {
-                    // The chips' 44pt rows hold 32pt capsules: 6 above and below them.
-                    TaskFilterChips(prefs: prefs, labels: filterLabels)
-                        .padding(.bottom, 6)
-                }
-                content(groups)
+        ZStack {
+            if mode == .board {
+                boardPage
+                    .transition(.opacity)
+            } else {
+                listPage
+                    .transition(.opacity)
             }
         }
         .scrollDismissesKeyboard(.immediately)
@@ -69,12 +68,7 @@ struct TasksView: View {
         .raftNavigationTitle(TaskListStrings.title)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                TaskFilterMenu(
-                    prefs: prefs,
-                    labels: filterLabels,
-                    openChannels: { showsChannelFilter = true },
-                    openAssignees: { showsAssigneeFilter = true }
-                )
+                TaskViewToggle(mode: Bindable(prefs).tabView)
             }
             if store.canCreateAnywhere {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -91,7 +85,7 @@ struct TasksView: View {
             }
         }
         .refreshable { await load(query) }
-        .resolvesAvatars(workspace.directory, avatarNeeds(groups))
+        .resolvesAvatars(workspace.directory, avatarNeeds)
         .task(id: search) {
             // Clearing applies at once; typing waits for a 300ms pause.
             let parsed = TaskGrouping.parseSearch(search)
@@ -124,12 +118,33 @@ struct TasksView: View {
             TaskChannelPickerSheet(channels: filterChannels, mode: .multi(selection: Bindable(prefs).channelIds))
         }
         .sheet(isPresented: $showsAssigneeFilter) {
-            AssigneePicker(channelId: nil, mode: .multi(selection: assigneeSelection))
+            AssigneePicker(channelId: nil, mode: .multi(selection: actorSelection(\.assignees)))
+        }
+        .sheet(isPresented: $showsCreatorFilter) {
+            AssigneePicker(channelId: nil, mode: .creators(selection: actorSelection(\.creators)))
         }
         .taskRowActions(rowActions)
     }
 
     // MARK: Header
+
+    /// Mine / All, the search field and the filter bar: scrolling with the list, fixed above
+    /// the board.
+    @ViewBuilder private var header: some View {
+        scopePicker
+            .padding(.horizontal, 16)
+            .padding(.top, 6)
+            .padding(.bottom, 12)
+        TaskSearchField(text: $search, focus: $searchFocused)
+            .padding(.bottom, 12)
+        TaskFilterBar(
+            filters: Bindable(prefs).filters,
+            sort: Bindable(prefs).sort,
+            labels: TaskFilterLabels.live(workspace),
+            open: openFilter
+        )
+        .padding(.bottom, 12)
+    }
 
     private var scopePicker: some View {
         Picker(selection: Bindable(prefs).scope) {
@@ -143,9 +158,19 @@ struct TasksView: View {
         .accessibilityIdentifier("tasks-scope")
     }
 
-    // MARK: Content
+    // MARK: List
 
-    @ViewBuilder private func content(_ groups: [TaskGroup]) -> some View {
+    private var listPage: some View {
+        let groups = scope == .mine ? store.mineGroups() : store.allGroups()
+        return ScrollView {
+            LazyVStack(spacing: 0) {
+                header
+                listContent(groups)
+            }
+        }
+    }
+
+    @ViewBuilder private func listContent(_ groups: [TaskGroup]) -> some View {
         switch result.phase {
         case .idle, .loading:
             if showsSkeleton {
@@ -157,12 +182,7 @@ struct TasksView: View {
                 Task { await load(query) }
             }
         case .loaded:
-            if result.errorWhileLoaded != nil {
-                TaskLoadBanner {
-                    Task { await load(query) }
-                }
-                .padding(.bottom, 16)
-            }
+            banner
             if groups.isEmpty {
                 empty
             } else {
@@ -182,6 +202,60 @@ struct TasksView: View {
         }
         // The tab bar's own inset is added by the scroll view; this is the space above it.
         Color.clear.frame(height: 24)
+    }
+
+    // MARK: Board
+
+    /// 45: the header stays; below it the columns run to the bottom of the screen, under the
+    /// floating tab bar. Loading, failure and an empty board scroll as the list does.
+    private var boardPage: some View {
+        let columns = store.boardColumns(scope)
+        let isEmpty = columns.allSatisfy(\.tasks.isEmpty)
+        return VStack(spacing: 0) {
+            header
+            switch result.phase {
+            case .loaded where !isEmpty:
+                VStack(spacing: 0) {
+                    banner
+                    TaskBoardView(columns: columns, actions: rowActions, position: $boardColumn)
+                }
+                .ignoresSafeArea(.container, edges: .bottom)
+            case .idle, .loading:
+                if showsSkeleton {
+                    TaskBoardSkeleton()
+                        .transition(.opacity)
+                        .ignoresSafeArea(.container, edges: .bottom)
+                } else {
+                    Color.clear
+                }
+            default:
+                ScrollView {
+                    VStack(spacing: 0) {
+                        if case .failed = result.phase {
+                            LoadErrorView(title: TaskListStrings.loadError, top: 64) {
+                                Task { await load(query) }
+                            }
+                        } else {
+                            banner
+                            empty
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.bottom, 24)
+                }
+            }
+        }
+    }
+
+    // MARK: States
+
+    @ViewBuilder private var banner: some View {
+        if result.errorWhileLoaded != nil {
+            TaskLoadBanner {
+                Task { await load(query) }
+            }
+            .padding(.bottom, 16)
+        }
     }
 
     @ViewBuilder private var empty: some View {
@@ -212,25 +286,14 @@ struct TasksView: View {
 
     // MARK: Filters
 
-    private var filterLabels: TaskFilterLabels {
-        let list = workspace.channelList
-        let store = store
-        let directory = workspace.directory
-        return TaskFilterLabels(
-            channelName: { id in list.channel(id: id)?.name ?? store.tasks(store.all.ids).first { $0.channelId == id }?.channelName },
-            actorName: { filter in
-                let type: String
-                let id: String
-                switch filter {
-                case .unassigned: return TaskStrings.unassigned
-                case .user(let value): (type, id) = ("user", value)
-                case .agent(let value): (type, id) = ("agent", value)
-                }
-                let known = store.items.values.lazy.compactMap(\.assignee).first { $0.type == type && $0.id == id }?.name
-                let name = directory.persona(type: type, id: id, name: known).name
-                return name == "?" ? known : name
-            }
-        )
+    private func openFilter(_ kind: TaskFilterKind) {
+        searchFocused = false
+        switch kind {
+        case .status: break
+        case .channel: showsChannelFilter = true
+        case .assignee: showsAssigneeFilter = true
+        case .creator: showsCreatorFilter = true
+        }
     }
 
     /// The channels a filter can name: the regular ones in the channel list.
@@ -238,21 +301,27 @@ struct TasksView: View {
         workspace.channelList.channels.filter(\.isBrowsable)
     }
 
-    private var assigneeSelection: Binding<Set<AssigneeFilter>> {
+    /// The Assignee or Creator sheet's ticks, kept in the order they were picked.
+    private func actorSelection(_ path: ReferenceWritableKeyPath<TaskListPrefs, [AssigneeFilter]>) -> Binding<Set<AssigneeFilter>> {
         let prefs = prefs
         return Binding {
-            Set(prefs.assignees)
+            Set(prefs[keyPath: path])
         } set: { selection in
-            prefs.assignees = Self.mergeAssignees(prefs.assignees, selection)
+            prefs[keyPath: path] = Self.mergeAssignees(prefs[keyPath: path], selection)
         }
     }
 
-    private func avatarNeeds(_ groups: [TaskGroup]) -> AvatarNeeds {
+    private var avatarNeeds: AvatarNeeds {
         var needs = AvatarNeeds()
-        for group in groups where group.id != "assigned" {
-            for task in group.tasks {
-                if let assignee = task.assignee { needs.add(type: assignee.type, id: assignee.id) }
-            }
+        let tasks: [TaskItem]
+        if mode == .board {
+            tasks = store.boardColumns(scope).flatMap(\.tasks)
+        } else {
+            let groups = scope == .mine ? store.mineGroups() : store.allGroups()
+            tasks = groups.filter { $0.id != "assigned" }.flatMap(\.tasks)
+        }
+        for task in tasks {
+            if let assignee = task.assignee { needs.add(type: assignee.type, id: assignee.id) }
         }
         return needs
     }

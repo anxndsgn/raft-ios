@@ -417,21 +417,42 @@ struct TaskGroupingTests {
         let one = TaskListPrefs(serverId: "srv-1", defaults: defaults)
         #expect(one.scope == .mine && one.sort == .activity)
         #expect(one.isCollapsed("all.done") && one.isCollapsed("channel.backlog") && !one.isCollapsed("mine.started"))
+        #expect(one.tabView == .list && one.channelView == .list)
         one.scope = .all
         one.sort = .created
+        one.tabView = .board
         one.statuses = [.todo]
         one.assignees = [.unassigned]
+        one.creators = [.agent("a1")]
         one.toggleCollapsed("all.done")
         one.lastChannelId = "c2"
+        #expect(one.hasFilters)
         let again = TaskListPrefs(serverId: "srv-1", defaults: defaults)
         #expect(again.scope == .all && again.sort == .created)
-        #expect(again.statuses == [.todo] && again.assignees == [.unassigned])
+        // List or board is kept (the tab's and the channel pages' apart); the four filters are
+        // not (§15.12 §7: they last while the app runs).
+        #expect(again.tabView == .board && again.channelView == .list)
+        #expect(again.statuses.isEmpty && again.assignees.isEmpty && again.creators.isEmpty && !again.hasFilters)
         #expect(!again.isCollapsed("all.done") && again.lastChannelId == "c2")
-        #expect(again.hasFilters)
         let other = TaskListPrefs(serverId: "srv-2", defaults: defaults)
         #expect(other.scope == .mine && other.isCollapsed("all.done") && other.lastChannelId == nil)
-        again.clearFilters()
-        #expect(!again.hasFilters)
+        #expect(other.tabView == .list)
+        one.clearFilters()
+        #expect(!one.hasFilters)
+    }
+
+    @Test func filtersSavedByOlderBuildsAreDropped() {
+        let suite = "raft.tests.tasks.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(["todo"], forKey: "raft.tasks.srv-1.statuses")
+        defaults.set(["c1"], forKey: "raft.tasks.srv-1.channels")
+        defaults.set(["unassigned"], forKey: "raft.tasks.srv-1.assignees")
+        let prefs = TaskListPrefs(serverId: "srv-1", defaults: defaults)
+        #expect(!prefs.hasFilters)
+        #expect(defaults.object(forKey: "raft.tasks.srv-1.statuses") == nil)
+        #expect(defaults.object(forKey: "raft.tasks.srv-1.channels") == nil)
+        #expect(defaults.object(forKey: "raft.tasks.srv-1.assignees") == nil)
     }
 }
 

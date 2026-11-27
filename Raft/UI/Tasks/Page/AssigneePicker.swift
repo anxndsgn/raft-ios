@@ -11,13 +11,16 @@ enum AssigneeChoice: Hashable, Sendable {
 
 /// The Assignee sheet (42d): Assign to me / Unassigned, People A–Z, Agents A–Z, search.
 /// `.single` sets a task's assignee (task page): a tap sends at once and the sheet closes when
-/// `onPick` answers true (it stays after a 409, with the ticks refreshed). `.multi` picks filter
-/// values (WP2's Tasks filter): no "Assign to me", Unassigned is a toggle, Done closes.
+/// `onPick` answers true (it stays after a 409, with the ticks refreshed). `.multi` picks the
+/// filter bar's Assignee values (§15.12 §7): no "Assign to me", Unassigned first as a toggle,
+/// the glass Done at the bottom closes. `.creators` picks its Creator values: people and agents
+/// in one A–Z list, no Unassigned.
 struct AssigneePicker: View {
     enum Mode {
         /// `onPick` sends the write; true closes the sheet.
         case single(current: TaskActor?, onPick: @MainActor (AssigneeChoice) async -> Bool)
         case multi(selection: Binding<Set<AssigneeFilter>>)
+        case creators(selection: Binding<Set<AssigneeFilter>>)
     }
 
     /// The channel whose members are offered; nil = everyone on the server (the Tasks filter).
@@ -58,6 +61,19 @@ struct AssigneePicker: View {
 
     private var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var isSingle: Bool { if case .single = mode { true } else { false } }
+    private var isCreators: Bool { if case .creators = mode { true } else { false } }
+
+    private var searchPrompt: String {
+        switch mode {
+        case .single: L10n.t("ios_task_picker_search", "Search people and agents")
+        case .multi: TaskFilterStrings.searchAssignees
+        case .creators: TaskFilterStrings.searchCreators
+        }
+    }
+
+    private var title: String {
+        isCreators ? TaskFilterKind.creator.title : L10n.t("ios_task_fact_assignee", "Assignee")
+    }
 
     private var current: TaskActor? {
         if case .single(let current, _) = mode { return current }
@@ -91,20 +107,31 @@ struct AssigneePicker: View {
             .allowsHitTesting(sendingId == nil)
             .background(Color.raftCanvasWarm.ignoresSafeArea())
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button {
-                        dismiss()
-                    } label: {
-                        Label(L10n.t("ios_common_done", "Done"), systemImage: "checkmark")
+                if isSingle {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button {
+                            dismiss()
+                        } label: {
+                            Label(L10n.t("ios_common_done", "Done"), systemImage: "checkmark")
+                        }
+                        .tint(.raftPink)
+                        .accessibilityIdentifier("assignee-done")
                     }
-                    .tint(.raftPink)
-                    .accessibilityIdentifier("assignee-done")
+                }
+            }
+            .safeAreaBar(edge: .bottom, spacing: 0) {
+                // A filter sheet closes with the glass Done at the bottom (as Channel's).
+                if !isSingle {
+                    PrimaryButton(title: TaskListStrings.done) { dismiss() }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .accessibilityIdentifier("assignee-done")
                 }
             }
             .safeAreaBar(edge: .top, spacing: 0) {
                 SearchHeader(
                     text: $query,
-                    prompt: L10n.t("ios_task_picker_search", "Search people and agents"),
+                    prompt: searchPrompt,
                     focus: $searchFocused,
                     submit: {},
                     close: {
@@ -115,7 +142,7 @@ struct AssigneePicker: View {
                 )
                 .padding(.bottom, 12)
             }
-            .raftNavigationTitle(L10n.t("ios_task_fact_assignee", "Assignee"))
+            .raftNavigationTitle(title)
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
@@ -135,7 +162,7 @@ struct AssigneePicker: View {
     @ViewBuilder private var content: some View {
         let shownPeople = people.filter(matches)
         let shownAgents = agents.filter(matches)
-        let showsFixed = trimmed.isEmpty
+        let showsFixed = trimmed.isEmpty && !isCreators
         if showsFixed {
             RaftGroupCard {
                 if isSingle, !TaskAssigneeWrite.same(current, me) {
@@ -173,13 +200,22 @@ struct AssigneePicker: View {
                     .padding(.top, 32)
                     .accessibilityIdentifier("assignee-no-matches")
             }
-            if !shownPeople.isEmpty {
-                SectionHeader(title: L10n.t("ios_task_picker_people", "People"), count: shownPeople.count, top: showsFixed ? 20 : 4)
-                group(shownPeople)
-            }
-            if !shownAgents.isEmpty {
-                SectionHeader(title: L10n.t("ios_task_picker_agents", "Agents"), count: shownAgents.count, top: 20)
-                group(shownAgents)
+            if isCreators {
+                // Creators: people and agents together, A–Z.
+                let everyone = Self.sorted(shownPeople + shownAgents)
+                if !everyone.isEmpty {
+                    group(everyone)
+                        .padding(.top, 4)
+                }
+            } else {
+                if !shownPeople.isEmpty {
+                    SectionHeader(title: L10n.t("ios_task_picker_people", "People"), count: shownPeople.count, top: showsFixed ? 20 : 4)
+                    group(shownPeople)
+                }
+                if !shownAgents.isEmpty {
+                    SectionHeader(title: L10n.t("ios_task_picker_agents", "Agents"), count: shownAgents.count, top: 20)
+                    group(shownAgents)
+                }
             }
         }
     }
@@ -253,7 +289,7 @@ struct AssigneePicker: View {
         case .single(let current, _):
             if case .unassigned = choice { return current == nil }
             return false
-        case .multi(let selection):
+        case .multi(let selection), .creators(let selection):
             if case .unassigned = choice { return selection.wrappedValue.contains(.unassigned) }
             return false
         }
@@ -263,7 +299,7 @@ struct AssigneePicker: View {
         switch mode {
         case .single(let current, _):
             return TaskAssigneeWrite.same(current, candidate.actor)
-        case .multi(let selection):
+        case .multi(let selection), .creators(let selection):
             return selection.wrappedValue.contains(Self.filter(candidate.actor))
         }
     }
@@ -274,8 +310,8 @@ struct AssigneePicker: View {
         case .single(let current, _):
             guard let current else { return Self.unassignedId }
             return "\(current.isAgent ? "agent" : "user"):\(current.id)"
-        case .multi(let selection):
-            let all = people + agents
+        case .multi(let selection), .creators(let selection):
+            let all = isCreators ? Self.sorted(people + agents) : people + agents
             return all.first { selection.wrappedValue.contains(Self.filter($0.actor)) }?.id
         }
     }
@@ -295,7 +331,7 @@ struct AssigneePicker: View {
                 sendingId = nil
                 if close { dismiss() }
             }
-        case .multi(let selection):
+        case .multi(let selection), .creators(let selection):
             let value: AssigneeFilter
             switch choice {
             case .unassigned: value = .unassigned

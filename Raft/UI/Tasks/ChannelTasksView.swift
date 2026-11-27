@@ -1,9 +1,11 @@
 import SwiftUI
 
-/// A channel's task list (41), pushed from Channel info (`AppRoute.channelTasks`): the search
-/// field (client-side: `#12`, `12` or title words), then the status groups with Backlog, Done
-/// and Closed folded; rows leave out the channel. No scope and no filters. The plus opens the New
-/// task sheet locked to this channel.
+/// A channel's task list (41), pushed from the chat's ⋯ menu or Channel info
+/// (`AppRoute.channelTasks`): the search field (client-side: `#12`, `12` or title words) and the
+/// filter bar without Channel (client-side too), then the status groups with Backlog, Done and
+/// Closed folded — or the board, switched by the circle beside the plus (kept per server, apart
+/// from the Tasks tab's). Rows and cards leave out the channel. The filters last as long as the
+/// page; the sort is the Tasks tab's. The plus opens the New task sheet locked to this channel.
 struct ChannelTasksView: View {
     let channelId: String
 
@@ -15,10 +17,20 @@ struct ChannelTasksView: View {
     @State private var showsSkeleton = false
     @State private var newTask: NewTaskOrigin?
     @State private var rowActions = TaskRowActions()
+    @State private var filters = TaskFilters()
+    @State private var showsAssigneeFilter = false
+    @State private var showsCreatorFilter = false
+    /// The board's column while the page is open.
+    @State private var boardColumn: String?
 
     private var store: TaskStore { workspace.taskStore }
+    private var prefs: TaskListPrefs { store.prefs }
+    private var mode: TaskViewMode { prefs.channelView }
     private var result: TaskListResult { store.channel[channelId] ?? TaskListResult() }
     private var canWrite: Bool { store.canWrite(channelId: channelId) }
+    private var directMessage: DirectMessageChannel? {
+        workspace.channelList.directMessages.first { $0.id == channelId }
+    }
 
     /// The channel's name without `#` (from the channel list, else from its tasks).
     private var name: String {
@@ -26,22 +38,32 @@ struct ChannelTasksView: View {
         return store.tasks(result.ids).lazy.compactMap(\.channelName).first ?? ""
     }
 
+    /// "#ship-mobile"; a DM's peer by name.
+    private var place: String {
+        if let directMessage { return directMessage.peerDisplayName ?? directMessage.peerName }
+        return name.isEmpty ? "" : "#" + name
+    }
+
     var body: some View {
-        let groups = store.channelGroups(channelId, search: search)
-        ScrollView {
-            LazyVStack(spacing: 0) {
-                TaskSearchField(text: $search, focus: $searchFocused)
-                    .padding(.top, 6)
-                    .padding(.bottom, 16)
-                content(groups)
-                Color.clear.frame(height: 24)
+        ZStack {
+            if mode == .board {
+                boardPage
+                    .transition(.opacity)
+            } else {
+                listPage
+                    .transition(.opacity)
             }
         }
         .scrollDismissesKeyboard(.immediately)
         .background(Color.raftCanvasWarm.ignoresSafeArea())
-        .raftNavigationTitle(TaskListStrings.title, subtitle: name.isEmpty ? nil : "#" + name)
+        .raftNavigationTitle(TaskListStrings.title, subtitle: place.isEmpty ? nil : place)
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                TaskViewToggle(mode: Bindable(prefs).channelView, identifier: "channel-tasks-view-toggle")
+            }
             if canWrite {
+                // Two glass circles, not one shared capsule.
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         newTask = .channel(channelId)
@@ -56,7 +78,7 @@ struct ChannelTasksView: View {
             }
         }
         .refreshable { await store.loadChannel(channelId) }
-        .resolvesAvatars(workspace.directory, avatarNeeds(groups))
+        .resolvesAvatars(workspace.directory, avatarNeeds)
         .task { await store.loadChannel(channelId) }
         .task(id: result.phase == .loading) {
             showsSkeleton = false
@@ -70,10 +92,45 @@ struct ChannelTasksView: View {
                 model.openTask(task)
             }
         }
+        .sheet(isPresented: $showsAssigneeFilter) {
+            AssigneePicker(channelId: nil, mode: .multi(selection: actorSelection(\.assignees)))
+        }
+        .sheet(isPresented: $showsCreatorFilter) {
+            AssigneePicker(channelId: nil, mode: .creators(selection: actorSelection(\.creators)))
+        }
         .taskRowActions(rowActions)
     }
 
-    @ViewBuilder private func content(_ groups: [TaskGroup]) -> some View {
+    // MARK: Header
+
+    @ViewBuilder private var header: some View {
+        TaskSearchField(text: $search, focus: $searchFocused)
+            .padding(.top, 6)
+            .padding(.bottom, 12)
+        TaskFilterBar(
+            filters: $filters,
+            sort: Bindable(prefs).sort,
+            labels: TaskFilterLabels.live(workspace),
+            showsChannel: false,
+            open: openFilter
+        )
+        .padding(.bottom, 12)
+    }
+
+    // MARK: List
+
+    private var listPage: some View {
+        let groups = store.channelGroups(channelId, search: search, filters: filters)
+        return ScrollView {
+            LazyVStack(spacing: 0) {
+                header
+                listContent(groups)
+                Color.clear.frame(height: 24)
+            }
+        }
+    }
+
+    @ViewBuilder private func listContent(_ groups: [TaskGroup]) -> some View {
         switch result.phase {
         case .idle, .loading:
             if showsSkeleton {
@@ -81,28 +138,11 @@ struct ChannelTasksView: View {
                     .transition(.opacity)
             }
         case .failed:
-            LoadErrorView(title: TaskListStrings.loadError, top: 64) {
-                Task { await store.loadChannel(channelId) }
-            }
+            failure
         case .loaded:
-            if result.errorWhileLoaded != nil {
-                TaskLoadBanner {
-                    Task { await store.loadChannel(channelId) }
-                }
-                .padding(.bottom, 16)
-            }
+            banner
             if groups.isEmpty {
-                if result.ids.isEmpty {
-                    TaskNoneView(
-                        title: TaskListStrings.channelEmpty("#" + name),
-                        newTask: canWrite ? { newTask = .channel(channelId) } : nil
-                    )
-                } else {
-                    TaskNoMatchView {
-                        search = ""
-                        searchFocused = false
-                    }
-                }
+                empty
             } else {
                 ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
                     TaskGroupSection(group: group, context: .channel, actions: rowActions, showsChannel: false, top: index == 0 ? 0 : 24)
@@ -111,13 +151,101 @@ struct ChannelTasksView: View {
         }
     }
 
-    private func avatarNeeds(_ groups: [TaskGroup]) -> AvatarNeeds {
+    // MARK: Board
+
+    private var boardPage: some View {
+        let columns = store.channelBoardColumns(channelId, search: search, filters: filters)
+        let isEmpty = columns.allSatisfy(\.tasks.isEmpty)
+        return VStack(spacing: 0) {
+            header
+            switch result.phase {
+            case .loaded where !isEmpty:
+                VStack(spacing: 0) {
+                    banner
+                    TaskBoardView(columns: columns, actions: rowActions, showsChannel: false, position: $boardColumn)
+                }
+                .ignoresSafeArea(.container, edges: .bottom)
+            case .idle, .loading:
+                if showsSkeleton {
+                    TaskBoardSkeleton()
+                        .transition(.opacity)
+                        .ignoresSafeArea(.container, edges: .bottom)
+                } else {
+                    Color.clear
+                }
+            default:
+                ScrollView {
+                    VStack(spacing: 0) {
+                        if case .failed = result.phase {
+                            failure
+                        } else {
+                            banner
+                            empty
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.bottom, 24)
+                }
+            }
+        }
+    }
+
+    // MARK: States
+
+    private var failure: some View {
+        LoadErrorView(title: TaskListStrings.loadError, top: 64) {
+            Task { await store.loadChannel(channelId) }
+        }
+    }
+
+    @ViewBuilder private var banner: some View {
+        if result.errorWhileLoaded != nil {
+            TaskLoadBanner {
+                Task { await store.loadChannel(channelId) }
+            }
+            .padding(.bottom, 16)
+        }
+    }
+
+    @ViewBuilder private var empty: some View {
+        if result.ids.isEmpty {
+            TaskNoneView(
+                title: TaskListStrings.channelEmpty(place),
+                newTask: canWrite ? { newTask = .channel(channelId) } : nil
+            )
+        } else {
+            TaskNoMatchView {
+                search = ""
+                searchFocused = false
+                filters.clear()
+            }
+        }
+    }
+
+    // MARK: Filters
+
+    private func openFilter(_ kind: TaskFilterKind) {
+        searchFocused = false
+        switch kind {
+        case .status, .channel: break
+        case .assignee: showsAssigneeFilter = true
+        case .creator: showsCreatorFilter = true
+        }
+    }
+
+    private func actorSelection(_ path: WritableKeyPath<TaskFilters, [AssigneeFilter]>) -> Binding<Set<AssigneeFilter>> {
+        Binding {
+            Set(filters[keyPath: path])
+        } set: { selection in
+            filters[keyPath: path] = TasksView.mergeAssignees(filters[keyPath: path], selection)
+        }
+    }
+
+    private var avatarNeeds: AvatarNeeds {
         var needs = AvatarNeeds()
         needs.add(channel: channelId)
-        for group in groups {
-            for task in group.tasks {
-                if let assignee = task.assignee { needs.add(type: assignee.type, id: assignee.id) }
-            }
+        for task in store.channelTasks(channelId, search: search, filters: filters) {
+            if let assignee = task.assignee { needs.add(type: assignee.type, id: assignee.id) }
         }
         return needs
     }
