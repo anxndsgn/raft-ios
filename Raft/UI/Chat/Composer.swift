@@ -703,8 +703,8 @@ private struct ComposerGlass: ViewModifier {
 extension View {
     /// Keyboard down: 38pt from the screen's left, right and bottom edges (whatever the
     /// device's bottom safe area), so the concentric glass shares the display's corner centre.
-    /// Keyboard up: 10pt sides, 8pt above the keyboard. Driven by focus, which flips in the
-    /// keyboard's own transaction, so the width change rides the keyboard animation.
+    /// Keyboard up: 10pt sides, 8pt above the keyboard. Driven by the keyboard's notification,
+    /// on its own animation (`KeyboardPresence`), so the change rides the keyboard's move.
     ///
     /// The page holding the bar ignores the container's bottom safe area
     /// (`composerPageBottom()`), so the bar is measured from the screen's bottom edge, or from the
@@ -727,8 +727,8 @@ extension View {
 struct ComposerBarInsets: ViewModifier {
     let focused: Bool
     static let screenInset: CGFloat = 38
-    /// A software keyboard is on screen (its own safe area then carries the bar).
-    @State private var keyboardUp = false
+    static let keyboardGap: CGFloat = 8
+    static let keyboardSides: CGFloat = 10
 
     /// The window's bottom safe area (home indicator), without the keyboard.
     private var bottomSafeArea: CGFloat {
@@ -736,33 +736,28 @@ struct ComposerBarInsets: ViewModifier {
         return scene?.keyWindow?.safeAreaInsets.bottom ?? 0
     }
 
-    /// From the screen's bottom edge (keyboard down) or the keyboard's top.
-    private var bottom: CGFloat {
-        ComposerBarInsets.bottom(focused: focused, keyboardUp: keyboardUp, hardwareKeyboard: GCKeyboard.coalesced != nil, bottomSafeArea: bottomSafeArea)
-    }
-
-    /// Focused with a hardware keyboard: 8 above the home indicator. Focused before the software
-    /// keyboard's notification (the focus lands first): still the screen inset, so the bar and the
-    /// held list do not step 4pt one frame before the keyboard moves (XIN 5902 B).
-    static func bottom(focused: Bool, keyboardUp: Bool, hardwareKeyboard: Bool, bottomSafeArea: CGFloat) -> CGFloat {
-        guard focused else { return screenInset }
-        if keyboardUp { return 8 }
-        return hardwareKeyboard ? 8 + bottomSafeArea : screenInset
-    }
-
     func body(content: Content) -> some View {
+        let keyboardUp = KeyboardPresence.shared.up
+        let hardwareKeyboard = GCKeyboard.coalesced != nil
         content
-            .padding(.horizontal, focused ? 10 : Self.screenInset)
-            .padding(.bottom, bottom)
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
-                guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
-                      let screen = (note.object as? UIScreen) ?? UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.screen }).first
-                else { return }
-                keyboardUp = frame.height > 0 && frame.minY < screen.bounds.maxY
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-                keyboardUp = false
-            }
+            .padding(.horizontal, Self.sides(focused: focused, keyboardUp: keyboardUp, hardwareKeyboard: hardwareKeyboard))
+            .padding(.bottom, Self.bottom(focused: focused, keyboardUp: keyboardUp, hardwareKeyboard: hardwareKeyboard, bottomSafeArea: bottomSafeArea))
+    }
+
+    /// From the screen's bottom edge (keyboard down) or the keyboard's top (up). By the keyboard,
+    /// not by focus: a tap close drops the focus before the keyboard's notification (by focus,
+    /// the bar popped up 30pt before the keyboard moved), and the focus lands before an open's
+    /// (a 4pt step, XIN 5902 B).
+    ///
+    /// Focused with a hardware keyboard (no software keyboard): 8 above the home indicator.
+    static func bottom(focused: Bool, keyboardUp: Bool, hardwareKeyboard: Bool, bottomSafeArea: CGFloat) -> CGFloat {
+        if keyboardUp { return keyboardGap }
+        return focused && hardwareKeyboard ? keyboardGap + bottomSafeArea : screenInset
+    }
+
+    /// 10pt over the keyboard (or focused with a hardware keyboard), the screen inset at rest.
+    static func sides(focused: Bool, keyboardUp: Bool, hardwareKeyboard: Bool) -> CGFloat {
+        keyboardUp || (focused && hardwareKeyboard) ? keyboardSides : screenInset
     }
 }
 

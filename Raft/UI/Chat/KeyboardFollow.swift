@@ -1,5 +1,69 @@
+import Observation
 import QuartzCore
+import SwiftUI
 import UIKit
+
+/// Whether the software keyboard is up, for the composer bar's insets (`ComposerBarInsets`).
+///
+/// Set synchronously from the keyboard's will-change notification by `KeyboardMotion` (observed
+/// from launch, before SwiftUI's own keyboard avoidance), inside the keyboard's own animation:
+/// the bar's 8↔38 bottom and 10↔38 sides change on the keyboard's curve, from its first frame,
+/// alongside the keyboard's safe area that carries the bar (and the held list) up and down.
+///
+/// Not by focus (b7 acceptance): the focus flips a frame or more apart from the keyboard's
+/// notification. On a tap close it dropped first and the bar and the held list popped up 30pt
+/// before the keyboard moved; on an open the inset came a frame after it began, a 30pt dip.
+///
+/// (Laying the bar out from the keyboard's height frame by frame, by the app, kept the gap at 8
+/// but stuttered: the simulator laid the chat out at 30–40 frames a second, the list moved in
+/// 100–200pt steps between still frames, while the keyboard and the safe area's own animation
+/// run in the render server.)
+@MainActor @Observable
+final class KeyboardPresence {
+    static let shared = KeyboardPresence()
+    private(set) var up = false
+
+    /// A notification's move: up when its end frame is on screen, on the keyboard's animation.
+    func update(endTop: CGFloat, screenHeight: CGFloat, animation: Animation?) {
+        let up = Self.isUp(endTop: endTop, screenHeight: screenHeight)
+        guard up != self.up else { return }
+        if let animation {
+            withAnimation(animation) { self.up = up }
+        } else {
+            var still = Transaction(animation: nil)
+            still.disablesAnimations = true
+            withTransaction(still) { self.up = up }
+        }
+    }
+
+    /// The keyboard's timing as a SwiftUI animation: its spring (curve 7) with the same physics,
+    /// else its curve over its duration.
+    static func animation(_ timing: CAAnimation?, duration: TimeInterval) -> Animation {
+        if let spring = timing as? CASpringAnimation {
+            return .interpolatingSpring(mass: spring.mass, stiffness: spring.stiffness, damping: spring.damping, initialVelocity: spring.initialVelocity)
+        }
+        if let function = (timing as? CABasicAnimation)?.timingFunction {
+            var c1: [Float] = [0, 0], c2: [Float] = [0, 0]
+            function.getControlPoint(at: 1, values: &c1)
+            function.getControlPoint(at: 2, values: &c2)
+            return .timingCurve(Double(c1[0]), Double(c1[1]), Double(c2[0]), Double(c2[1]), duration: duration)
+        }
+        return .easeInOut(duration: duration)
+    }
+
+    /// Whether a finger still moves `scrollView` (its pan began or changed). At the release
+    /// notification of a drag's dismissal the pan has ended, though the scroll view may still
+    /// report tracking for that turn.
+    static func fingerDown(on scrollView: UIScrollView) -> Bool {
+        let state = scrollView.panGestureRecognizer.state
+        return state == .began || state == .changed
+    }
+
+    /// Up when its end frame's top is on screen (an empty end frame: gone).
+    nonisolated static func isUp(endTop: CGFloat, screenHeight: CGFloat) -> Bool {
+        endTop > 0 && endTop < screenHeight - 0.5
+    }
+}
 
 /// The software keyboard's current move (b7, XIN 5902 B), from its will-change notification.
 ///
@@ -71,10 +135,12 @@ final class KeyboardMotion {
     private func began(beginTop: CGFloat, endTop: CGFloat, duration: TimeInterval, curve: Int) {
         // The first move's begin frame can be empty (zero): the keyboard comes from off screen.
         let screen = UIScreen.main.bounds.height
+        let timing = duration > 0 ? Self.timing(duration: duration, curve: curve) : nil
+        KeyboardPresence.shared.update(endTop: endTop, screenHeight: screen, animation: duration > 0 ? KeyboardPresence.animation(timing, duration: duration) : nil)
         let from = lastTop ?? (beginTop > 0 ? beginTop : screen)
         lastTop = endTop
         guard duration > 0, abs(from - endTop) >= 0.5 else { return }
-        let move = Move(start: CACurrentMediaTime(), duration: duration, curve: curve, fromTop: from, toTop: endTop, timing: Self.timing(duration: duration, curve: curve))
+        let move = Move(start: CACurrentMediaTime(), duration: duration, curve: curve, fromTop: from, toTop: endTop, timing: timing)
         self.move = move
         StreamLog.note("keyboard move \(String(format: "%.1f→%.1f", from, endTop)) dur \(duration) curve \(curve) timing \(move.timing.map { String(describing: type(of: $0)) } ?? "none")")
         for listener in listeners.values { listener(move) }
@@ -234,6 +300,8 @@ final class KeyboardScrollFollower {
     private static let strips = false
     #endif
     private static let keyPrefix = "raft.keyboardFollow."
+    /// The follower's own change (`shift`): not observed as another writer's.
+    private var shifting = false
 
     func attach(_ scrollView: UIScrollView) {
         guard self.scrollView !== scrollView || observation == nil else { return }
@@ -269,7 +337,7 @@ final class KeyboardScrollFollower {
     }
 
     private func offsetChanged(old: CGFloat, new: CGFloat) {
-        guard old != new, let scrollView else { return }
+        guard old != new, !shifting, let scrollView else { return }
         guard !scrollView.isTracking, !scrollView.isDecelerating else {
             cancel()
             return
@@ -310,6 +378,40 @@ final class KeyboardScrollFollower {
             StreamLog.note(String(format: "keyboard offset %.1f→%.1f not followed (animated %d touched %d keys %@)", old, new, animated ? 1 : 0, touched ? 1 : 0, systemKeys.joined(separator: ",")))
             return
         }
+        draw(delta: delta, along: move, old: old, new: new)
+    }
+
+    /// Moves the offset by `delta` now (0: only stops a drag's momentum), in a UIKit animation
+    /// on the keyboard's own curve over the rest of its `move`.
+    ///
+    /// Not drawn as this follower's additive drawing (`draw`): the release's own bounds
+    /// animations (the keyboard's safe area, the composer folding as the focus goes) are UIKit's,
+    /// and over an additive drawing of ours the list was drawn 60pt past both ends for a frame.
+    func shift(by delta: CGFloat, along move: KeyboardMotion.Move) {
+        guard let scrollView else { return }
+        let step = abs(delta) >= 0.5 ? delta : 0
+        let target = CGPoint(x: scrollView.contentOffset.x, y: scrollView.contentOffset.y + step)
+        shifting = true
+        // Stops the momentum where it is, first.
+        scrollView.setContentOffset(scrollView.contentOffset, animated: false)
+        let remaining = move.remaining(at: CACurrentMediaTime())
+        if step != 0, remaining > 0.02 {
+            UIView.animate(withDuration: remaining, delay: 0, options: [UIView.AnimationOptions(rawValue: UInt(move.curve) << 16), .beginFromCurrentState, .allowUserInteraction]) {
+                scrollView.contentOffset = target
+            }
+        } else {
+            scrollView.contentOffset = target
+        }
+        shifting = false
+        StreamLog.note(String(format: "keyboard shift %.1f along the keyboard over %.3fs", step, remaining))
+    }
+
+    /// Draws an offset change just made (`delta`: new − old) along the rest of the keyboard's
+    /// `move`, from where the list was drawn: the offset, the layout and every reading are the new
+    /// ones at once.
+    func draw(delta: CGFloat, along move: KeyboardMotion.Move, old: CGFloat? = nil, new: CGFloat? = nil) {
+        guard let scrollView, abs(delta) >= 0.5 else { return }
+        let now = CACurrentMediaTime()
         // On the keyboard's own clock: begun when it began, with its duration and curve, from
         // where the list is drawn now.
         // A step in the move's own turn (the usual one) begins with it, at this commit: where
@@ -331,6 +433,8 @@ final class KeyboardScrollFollower {
             animation = basic
             curve = .bezier(CGPoint(x: CGFloat(c1[0]), y: CGFloat(c1[1])), CGPoint(x: CGFloat(c2[0]), y: CGFloat(c2[1])), duration: move.duration)
         }
+        let old = old ?? scrollView.contentOffset.y - delta
+        let new = new ?? scrollView.contentOffset.y
         guard let from = KeyboardFollow.additiveStart(delta: delta, done: KeyboardFollow.progress(curve, elapsed: elapsed)) else {
             StreamLog.note(String(format: "keyboard offset %.1f→%.1f at the move's end: not followed", old, new))
             return

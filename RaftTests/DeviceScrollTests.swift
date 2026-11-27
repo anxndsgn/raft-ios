@@ -1,6 +1,7 @@
 import CoreGraphics
 import QuartzCore
 import Testing
+import SwiftUI
 @testable import Raft
 
 /// The last check of a held stream, on the scroll view itself (`ViewportGuard`, XIN 5902 A: #all
@@ -248,15 +249,63 @@ struct KeyboardFollowTests {
     }
 }
 
-/// The composer's bottom inset around the keyboard (§2.8; XIN 5902 B: a 4pt step on focus).
+/// The composer's bottom inset around the keyboard (§2.8; XIN 5902 B: a 4pt step on focus; b7
+/// acceptance: a 30pt pop before a tap close, a 30pt dip before an open).
 struct ComposerBarInsetsTests {
     @Test func focusBeforeTheKeyboardKeepsTheScreenInset() {
         #expect(ComposerBarInsets.bottom(focused: false, keyboardUp: false, hardwareKeyboard: false, bottomSafeArea: 34) == 38)
         #expect(ComposerBarInsets.bottom(focused: true, keyboardUp: false, hardwareKeyboard: false, bottomSafeArea: 34) == 38)
-        #expect(ComposerBarInsets.bottom(focused: true, keyboardUp: true, hardwareKeyboard: false, bottomSafeArea: 34) == 8)
+        #expect(ComposerBarInsets.sides(focused: true, keyboardUp: false, hardwareKeyboard: false) == 38)
+    }
+
+    /// Up: 8 above the keyboard and 10pt sides, focused or not (a tap close drops the focus
+    /// first; by focus the bar popped up 30pt before the keyboard moved).
+    @Test func whileTheKeyboardIsUpItSitsEightAboveIt() {
+        for focused in [true, false] {
+            #expect(ComposerBarInsets.bottom(focused: focused, keyboardUp: true, hardwareKeyboard: false, bottomSafeArea: 34) == 8)
+            #expect(ComposerBarInsets.sides(focused: focused, keyboardUp: true, hardwareKeyboard: false) == 10)
+        }
     }
 
     @Test func aHardwareKeyboardSitsAboveTheHomeIndicator() {
         #expect(ComposerBarInsets.bottom(focused: true, keyboardUp: false, hardwareKeyboard: true, bottomSafeArea: 34) == 42)
+        #expect(ComposerBarInsets.sides(focused: true, keyboardUp: false, hardwareKeyboard: true) == 10)
+        #expect(ComposerBarInsets.sides(focused: false, keyboardUp: false, hardwareKeyboard: true) == 38)
+        #expect(ComposerBarInsets.bottom(focused: false, keyboardUp: false, hardwareKeyboard: true, bottomSafeArea: 34) == 38)
+    }
+
+    /// The keyboard's end frame: on screen is up; at or past the bottom, or empty, is gone.
+    @Test func keyboardPresenceFromTheEndFrame() {
+        #expect(KeyboardPresence.isUp(endTop: 610, screenHeight: 956))
+        #expect(!KeyboardPresence.isUp(endTop: 956, screenHeight: 956))
+        #expect(!KeyboardPresence.isUp(endTop: 0, screenHeight: 956))
+        #expect(KeyboardPresence.isUp(endTop: 900, screenHeight: 956))
+        #expect(!KeyboardPresence.isUp(endTop: 1200, screenHeight: 956))
+    }
+
+    /// The keyboard's spring as the bar's animation: the same physics.
+    @MainActor @Test func theBarChangesOnTheKeyboardsSpring() {
+        let spring = CASpringAnimation()
+        spring.mass = 3; spring.stiffness = 1000; spring.damping = 500
+        #expect(KeyboardPresence.animation(spring, duration: 0.38) == .interpolatingSpring(mass: 3, stiffness: 1000, damping: 500, initialVelocity: 0))
+    }
+}
+
+/// The thread's first open (b7 acceptance: a blank page and a spinner for ~220ms).
+struct ThreadOpeningTests {
+    @Test func theParentShowsWhileAShortThreadLoads() {
+        #expect(ThreadView.showsParentWhileLoading(phase: .loading, parentKnown: true, opensAtReply: false, expectedReplies: 2))
+        #expect(ThreadView.showsParentWhileLoading(phase: .idle, parentKnown: true, opensAtReply: false, expectedReplies: 4))
+        #expect(ThreadView.showsParentWhileLoading(phase: .loading, parentKnown: true, opensAtReply: false, expectedReplies: 0))
+    }
+
+    /// Opening on its newest replies or at a reply, it is hidden until laid out there; with no
+    /// parent held there is nothing to show yet; loaded or failed is the page itself.
+    @Test func otherwiseTheSpinnerStays() {
+        #expect(!ThreadView.showsParentWhileLoading(phase: .loading, parentKnown: true, opensAtReply: false, expectedReplies: 5))
+        #expect(!ThreadView.showsParentWhileLoading(phase: .loading, parentKnown: true, opensAtReply: true, expectedReplies: 2))
+        #expect(!ThreadView.showsParentWhileLoading(phase: .loading, parentKnown: false, opensAtReply: false, expectedReplies: 2))
+        #expect(!ThreadView.showsParentWhileLoading(phase: .loaded, parentKnown: true, opensAtReply: false, expectedReplies: 2))
+        #expect(!ThreadView.showsParentWhileLoading(phase: .failed("x"), parentKnown: true, opensAtReply: false, expectedReplies: 2))
     }
 }
