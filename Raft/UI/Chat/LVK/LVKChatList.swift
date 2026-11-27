@@ -3,7 +3,7 @@ import Litext
 import SwiftUI
 import UIKit
 
-// MARK: ListViewKit stream (spike, #all only)
+// MARK: ListViewKit stream (every channel, build 8)
 //
 // The channel's messages in a ListViewKit `ListView` instead of the SwiftUI `LazyVStack`
 // (`LVKSwitch`). Rows are the SwiftUI rows (`MessageRowView` and friends) hosted one per list

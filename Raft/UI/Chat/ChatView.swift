@@ -499,7 +499,7 @@ struct ChatView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     /// A task page whose discussion is short: it opens at the top, the head in view (§15.5).
     @State private var opensAtTop: Bool
-    /// The ListViewKit spike's handle on its list (`LVKSwitch`: #all with `RAFT_LVK=1`).
+    /// The ListViewKit list's handle (`LVKSwitch`: every channel).
     @State private var lvk = LVKChatController()
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(MessageTextSize.storageKey) private var messageTextSize: MessageTextSize = defaultMessageTextSize
@@ -1679,8 +1679,8 @@ struct ChatView: View {
 
     // MARK: ListViewKit stream (spike)
 
-    /// #all with `RAFT_LVK=1` (Debug): the stream is the ListViewKit list (`LVKChatList`).
-    private var usesLVK: Bool { task == nil && LVKSwitch.applies(kind: store.kind, title: store.title) }
+    /// Every channel (`LVKSwitch`): the stream is the ListViewKit list (`LVKChatList`).
+    private var usesLVK: Bool { task == nil && LVKSwitch.applies(kind: store.kind) }
 
     /// The stream as a ListViewKit list, the composer its bottom bar as for the scroll view:
     /// the list's frame ends on the composer and moves with the keyboard's safe area.
