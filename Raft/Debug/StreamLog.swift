@@ -6,8 +6,8 @@ import UIKit
 /// environment (`simulator launch … --env RAFT_STREAM_LOG=1`): the geometry, the corrections and
 /// who made them, the keyboard, the scroll view's real offset. Off, it costs one Bool test.
 enum StreamLog {
-    static let enabled = ProcessInfo.processInfo.environment["RAFT_STREAM_LOG"] == "1"
 #if DEBUG
+    static let enabled = ProcessInfo.processInfo.environment["RAFT_STREAM_LOG"] == "1"
     /// Debug: milliseconds after the stream joins the window when its scroll view is put past
     /// its content (`RAFT_INJECT_PAST_END=<ms>`), the state a device push left it in (XIN 5902 A).
     static let injectPastEnd = ProcessInfo.processInfo.environment["RAFT_INJECT_PAST_END"].flatMap(Int.init)
@@ -19,6 +19,8 @@ enum StreamLog {
     /// `RAFT_KEYBOARD_STRIP=1` (the device's unanimated keyboard step) in the simulator.
     static let keyboardFollowOff = ProcessInfo.processInfo.environment["RAFT_KEYBOARD_FOLLOW"] == "0"
 #else
+    /// Release builds never log the stream (no environment read).
+    static let enabled = false
     static let injectPastEnd: Int? = nil
     static let injectMutes = false
     static let muted = false
@@ -52,7 +54,9 @@ final class StreamFrameSampler: NSObject {
     private var link: CADisplayLink?
     private var last = ""
 
+    /// Debug builds only; a no-op in Release.
     func watch(_ scrollView: UIScrollView) {
+        #if DEBUG
         guard StreamLog.enabled else { return }
         self.scrollView = scrollView
         if link == nil {
@@ -60,8 +64,10 @@ final class StreamFrameSampler: NSObject {
             link.add(to: .main, forMode: .common)
             self.link = link
         }
+        #endif
     }
 
+    #if DEBUG
     @objc private func tick() {
         guard let scrollView, scrollView.window != nil else { return }
         let shown = scrollView.layer.presentation()?.bounds.origin.y ?? scrollView.contentOffset.y
@@ -70,4 +76,5 @@ final class StreamFrameSampler: NSObject {
         last = line
         StreamLog.note(line)
     }
+    #endif
 }
