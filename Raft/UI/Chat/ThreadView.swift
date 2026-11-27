@@ -64,6 +64,67 @@ struct ThreadView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The floating glass title's bottom + 8 (`floatingGlassHeader`): the replies start under it.
     @State private var headerInset: CGFloat = 0
+    /// The ListViewKit list's handle (`LVKSwitch`: threads too, build 9).
+    @State private var lvk = LVKChatController()
+    /// Where the ListViewKit list opens (`opening`), decided once the replies are in; until then
+    /// it shows nothing, or (`showsParentWhileLoading`) the parent at its top.
+    @State private var lvkPhase: LVKOpenPhase = .pending
+    @State private var lvkOpensAtTop = true
+    @State private var lvkLanding: LVKLanding?
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @AppStorage(MessageTextSize.storageKey) private var messageTextSize: MessageTextSize = defaultMessageTextSize
+
+    init(store: ThreadStore) {
+        self.store = store
+        guard LVKSwitch.applies(.thread) else { return }
+        if store.phase == .loaded, !store.opensAtReply {
+            // Held from an earlier visit, its replies in, opened for no reply: the list opens
+            // laid out from the first frame of the push (nothing to wait for). An earlier
+            // visit's reply (flashed then) is not landed on again.
+            let opening = Self.lvkOpening(replies: store.replies, focused: false)
+            _lvkPhase = State(initialValue: .open)
+            _lvkOpensAtTop = State(initialValue: opening != .end)
+            if case .row(let landing) = opening { _lvkLanding = State(initialValue: landing) }
+        } else if Self.showsParentWhileLoading(phase: store.phase, parentKnown: store.parent != nil, opensAtReply: store.opensAtReply, expectedReplies: store.parent?.threadSummary?.replyCount ?? 0) {
+            _lvkPhase = State(initialValue: .early)
+        }
+    }
+
+    /// The ListViewKit list's opening, as the SwiftUI thread's (`scrollToStart`).
+    enum LVKOpenPhase {
+        /// Not decided: no rows yet.
+        case pending
+        /// The parent shown at the top while the replies load (`showsParentWhileLoading`); placed
+        /// once they are in (`lvkOpen`).
+        case early
+        case open
+    }
+
+    /// Where a thread opens (§3-16): at the reply it is opened for (search, Activity), centred
+    /// and flashed; at its first unread reply when that is not the first, at the top; on its
+    /// newest replies when it has more than `repliesOpeningAtTop`; else at its top, the parent.
+    enum LVKOpening: Equatable {
+        case top
+        case end
+        case row(LVKLanding)
+    }
+
+    static func lvkOpening(focusMessageId: String?, messages: [Message], unreadMarkerSeq: Int64?, entryId: (String) -> String) -> LVKOpening {
+        if let focus = focusMessageId { return .row(LVKLanding(id: entryId(focus), placement: .middle)) }
+        if let marker = unreadMarkerSeq, let first = messages.first(where: { ($0.seq ?? 0) > marker }), first.id != messages.first?.id {
+            return .row(LVKLanding(id: entryId(first.id), placement: .top))
+        }
+        return messages.count > repliesOpeningAtTop ? .end : .top
+    }
+
+    private static func lvkOpening(replies: ConversationStore?, focused: Bool = true) -> LVKOpening {
+        guard let replies, !replies.messages.isEmpty else { return .top }
+        let entries = ChatTimeline.entries(messages: replies.messages, pending: replies.pending, currentUserId: replies.currentUserId, localSends: replies.localSendIds)
+        return lvkOpening(focusMessageId: focused ? replies.focusMessageId : nil, messages: replies.messages, unreadMarkerSeq: replies.unreadMarkerSeq) { entries.entryId(forMessage: $0) }
+    }
+
+    private var usesLVK: Bool { LVKSwitch.applies(.thread) }
 
     private var replies: ConversationStore? { store.replies }
 
@@ -139,7 +200,17 @@ struct ThreadView: View {
         .accessibilityIdentifier("thread-follow")
     }
 
-    var body: some View {
+    /// The replies' stream: the ListViewKit list (`LVKSwitch`), or with `RAFT_LVK=0` (Debug) the
+    /// SwiftUI scroll view.
+    @ViewBuilder private var stream: some View {
+        if usesLVK {
+            lvkStream
+        } else {
+            scrollStream
+        }
+    }
+
+    private var scrollStream: some View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 content
@@ -221,6 +292,201 @@ struct ThreadView: View {
             }
         }
         .onChange(of: edges.nearTop) { loadOlderIfNeeded() }
+    }
+
+    // MARK: ListViewKit stream
+
+    /// The replies as a ListViewKit list (`LVKChatStream`), the composer its bottom bar as for
+    /// the scroll view. The parent and the reply count are its first rows; it opens at its top
+    /// there, on its newest replies, or on a reply (`LVKOpening`), once the replies are in.
+    private var lvkStream: some View {
+        LVKChatStream(
+            items: lvkItems,
+            topInset: headerInset,
+            hasOlder: store.phase == .loaded && replies?.phase == .loaded && replies?.hasOlder == true,
+            styleKey: "\(colorScheme)|\(typeSize)|\(messageTextSize.rawValue)",
+            controller: lvk,
+            landOn: lvkLanding,
+            opensAtTop: lvkOpensAtTop,
+            render: { lvkRow($0) },
+            onNearTop: { lvkLoadOlder() },
+            onTap: {
+                if composer.mentionQuery != nil { composer.dismissedQuery = composer.mentionQuery }
+                composerFocused = false
+            },
+            onPinned: { pinned in if holdsBottom != pinned { holdsBottom = pinned } },
+            onFarFromEnd: { far in if farFromEnd != far { farFromEnd = far } },
+            onLanded: { id in
+                // Opened for a reply (search, Activity): shown with the highlight on, as the
+                // SwiftUI thread's landing. Not the first unread reply (scrolled to, as before).
+                guard let id, lvkLanding?.placement == .middle else { return }
+                interactions.flash(id)
+                focusedEntry = id
+            }
+        )
+        .overlay(alignment: .top) { lvkPhaseState }
+        .jumpToLatest(shown: (farFromEnd || replies?.isDetached == true) && store.phase == .loaded) {
+            Task {
+                if let replies, replies.isDetached {
+                    // A reply's window away from the newest (opened at it): the newest page
+                    // replaces it, on its end once it is in.
+                    await replies.jumpToLatest()
+                    lvk.nextUpdate = .end(animated: false)
+                } else {
+                    lvk.scrollToBottom(animated: true)
+                }
+            }
+        }
+        .safeAreaBar(edge: .bottom) {
+            composerBar
+        }
+        .composerPageBottom()
+    }
+
+    /// The parent's row id in the list.
+    static let lvkParentId = "thread.parent"
+
+    /// The rows: the parent and its reply count (headers), a spinner while the replies load, the
+    /// older page's spinner, the replies and typing rows (`streamItems`), then the replies sent
+    /// while the thread is created. None until the opening is decided (`lvkPhase`) but the
+    /// parent shown while the replies load (`showsParentWhileLoading`).
+    private var lvkItems: [LVKChatItem] {
+        guard lvkPhase != .pending else { return [] }
+        if case .failed = store.phase { return [] }
+        var items: [LVKChatItem] = []
+        if let parent = store.parent {
+            let row = ChatRows.row(parent, directory: workspace.directory, currentUserId: workspace.currentUserId, thread: nil)
+            items.append(LVKChatItem(id: Self.lvkParentId, kind: .header("parent"), row: row))
+        }
+        items.append(LVKChatItem(id: "thread.count", kind: .header("count|\(countText)")))
+        if store.phase != .loaded || lvkPhase == .early {
+            // Shown early: the replies join with the opening's placement (`lvkOpen`).
+            items.append(LVKChatItem(id: "thread.loading", kind: .header("loading")))
+        } else if let replies {
+            if replies.isLoadingOlder { items.append(LVKChatItem(id: "lvk.older", kind: .loadingOlder)) }
+            let entries = replyEntries(messages: replies.messages, pending: replies.pending)
+            let firstId = entries.first?.id
+            for item in streamItems(entries, replies: replies) {
+                if TypingHandoff.isTypingId(item.id) {
+                    items.append(LVKChatItem(id: item.id, kind: .typing(agentId: item.slot?.agentId, entry: item.entry), row: item.entry.flatMap { replyRow($0)?.row }, first: item.entry?.id == firstId))
+                } else if let entry = item.entry {
+                    items.append(LVKChatItem(id: item.id, kind: .entry(entry), row: replyRow(entry)?.row, highlighted: interactions.highlightedId == entry.id, first: entry.id == firstId))
+                }
+            }
+        }
+        // Replies sent while the thread is being created (it has no store yet).
+        if !store.pendingBeforeThread.isEmpty {
+            let entries = replyEntries(messages: [], pending: store.pendingBeforeThread, early: true)
+            for entry in entries {
+                items.append(LVKChatItem(id: entry.id, kind: .entry(entry), row: replyRow(entry)?.row, first: entry.id == entries.first?.id))
+            }
+        }
+        return items
+    }
+
+    private func lvkRow(_ item: LVKChatItem) -> AnyView {
+        switch item.kind {
+        case .entry(let entry):
+            AnyView(entryView(entry, first: item.first))
+        case .typing(let agentId, let entry):
+            AnyView(typingItem(
+                StreamItem(id: item.id, entry: entry, slot: agentId.map { TypingHandoff.Slot(agentId: $0, id: item.id) }),
+                entries: replies.map { replyEntries(messages: $0.messages, pending: $0.pending) } ?? []
+            ))
+        case .loadingOlder:
+            AnyView(LoadingOlderRow())
+        case .header(let key):
+            lvkHeader(key)
+        }
+    }
+
+    /// The parent, the reply count and the replies' spinner, as the SwiftUI stream draws them
+    /// (`content`).
+    private func lvkHeader(_ key: String) -> AnyView {
+        if key == "parent" {
+            guard let parent = store.parent else { return AnyView(EmptyView()) }
+            let row = ChatRows.row(parent, directory: workspace.directory, currentUserId: workspace.currentUserId, thread: nil)
+            return AnyView(
+                MessageRowView(row: row, context: context, showsAddReaction: !isPreview, interactive: !parent.isDeleted, actions: parentActions(row, parent))
+                    .padding(.top, 12)
+            )
+        }
+        if key == "loading" {
+            return AnyView(
+                ProgressView()
+                    .tint(.raftTextSecondary)
+                    .padding(.top, 8)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityLabel(Text(L10n.t("ios_loading", "Loading")))
+            )
+        }
+        // "count|N replies".
+        return AnyView(
+            DateLine(text: countText, strong: true)
+                .padding(.vertical, 16)
+                .contentTransition(.numericText())
+        )
+    }
+
+    /// Loading with nothing to show yet, or the load failed: over the (empty) list.
+    @ViewBuilder private var lvkPhaseState: some View {
+        switch store.phase {
+        case .idle, .loading:
+            if lvkPhase == .pending {
+                ProgressView()
+                    .tint(.raftTextSecondary)
+                    .padding(.top, 120 + headerInset)
+                    .accessibilityLabel(Text(L10n.t("ios_loading", "Loading")))
+            }
+        case .failed:
+            LoadErrorView(title: L10n.t("ios_thread_error_load", "Could not load this thread"), top: 72 + headerInset) {
+                Task { await store.start() }
+            }
+        case .loaded:
+            EmptyView()
+        }
+    }
+
+    /// Near the top: the older page (the list keeps the replies on screen as it comes in).
+    private func lvkLoadOlder() {
+        guard let replies, replies.phase == .loaded, replies.hasOlder, !replies.isLoadingOlder, !holdingForOlder else { return }
+        holdingForOlder = true
+        Task {
+            await replies.loadOlder()
+            try? await Task.sleep(for: .milliseconds(250))
+            holdingForOlder = false
+        }
+    }
+
+    /// The replies are in (`start()` has run): the list opens where `lvkOpening` says. Shown
+    /// early at its top (the parent while they loaded), it is put there with the replies'
+    /// rows, unless a finger has moved it since (`LVKChatController.Settle.row`).
+    private func lvkOpen() {
+        guard store.phase == .loaded, lvkPhase != .open else { return }
+        let opening = Self.lvkOpening(replies: replies)
+        StreamLog.note("thread lvk opening \(opening) (phase \(lvkPhase), \(replies?.messages.count ?? 0) replies)")
+        switch lvkPhase {
+        case .open:
+            return
+        case .early:
+            switch opening {
+            case .top:
+                break
+            case .end:
+                lvkOpensAtTop = false
+                lvk.nextUpdate = .end(animated: false)
+            case .row(let landing):
+                lvk.nextUpdate = .row(landing)
+            }
+        case .pending:
+            lvkOpensAtTop = opening != .end
+            if case .row(let landing) = opening { lvkLanding = landing }
+        }
+        lvkPhase = .open
+    }
+
+    var body: some View {
+        stream
         .background(Color.raftCanvas.ignoresSafeArea())
         .raftNavigationTitle(L10n.t("thread_reply_title", "Thread"), subtitle: subtitle, topInset: $headerInset) {
             if !isPreview { followButton.buttonStyle(FloatingHeaderButtonStyle()) }
@@ -249,7 +515,15 @@ struct ThreadView: View {
         .task {
             await store.start()
             replies?.isVisible = scenePhase == .active
-            await scrollToStart()
+            if usesLVK {
+                lvkOpen()
+            } else {
+                await scrollToStart()
+            }
+        }
+        .onChange(of: store.phase) { _, phase in
+            // Loaded after a failed load's retry (the first `start()` is followed by `.task`).
+            if usesLVK, phase == .loaded { lvkOpen() }
         }
         .task(id: replies?.messages.isEmpty == false) {
             guard replies?.messages.isEmpty == false, !revealed else { return }
@@ -261,7 +535,17 @@ struct ThreadView: View {
         .onAppear {
             replies?.isVisible = scenePhase == .active
             keyboard.follows = holdsBottom && !landing
-            KeyboardMotion.shared.listen(keyboard.listener) { move in keyboardMoveBegan(move) }
+            KeyboardMotion.shared.listen(keyboard.listener) { move in
+                if usesLVK {
+                    // A swipe on the list took the keyboard: the focus goes with it, on the
+                    // keyboard's animation (as the channel's). The list follows by itself.
+                    if !move.rises, composerFocused, lvk.draggedRecently {
+                        withAnimation(KeyboardPresence.animation(move.timing, duration: move.duration)) { composerFocused = false }
+                    }
+                    return
+                }
+                keyboardMoveBegan(move)
+            }
             if let scrollView = keyboard.scrollView, !keyboard.follower.isAttached { keyboard.follower.attach(scrollView) }
         }
         .onDisappear {
@@ -271,6 +555,13 @@ struct ThreadView: View {
         }
         .onChange(of: holdsBottom && !landing) { _, follows in keyboard.follows = follows }
         .onChange(of: composerFocused) { _, focused in
+            if usesLVK {
+                // Writing begins: the end held when it is in view or nearly (`holdEndForWriting`),
+                // carried up with the composer inside the keyboard's resize. A thread opened at
+                // its top is never moved ahead of the keyboard (b7 final4: 215–257pt in a frame).
+                if focused { lvk.holdEndForWriting(reach: Self.writingReach) }
+                return
+            }
             if focused { holdWhileWriting() } else { keyboard.awaitsRise = false }
         }
         .onChange(of: scenePhase) { _, phase in replies?.isVisible = phase == .active }
@@ -687,6 +978,43 @@ struct ThreadView: View {
         }
         let files = draft.localAttachments()
         sendTick += 1
+        if usesLVK {
+            // The ListViewKit list: the row is appended (`ListView.append`) and the list springs
+            // to its end; the composer collapses on S meanwhile (as `ChatView.send`). Away from
+            // the newest replies (opened at one, a window around it), the newest page comes in
+            // first and the list is put on its end at once.
+            let away = replies?.isDetached == true
+            if !away { lvk.revealsNextUpdate = true }
+            var sent: String?
+            var still = Transaction(animation: nil)
+            still.disablesAnimations = true
+            withTransaction(still) {
+                sent = store.enqueueReply(
+                    draft.text,
+                    mentions: draft.resolvedMentions,
+                    hasAttachments: !draft.attachments.isEmpty,
+                    attachmentNames: draft.attachments.map(\.filename),
+                    attachments: files
+                )
+            }
+            withAnimation(.raftSend) { draft.sent = true }
+            retire(draft)
+            guard let randomId = sent else {
+                lvk.nextUpdate = nil
+                return
+            }
+            Task {
+                if away, let replies {
+                    await replies.jumpToLatest()
+                    lvk.nextUpdate = .end(animated: false)
+                }
+                await draft.waitForUploads()
+                draft.aliasUploads()
+                await store.deliverReply(randomId, attachmentIds: draft.uploadedIds)
+                replies?.isVisible = scenePhase == .active
+            }
+            return
+        }
         // The row shows on the tap, marked as sending; thread creation, uploads and the request
         // follow. One S transaction (send-flow b6 #5), as in `ChatView.send`.
         var sent: String?
@@ -700,15 +1028,7 @@ struct ThreadView: View {
                 attachments: files
             )
         }
-        // As `ChatView.retire`: a new model once the collapse has run (#13).
-        Task { @MainActor in
-            let text = draft.text
-            try? await Task.sleep(for: ComposerModel.retiresAfterCommit)
-            guard composer === draft else { return }
-            var still = Transaction(animation: nil)
-            still.disablesAnimations = true
-            withTransaction(still) { composer = draft.successor(sentText: text) }
-        }
+        retire(draft)
         guard let randomId = sent else { return }
         Task {
             await revealLatest()
@@ -717,6 +1037,18 @@ struct ThreadView: View {
             await store.deliverReply(randomId, attachmentIds: draft.uploadedIds)
             replies?.isVisible = scenePhase == .active
             await revealLatest()
+        }
+    }
+
+    /// As `ChatView.retire`: a new model once the collapse has run (#13).
+    private func retire(_ draft: ComposerModel) {
+        Task { @MainActor in
+            let text = draft.text
+            try? await Task.sleep(for: ComposerModel.retiresAfterCommit)
+            guard composer === draft else { return }
+            var still = Transaction(animation: nil)
+            still.disablesAnimations = true
+            withTransaction(still) { composer = draft.successor(sentText: text) }
         }
     }
 
