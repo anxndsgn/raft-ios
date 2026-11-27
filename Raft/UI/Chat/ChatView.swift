@@ -1235,6 +1235,9 @@ struct ChatView: View {
         // The keyboard moves the end with the bottom size-change anchor, on its own curve
         // (`KeyboardFollow`); a correction made in its frames was a second writer (XIN 5902 B).
         guard !KeyboardMotion.shared.isMoving(), !StreamLog.muted else { return }
+        // Still taller than the screen after a dismissal: the follower keeps the end on the bar
+        // as the height comes back (`KeyboardScrollFollower.outgrown`).
+        guard !track.keyboardFollower.outgrown else { return }
         // A change of the visible height alone (the keyboard, the composer's height, back from a
         // thread with the vertical bar) is held too: the bottom size-change anchor moves the end
         // with it, and this only corrects what the anchor left (build 6 §2: no re-pin afterwards).
@@ -1303,7 +1306,7 @@ struct ChatView: View {
     /// otherwise only while held. Content shorter than the visible area is left where it is.
     private func settleOnEnd(force: Bool) {
         guard holdsBottom, force || scrollIdle, !landing, !track.jumping, !track.lifting, store.phase == .loaded,
-              !KeyboardMotion.shared.isMoving(), !StreamLog.muted,
+              !KeyboardMotion.shared.isMoving(), !StreamLog.muted, !track.keyboardFollower.outgrown,
               let streamEnd, let barTop, let target = endTop(visible: geometry.visible),
               streamEnd.content + 12 > geometry.visible else { return }
         let gap = barTop - (streamEnd.screen + 12)
