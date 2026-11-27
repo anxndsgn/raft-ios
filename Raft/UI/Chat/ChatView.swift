@@ -936,7 +936,7 @@ struct ChatView: View {
                     if track.lifting, track.liftSend != 0, track.liftRowIn { liftOnSend() }
                 }
         }
-        .composerPageBottom(ridesKeyboard: true)
+        .composerPageBottom()
         .scrollPosition($position)
         .defaultScrollAnchor(opensAtTop ? .top : .bottom, for: .initialOffset)
         .defaultScrollAnchor((isEmpty || opensAtTop || store.isLoadingOlder || store.phase != .loaded) ? .top : .bottom, for: .alignment)
@@ -1022,7 +1022,6 @@ struct ChatView: View {
             return !track.jumping && !track.lifting && track.followsKeyboard
         }
         track.keyboardFollower.attach(scrollView)
-        KeyboardPresence.shared.watchDrags(of: scrollView)
     }
 
     /// Asks for the stream's end by id (the tail, `BottomPin.tailID`). A position that already
@@ -1109,9 +1108,10 @@ struct ChatView: View {
         // A drag that began pinned let the keyboard go: the end is taken back along the
         // keyboard's last move (`backOnEndAlongKeyboard`), then held as for any move.
         // Still focused: the drag took it (a tap close drops the focus first).
-        if dismissDrag, composerFocused, !move.rises, let scrollView = track.scrollView, !scrollView.isTracking,
+        if dismissDrag, composerFocused, !move.rises, let scrollView = track.scrollView, !KeyboardPresence.fingerDown(on: scrollView),
            !track.jumping, !track.lifting, !landing {
             backOnEndAlongKeyboard(move, scrollView: scrollView)
+            dropFocusAlongKeyboard(move)
         }
         guard holdsBottom, !track.jumping, !track.lifting, !landing else { return }
         if position.viewID != nil || position.edge != nil || track.requestedTop != nil {
@@ -1593,7 +1593,7 @@ struct ChatView: View {
             )
             }
         }
-        .composerBarInsets(focused: composerFocused, ridesKeyboard: true)
+        .composerBarInsets(focused: composerFocused)
         .animation(.smooth(duration: 0.2), value: mentionCandidates.isEmpty)
     }
 
@@ -1942,6 +1942,14 @@ struct ChatView: View {
             settleOnEnd(force: false)
             scheduleViewportCheck()
         }
+    }
+
+    /// The focus goes with a drag's dismissal at its release, on the keyboard's animation, as a
+    /// tap close drops it before its move: UIKit dropped it only once the keyboard was gone, and
+    /// the composer's focused row then folded away with no animation, the held list stepping
+    /// 22pt down after the keyboard had stopped.
+    private func dropFocusAlongKeyboard(_ move: KeyboardMotion.Move) {
+        withAnimation(KeyboardPresence.animation(move.timing, duration: move.duration)) { composerFocused = false }
     }
 
     /// A swipe that began pinned took the keyboard down (`dismissDrag`), with no release move

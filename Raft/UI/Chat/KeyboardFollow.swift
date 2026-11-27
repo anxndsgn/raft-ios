@@ -3,66 +3,37 @@ import QuartzCore
 import SwiftUI
 import UIKit
 
-/// The software keyboard's height over the screen's bottom edge, for the composer bar that rides
-/// it (`ComposerBarInsets`, on a page that ignores the keyboard's safe area).
+/// Whether the software keyboard is up, for the composer bar's insets (`ComposerBarInsets`).
 ///
-/// Set synchronously from the keyboard's will-change notification by `KeyboardMotion`, inside the
-/// keyboard's own animation: SwiftUI interpolates it on the keyboard's curve, frame by frame, and
-/// the bar is laid out from it in every frame. An interactive dismissal moves the keyboard with no
-/// notification: while a watched stream is dragged, the keyboard's safe area behind the page is
-/// taken as it is laid out (`track`), with no animation; its release is a notification again.
+/// Set synchronously from the keyboard's will-change notification by `KeyboardMotion` (observed
+/// from launch, before SwiftUI's own keyboard avoidance), inside the keyboard's own animation:
+/// the bar's 8↔38 bottom and 10↔38 sides change on the keyboard's curve, from its first frame,
+/// alongside the keyboard's safe area that carries the bar (and the held list) up and down.
+///
+/// Not by focus (b7 acceptance): the focus flips a frame or more apart from the keyboard's
+/// notification. On a tap close it dropped first and the bar and the held list popped up 30pt
+/// before the keyboard moved; on an open the inset came a frame after it began, a 30pt dip.
+///
+/// (Laying the bar out from the keyboard's height frame by frame, by the app, kept the gap at 8
+/// but stuttered: the simulator laid the chat out at 30–40 frames a second, the list moved in
+/// 100–200pt steps between still frames, while the keyboard and the safe area's own animation
+/// run in the render server.)
 @MainActor @Observable
 final class KeyboardPresence {
     static let shared = KeyboardPresence()
-    /// 0 when the keyboard is down (or a hardware keyboard has none on screen).
-    private(set) var overlap: CGFloat = 0
-    /// The height before the last notification's move (where a drag had left it, if one did).
-    @ObservationIgnored private(set) var overlapBefore: CGFloat = 0
-    @ObservationIgnored private var dragSources: [WeakScrollView] = []
+    private(set) var up = false
 
-    var up: Bool { overlap > 0.5 }
-
-    /// A notification's move: to its end frame, on the keyboard's own animation.
+    /// A notification's move: up when its end frame is on screen, on the keyboard's animation.
     func update(endTop: CGFloat, screenHeight: CGFloat, animation: Animation?) {
-        let overlap = Self.overlap(endTop: endTop, screenHeight: screenHeight)
-        overlapBefore = self.overlap
-        guard abs(self.overlap - overlap) >= 0.5 else { return }
+        let up = Self.isUp(endTop: endTop, screenHeight: screenHeight)
+        guard up != self.up else { return }
         if let animation {
-            withAnimation(animation) { self.overlap = overlap }
+            withAnimation(animation) { self.up = up }
         } else {
-            set(overlap)
+            var still = Transaction(animation: nil)
+            still.disablesAnimations = true
+            withTransaction(still) { self.up = up }
         }
-    }
-
-    /// The streams whose drags can take the keyboard down (`.scrollDismissesKeyboard(.interactively)`).
-    func watchDrags(of scrollView: UIScrollView) {
-        dragSources.removeAll { $0.view == nil || $0.view === scrollView }
-        dragSources.append(WeakScrollView(view: scrollView))
-    }
-
-    /// The keyboard's safe area as SwiftUI lays it out behind the page. Taken only while a
-    /// watched stream's pan is moving (the keyboard follows the finger then, and no notification
-    /// comes): SwiftUI lays a notification's move out up to a frame before the notification
-    /// reaches the app, and that move is the notification's, on its animation. At the release the
-    /// pan has ended: the notification takes the keyboard from where the drag left it.
-    func track(safeAreaBottom: CGFloat, containerBottom: CGFloat) {
-        guard isDragging, !KeyboardMotion.shared.isMoving() else { return }
-        let overlap = Self.trackedOverlap(safeAreaBottom: safeAreaBottom, containerBottom: containerBottom)
-        guard abs(self.overlap - overlap) >= 0.5 else { return }
-        set(overlap)
-    }
-
-    private var isDragging: Bool {
-        dragSources.contains { source in
-            guard let pan = source.view?.panGestureRecognizer else { return false }
-            return pan.state == .began || pan.state == .changed
-        }
-    }
-
-    private func set(_ overlap: CGFloat) {
-        var still = Transaction(animation: nil)
-        still.disablesAnimations = true
-        withTransaction(still) { self.overlap = overlap }
     }
 
     /// The keyboard's timing as a SwiftUI animation: its spring (curve 7) with the same physics,
@@ -80,26 +51,18 @@ final class KeyboardPresence {
         return .easeInOut(duration: duration)
     }
 
+    /// Whether a finger still moves `scrollView` (its pan began or changed). At the release
+    /// notification of a drag's dismissal the pan has ended, though the scroll view may still
+    /// report tracking for that turn.
+    static func fingerDown(on scrollView: UIScrollView) -> Bool {
+        let state = scrollView.panGestureRecognizer.state
+        return state == .began || state == .changed
+    }
+
     /// Up when its end frame's top is on screen (an empty end frame: gone).
     nonisolated static func isUp(endTop: CGFloat, screenHeight: CGFloat) -> Bool {
         endTop > 0 && endTop < screenHeight - 0.5
     }
-
-    /// The height over the screen's bottom edge for an end frame's top.
-    nonisolated static func overlap(endTop: CGFloat, screenHeight: CGFloat) -> CGFloat {
-        isUp(endTop: endTop, screenHeight: screenHeight) ? screenHeight - endTop : 0
-    }
-
-    /// From the keyboard's safe area behind a page reaching the screen's bottom edge: the larger
-    /// of the keyboard's height and the home indicator's area. Within the latter it is down (the
-    /// bar is at rest there anyway).
-    nonisolated static func trackedOverlap(safeAreaBottom: CGFloat, containerBottom: CGFloat) -> CGFloat {
-        safeAreaBottom > containerBottom + 0.5 ? safeAreaBottom : 0
-    }
-}
-
-private struct WeakScrollView {
-    weak var view: UIScrollView?
 }
 
 /// The software keyboard's current move (b7, XIN 5902 B), from its will-change notification.
@@ -418,15 +381,29 @@ final class KeyboardScrollFollower {
         draw(delta: delta, along: move, old: old, new: new)
     }
 
-    /// Moves the offset by `delta` now (0: only stops a drag's momentum) and draws the change
-    /// along the rest of the keyboard's `move` (`draw`).
+    /// Moves the offset by `delta` now (0: only stops a drag's momentum), in a UIKit animation
+    /// on the keyboard's own curve over the rest of its `move`.
+    ///
+    /// Not drawn as this follower's additive drawing (`draw`): the release's own bounds
+    /// animations (the keyboard's safe area, the composer folding as the focus goes) are UIKit's,
+    /// and over an additive drawing of ours the list was drawn 60pt past both ends for a frame.
     func shift(by delta: CGFloat, along move: KeyboardMotion.Move) {
         guard let scrollView else { return }
         let step = abs(delta) >= 0.5 ? delta : 0
+        let target = CGPoint(x: scrollView.contentOffset.x, y: scrollView.contentOffset.y + step)
         shifting = true
-        scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: scrollView.contentOffset.y + step), animated: false)
+        // Stops the momentum where it is, first.
+        scrollView.setContentOffset(scrollView.contentOffset, animated: false)
+        let remaining = move.remaining(at: CACurrentMediaTime())
+        if step != 0, remaining > 0.02 {
+            UIView.animate(withDuration: remaining, delay: 0, options: [UIView.AnimationOptions(rawValue: UInt(move.curve) << 16), .beginFromCurrentState, .allowUserInteraction]) {
+                scrollView.contentOffset = target
+            }
+        } else {
+            scrollView.contentOffset = target
+        }
         shifting = false
-        if step != 0 { draw(delta: step, along: move) }
+        StreamLog.note(String(format: "keyboard shift %.1f along the keyboard over %.3fs", step, remaining))
     }
 
     /// Draws an offset change just made (`delta`: new − old) along the rest of the keyboard's

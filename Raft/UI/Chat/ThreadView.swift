@@ -168,7 +168,7 @@ struct ThreadView: View {
         .safeAreaBar(edge: .bottom) {
             composerBar
         }
-        .composerPageBottom(ridesKeyboard: true)
+        .composerPageBottom()
         .scrollEdgeEffectStyle(.soft, for: .top)
         .scrollEdgeEffectHidden(true, for: .bottom)
         .scrollPosition($position)
@@ -309,7 +309,6 @@ struct ThreadView: View {
         let keyboard = keyboard
         keyboard.follower.allowed = { [weak keyboard] in keyboard?.follows ?? false }
         keyboard.follower.attach(scrollView)
-        KeyboardPresence.shared.watchDrags(of: scrollView)
     }
 
     /// A keyboard move begins: the bottom size-change anchor alone moves the held end with it. A
@@ -319,7 +318,7 @@ struct ThreadView: View {
         // A drag that began held let the keyboard go (still focused: a tap close drops the focus
         // first): the end is put back on the bar at once, drawn along the keyboard's last move,
         // and held (as the channel's `backOnEndAlongKeyboard`).
-        if keyboard.dismissDrag, composerFocused, !move.rises, let scrollView = keyboard.scrollView, !scrollView.isTracking, !landing {
+        if keyboard.dismissDrag, composerFocused, !move.rises, let scrollView = keyboard.scrollView, !KeyboardPresence.fingerDown(on: scrollView), !landing {
             keyboard.dismissDrag = false
             keyboard.repinMoveStart = move.start
             holdsBottom = true
@@ -329,6 +328,10 @@ struct ThreadView: View {
                 withTransaction(still) { position = ScrollPosition() }
             }
             keyboard.follower.shift(by: geometry.maxTop - geometry.top, along: move)
+            // The focus goes with it, on the keyboard's animation (as the channel's
+            // `dropFocusAlongKeyboard`): dropped by UIKit once the keyboard was gone, the composer's
+            // focused row folded away with no animation after it.
+            withAnimation(KeyboardPresence.animation(move.timing, duration: move.duration)) { composerFocused = false }
         } else if move.rises {
             keyboard.dismissDrag = false
         }
@@ -566,7 +569,7 @@ struct ThreadView: View {
             )
             .disabled(store.phase != .loaded && !isPreview)
         }
-        .composerBarInsets(focused: composerFocused, ridesKeyboard: true)
+        .composerBarInsets(focused: composerFocused)
         .animation(.smooth(duration: 0.2), value: mentionCandidates.isEmpty)
     }
 

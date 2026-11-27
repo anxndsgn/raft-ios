@@ -1,6 +1,7 @@
 import CoreGraphics
 import QuartzCore
 import Testing
+import SwiftUI
 @testable import Raft
 
 /// The last check of a held stream, on the scroll view itself (`ViewportGuard`, XIN 5902 A: #all
@@ -249,54 +250,28 @@ struct KeyboardFollowTests {
 }
 
 /// The composer's bottom inset around the keyboard (§2.8; XIN 5902 B: a 4pt step on focus; b7
-/// acceptance: the gap to the keyboard stays the same for its whole move).
+/// acceptance: a 30pt pop before a tap close, a 30pt dip before an open).
 struct ComposerBarInsetsTests {
     @Test func focusBeforeTheKeyboardKeepsTheScreenInset() {
-        #expect(ComposerBarInsets.bottom(focused: false, overlap: 0, hardwareKeyboard: false, bottomSafeArea: 34) == 38)
-        #expect(ComposerBarInsets.bottom(focused: true, overlap: 0, hardwareKeyboard: false, bottomSafeArea: 34) == 38)
-        #expect(ComposerBarInsets.sides(focused: true, overlap: 0, hardwareKeyboard: false) == 38)
+        #expect(ComposerBarInsets.bottom(focused: false, keyboardUp: false, hardwareKeyboard: false, bottomSafeArea: 34) == 38)
+        #expect(ComposerBarInsets.bottom(focused: true, keyboardUp: false, hardwareKeyboard: false, bottomSafeArea: 34) == 38)
+        #expect(ComposerBarInsets.sides(focused: true, keyboardUp: false, hardwareKeyboard: false) == 38)
     }
 
     /// Up: 8 above the keyboard and 10pt sides, focused or not (a tap close drops the focus
     /// first; by focus the bar popped up 30pt before the keyboard moved).
-    @Test func overTheKeyboardItSitsEightAboveIt() {
+    @Test func whileTheKeyboardIsUpItSitsEightAboveIt() {
         for focused in [true, false] {
-            #expect(ComposerBarInsets.bottom(focused: focused, overlap: 347, hardwareKeyboard: false, bottomSafeArea: 34) == 355)
-            #expect(ComposerBarInsets.sides(focused: focused, overlap: 347, hardwareKeyboard: false) == 10)
+            #expect(ComposerBarInsets.bottom(focused: focused, keyboardUp: true, hardwareKeyboard: false, bottomSafeArea: 34) == 8)
+            #expect(ComposerBarInsets.sides(focused: focused, keyboardUp: true, hardwareKeyboard: false) == 10)
         }
-    }
-
-    /// Every frame of a move: the gap stays 8 while the keyboard is above the resting bar, then
-    /// the bar stays at rest as the keyboard's last 30pt pass under it. Never a step.
-    @Test func theGapToTheKeyboardStaysTheSameThroughAMove() {
-        var previous = ComposerBarInsets.bottom(focused: false, overlap: 347, hardwareKeyboard: false, bottomSafeArea: 34)
-        for step in stride(from: 347.0, through: 0, by: -0.5) {
-            let overlap = CGFloat(step)
-            let bottom = ComposerBarInsets.bottom(focused: false, overlap: overlap, hardwareKeyboard: false, bottomSafeArea: 34)
-            if overlap >= 30 {
-                #expect(bottom - overlap == 8)
-            } else {
-                #expect(bottom == 38)
-            }
-            #expect(previous - bottom <= 0.5 + 0.0001)
-            #expect(bottom <= previous)
-            previous = bottom
-        }
-    }
-
-    /// The width rides the keyboard too: narrowed over its first 30pt (under the resting bar).
-    @Test func theSidesNarrowAsTheKeyboardReachesTheBar() {
-        #expect(ComposerBarInsets.sides(focused: false, overlap: 0, hardwareKeyboard: false) == 38)
-        #expect(ComposerBarInsets.sides(focused: false, overlap: 15, hardwareKeyboard: false) == 24)
-        #expect(ComposerBarInsets.sides(focused: false, overlap: 30, hardwareKeyboard: false) == 10)
-        #expect(ComposerBarInsets.sides(focused: false, overlap: 200, hardwareKeyboard: false) == 10)
     }
 
     @Test func aHardwareKeyboardSitsAboveTheHomeIndicator() {
-        #expect(ComposerBarInsets.bottom(focused: true, overlap: 0, hardwareKeyboard: true, bottomSafeArea: 34) == 42)
-        #expect(ComposerBarInsets.sides(focused: true, overlap: 0, hardwareKeyboard: true) == 10)
-        #expect(ComposerBarInsets.sides(focused: false, overlap: 0, hardwareKeyboard: true) == 38)
-        #expect(ComposerBarInsets.bottom(focused: false, overlap: 0, hardwareKeyboard: true, bottomSafeArea: 34) == 38)
+        #expect(ComposerBarInsets.bottom(focused: true, keyboardUp: false, hardwareKeyboard: true, bottomSafeArea: 34) == 42)
+        #expect(ComposerBarInsets.sides(focused: true, keyboardUp: false, hardwareKeyboard: true) == 10)
+        #expect(ComposerBarInsets.sides(focused: false, keyboardUp: false, hardwareKeyboard: true) == 38)
+        #expect(ComposerBarInsets.bottom(focused: false, keyboardUp: false, hardwareKeyboard: true, bottomSafeArea: 34) == 38)
     }
 
     /// The keyboard's end frame: on screen is up; at or past the bottom, or empty, is gone.
@@ -305,19 +280,14 @@ struct ComposerBarInsetsTests {
         #expect(!KeyboardPresence.isUp(endTop: 956, screenHeight: 956))
         #expect(!KeyboardPresence.isUp(endTop: 0, screenHeight: 956))
         #expect(KeyboardPresence.isUp(endTop: 900, screenHeight: 956))
-        #expect(KeyboardPresence.overlap(endTop: 609, screenHeight: 956) == 347)
-        #expect(KeyboardPresence.overlap(endTop: 956, screenHeight: 956) == 0)
-        #expect(KeyboardPresence.overlap(endTop: 0, screenHeight: 956) == 0)
-        #expect(KeyboardPresence.overlap(endTop: 1200, screenHeight: 956) == 0)
+        #expect(!KeyboardPresence.isUp(endTop: 1200, screenHeight: 956))
     }
 
-    /// A drag's frames, from the keyboard's safe area behind the page: within the home
-    /// indicator's area it is down.
-    @Test func trackedHeightFromTheKeyboardsSafeArea() {
-        #expect(KeyboardPresence.trackedOverlap(safeAreaBottom: 347, containerBottom: 34) == 347)
-        #expect(KeyboardPresence.trackedOverlap(safeAreaBottom: 120, containerBottom: 34) == 120)
-        #expect(KeyboardPresence.trackedOverlap(safeAreaBottom: 34, containerBottom: 34) == 0)
-        #expect(KeyboardPresence.trackedOverlap(safeAreaBottom: 0, containerBottom: 0) == 0)
+    /// The keyboard's spring as the bar's animation: the same physics.
+    @MainActor @Test func theBarChangesOnTheKeyboardsSpring() {
+        let spring = CASpringAnimation()
+        spring.mass = 3; spring.stiffness = 1000; spring.damping = 500
+        #expect(KeyboardPresence.animation(spring, duration: 0.38) == .interpolatingSpring(mass: 3, stiffness: 1000, damping: 500, initialVelocity: 0))
     }
 }
 
