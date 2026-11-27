@@ -104,5 +104,11 @@ struct TaskOpenFromListTests {
         #expect(model.source(for: "m1") == .failed)
         #expect(model.source(for: "m2") == .idle)
         #expect(model.source(for: nil) == .idle)
+        // A loaded line is there for the next page of the task; a failure is asked again.
+        let line = TaskFacts.SourceState.loaded(persona: Persona.human(id: "u-2", name: "Ann"), name: "Ann", line: "Hi", channelId: "c1")
+        model.setSource(line, for: "m-open-again")
+        let next = TaskPageModel(ref: TaskRef(makeTask(taskJSON())), tasks: store)
+        #expect(next.source(for: "m-open-again") == line)
+        #expect(next.source(for: "m1") == .idle)
     }
 }

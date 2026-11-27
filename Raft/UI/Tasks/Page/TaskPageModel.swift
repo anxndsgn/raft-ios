@@ -427,16 +427,24 @@ final class TaskPageModel {
     /// The initial anchor's choice for any discussion length (§15.5): the top.
     nonisolated static func opensAtTop(loadedCount: Int?, replyCount: Int?) -> Bool { true }
 
-    /// The Source line read for `messageId`; idle until read (or for another message).
+    /// The Source line read for `messageId`; idle until read (or for another message). A line
+    /// read by an earlier page of the task shows at once (a reopened page has it on its first frame).
     func source(for messageId: String?) -> TaskFacts.SourceState {
-        guard let messageId, sourceKey == messageId else { return .idle }
-        return sourceLine
+        guard let messageId else { return .idle }
+        if sourceKey == messageId { return sourceLine }
+        return Self.readSources[messageId] ?? .idle
     }
 
     func setSource(_ state: TaskFacts.SourceState, for messageId: String) {
         sourceKey = messageId
         sourceLine = state
+        guard case .loaded = state else { return }
+        if Self.readSources.count >= 200 { Self.readSources.removeAll() }
+        Self.readSources[messageId] = state
     }
+
+    /// Source lines read this run, by message id (ids are unique across servers).
+    private static var readSources: [String: TaskFacts.SourceState] = [:]
 
     // MARK: Loading
 
