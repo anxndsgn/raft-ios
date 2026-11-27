@@ -52,10 +52,21 @@ enum JumpToLatest {
     /// is on its end (`atEnd`): a jump to latest hides it on the frame it lands there, not once it
     /// is held again a few frames later (send-flow b6 #14). Never while landing on a message or
     /// before the messages are loaded.
-    static func isShown(farFromEnd: Bool, detached: Bool, unseen: Int, atEnd: Bool, landing: Bool, loaded: Bool) -> Bool {
+    ///
+    /// While its own jump runs (`jumping`), it stays until the stream has landed (`landed`):
+    /// within a screen of the end its scroll was still running (the task page's, about 0.25s)
+    /// and the button had gone before the content stopped (send-flow b7 r2).
+    static func isShown(farFromEnd: Bool, detached: Bool, unseen: Int, atEnd: Bool, landing: Bool, loaded: Bool, jumping: Bool = false, landed: Bool = false) -> Bool {
         guard loaded, !landing else { return false }
+        if jumping { return !landed }
         return farFromEnd || detached || (unseen > 0 && !atEnd)
     }
+
+    /// A jump has landed once the stream is this close to its end: its eased last frames move
+    /// a few points at most.
+    static let landedSlack: CGFloat = 4
+
+    static func hasLanded(distanceToEnd: CGFloat) -> Bool { distanceToEnd <= landedSlack }
 
     /// In on a spring; out on a short ease-out that starts on the landing frame (b6 #14).
     static let showAnimation = Animation.spring(response: 0.3, dampingFraction: 0.85)
@@ -302,6 +313,31 @@ enum SendLift {
     /// The lift is drawn this long before it is committed: its S spring has settled, also when
     /// its first frame came a few frames late (a busy main thread after the send).
     static let commitDelay: TimeInterval = 0.45
+
+    /// The fastest the stream rises (pt/s): about 9pt a frame at 30fps, 5 at 60, and under 20
+    /// across a dropped frame (~70ms: the simulator drops one or two as the send's collapse is
+    /// drawn, and the next frame catches up). On S (0.3s, peaking at ~7 lifts a second) a tall
+    /// row (an image and its caption, ~150pt) rose 56pt in one frame, and more after a held one
+    /// (send-flow b7 r2: −87pt); at 400 it still rose 27pt across a dropped frame. Its spring
+    /// (~1.25s for 150pt) has done 80% of the lift by half its length.
+    static let topSpeed: CGFloat = 280
+
+    /// The lift's animation: S, or for a lift S would move faster than `topSpeed`, the same
+    /// critically damped spring made longer (its top speed is `lift · 2π / (e · duration)`).
+    static func animation(lift: CGFloat) -> Animation {
+        let duration = duration(lift: lift)
+        return duration <= 0.3 ? .raftSend : .spring(duration: duration, bounce: 0)
+    }
+
+    static func duration(lift: CGFloat) -> TimeInterval {
+        max(0.3, TimeInterval(abs(lift) * 2 * .pi / (exp(1) * topSpeed)))
+    }
+
+    /// How long the drawn lift waits before it is committed: `commitDelay`, or its own
+    /// spring's length and as much again as S's margin.
+    static func commitDelay(lift: CGFloat) -> TimeInterval {
+        max(commitDelay, duration(lift: lift) + 0.15)
+    }
 
     /// The composer's clear waits this long (ms), at most `rowWaits` times, for the sent row's
     /// layout (it joins a transaction before the clear, send-flow b6 #13).

@@ -58,10 +58,8 @@ final class ComposerModel {
         return next
     }
 
-    /// The sent text goes once the collapse (S, on the same clock) visibly moves: S starts
-    /// slowly (critically damped: ~5% at one frame, ~15% at two), so after 25ms, on the second
-    /// frame at 60Hz, or the first after a held one. At once, the send's first frame (the panel
-    /// still at its full height) showed the field emptied, held while the send's layout ran.
+    /// A tray emptied by hand (its last file removed) goes at once, a frame after the tap,
+    /// never fading over the field (send-flow b6 #5).
     static let hidesSentText = Animation.linear(duration: 0.001).delay(0.025)
 
     /// How long a sent model stays (`sent`) before a new one replaces it: until the collapse
@@ -373,22 +371,26 @@ struct ComposerPanel: View {
                 joinContent(join)
                     .transition(.opacity.animation(.easeOut(duration: 0.15)))
             } else {
-                let tray = expanded && !model.attachments.isEmpty && !model.sent
+                let tray = expanded && !model.attachments.isEmpty
                 if tray {
                     // Full panel width: the tray's own content margins inset the thumbnails to
                     // the field's text (16), so they scroll out to the panel's edge.
                     AttachmentTray(model: model, retry: retryUpload)
                         .padding(EdgeInsets(top: 10, leading: 0, bottom: 8, trailing: 0))
-                        // Sent (or emptied): gone at once as the panel collapses, never fading
-                        // over the field (send-flow b6 #5). Sent, on the frame the collapse moves,
-                        // like the field's text (#13): removed in the send's first frame, the
-                        // panel stood empty at its full height for 2 frames.
+                        // Sent: stays in place and closes (its height to 0, on S) and fades with
+                        // the field's text (`SentFade`), so every frame of the collapse is drawn
+                        // from one clock (send-flow b7 r2). Removed (a transition), it was gone
+                        // while the panel still stood at its full height, or left behind.
+                        .sentFade(sentProgress, sent: model.sent)
+                        .frame(height: model.sent ? 0 : nil, alignment: .top)
+                        .clipped()
+                        // Emptied by hand: gone at once, never fading over the field (b6 #5).
                         .transition(.asymmetric(insertion: .opacity, removal: .opacity.animation(ComposerModel.hidesSentText)))
                 }
                 // +, field, As task and send are always laid out together against the panel's
                 // current width, so in every frame of the morph (and if focus lands before
                 // `expanded` flips) + and send hug the edges; nothing is left behind fading.
-                ComposerLayout(expanded: expanded, topInset: tray ? 0 : 10) {
+                ComposerLayout(expanded: expanded, topInset: tray && !model.sent ? 0 : 10) {
                     attachMenu
                     field
                     asTaskToggle
@@ -521,25 +523,30 @@ struct ComposerPanel: View {
         .font(RaftFont.body.font)
         .foregroundStyle(Color.raftTextPrimary)
         .lineLimit(expanded ? 1...5 : 1...1)
-        // Sent: its text hidden as the panel collapses, never before (#13, `hidesSentText`).
-        .opacity(model.sent ? 0 : 1)
-        .animation(model.sent ? ComposerModel.hidesSentText : nil, value: model.sent)
+        // Sent: the text fades out as the panel collapses, on the collapse's own clock
+        // (`SentFade`): never an empty panel at its full height, never text in a closed one
+        // (send-flow b6 #13, b7 r2).
+        .sentFade(sentProgress, sent: model.sent)
         // Empty and expanded: one line's height (`oneLineProbe`), so a send's emptied field is
         // one line in the send's own transaction and the panel collapses on its S spring. The
         // text view's height followed a programmatic clear ~0.1s later, and the panel snapped.
         .frame(height: expanded && model.showsEmpty ? oneLineHeight : nil, alignment: .top)
+        // Sent, the fading text is cut at the closing field, never drawn over the tool row.
+        .clipShape(SentClip(clips: model.sent))
         .background(alignment: .top) { oneLineProbe }
         .overlay(alignment: .leading) {
-            if model.showsEmpty {
-                Text(verbatim: placeholder)
-                    .font(RaftFont.body.font)
-                    .foregroundStyle(Color.raftTextTertiary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
+            // Always there (shown while empty): inserted by the send, it would join at the
+            // collapse's end value, drawn in full over the text still fading.
+            Text(verbatim: placeholder)
+                .font(RaftFont.body.font)
+                .foregroundStyle(Color.raftTextTertiary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                // Sent: in once the text has gone (`SentFade`).
+                .sentFade(sentProgress, sent: model.sent, incoming: true, idle: model.text.isEmpty ? 1 : 0)
         }
         .focused(focus)
         .padding(.top, expanded ? 2 : 0)
@@ -654,7 +661,10 @@ struct ComposerPanel: View {
     @ViewBuilder private func sendButton(size: CGFloat) -> some View {
         let glyph: CGFloat = size >= 36 ? 17 : 15
         let label = size - 12
-        if model.canSend {
+        // Sent: the pink button stays laid out (it moves with the tool row) and fades with the
+        // text while the grey one fades in under it (`SentFade`). Swapped by a transition, the
+        // pink one faded where it stood, under the collapsing panel (a ghost, b7 r2).
+        if model.canSend || model.sent {
             Button(action: send) {
                 Image(systemName: "arrow.up")
                     .font(.system(size: glyph, weight: .bold))
@@ -664,23 +674,95 @@ struct ComposerPanel: View {
             .buttonStyle(.glassProminent)
             .buttonBorderShape(.circle)
             .tint(.raftPink)
+            .allowsHitTesting(!model.sent)
+            .sentFade(sentProgress, sent: model.sent)
+            .background {
+                // Always there under it (drawn while sent): inserted by the send, it would join
+                // at the collapse's end value.
+                disabledSendButton(glyph: glyph, label: label)
+                    .sentFade(sentProgress, sent: model.sent, incoming: true, idle: 0)
+                    .accessibilityHidden(true)
+            }
             .accessibilityLabel(Text(L10n.t("ios_send", "Send")))
             .accessibilityIdentifier("send-button")
             .transition(.opacity)
         } else {
-            Button {} label: {
-                Image(systemName: "arrow.up")
-                    .font(.system(size: glyph, weight: .bold))
-                    .foregroundStyle(Color.raftTextDisabled)
-                    .frame(width: label, height: label)
-            }
-            .buttonStyle(.glass)
-            .buttonBorderShape(.circle)
-            .disabled(true)
-            .accessibilityLabel(Text(L10n.t("ios_send", "Send")))
-            .accessibilityIdentifier("send-button")
-            .transition(.opacity)
+            disabledSendButton(glyph: glyph, label: label)
+                .accessibilityLabel(Text(L10n.t("ios_send", "Send")))
+                .accessibilityIdentifier("send-button")
+                .transition(.opacity)
         }
+    }
+
+    private func disabledSendButton(glyph: CGFloat, label: CGFloat) -> some View {
+        Button {} label: {
+            Image(systemName: "arrow.up")
+                .font(.system(size: glyph, weight: .bold))
+                .foregroundStyle(Color.raftTextDisabled)
+                .frame(width: label, height: label)
+        }
+        .buttonStyle(.glass)
+        .buttonBorderShape(.circle)
+        .disabled(true)
+    }
+
+    /// The sent draft's collapse, 0 → 1 on S in the send's transaction (`SentFade`).
+    private var sentProgress: Double { model.sent ? 1 : 0 }
+}
+
+/// A sent draft clears on its collapse's own clock. `model.sent` flips in the send's S
+/// transaction, so `progress` (0 → 1) runs on the very curve the panel closes on: the text,
+/// tray and pink send fade out over its first `outEnd`, the placeholder and grey send fade in
+/// after. Each frame draws both from the same instant, whatever frame the transaction's first
+/// lands on. Before, a 25ms delay hid the text on the collapse's first or second frame, where S
+/// (slow to start) had closed 5-15% of the panel: one or two frames of an empty panel at nearly
+/// its full height (send-flow b7 r2, #all 17.659, Duo 20.616).
+enum SentFade {
+    static let outEnd = 0.35
+    static let inStart = 0.35
+    static let inEnd = 0.7
+
+    /// `idle`: the opacity while not sent.
+    static func opacity(_ progress: Double, sent: Bool, incoming: Bool, idle: Double = 1) -> Double {
+        guard sent else { return idle }
+        if incoming { return min(1, max(0, (progress - inStart) / (inEnd - inStart))) }
+        return min(1, max(0, 1 - progress / outEnd))
+    }
+}
+
+private struct SentFadeModifier: ViewModifier, @MainActor Animatable {
+    var progress: Double
+    let sent: Bool
+    let incoming: Bool
+    let idle: Double
+
+    var animatableData: Double {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content.opacity(SentFade.opacity(progress, sent: sent, incoming: incoming, idle: idle))
+    }
+}
+
+private extension View {
+    func sentFade(_ progress: Double, sent: Bool, incoming: Bool = false, idle: Double = 1) -> some View {
+        modifier(SentFadeModifier(progress: progress, sent: sent, incoming: incoming, idle: idle))
+    }
+}
+
+/// Clips to the view's (animated) bounds while `clips`, else draws freely. Not animatable: it
+/// switches in the send's transaction.
+private struct SentClip: Shape {
+    var clips: Bool
+    var animatableData: EmptyAnimatableData {
+        get { EmptyAnimatableData() }
+        set {}
+    }
+
+    func path(in rect: CGRect) -> Path {
+        Path(clips ? rect : rect.insetBy(dx: -2000, dy: -2000))
     }
 }
 

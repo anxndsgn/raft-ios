@@ -457,6 +457,9 @@ struct ChatView: View {
     /// `isPinnedNow`, kept as state that changes only when it flips: the button goes on the frame
     /// a jump to latest lands, with messages still counted as unseen (`JumpToLatest`).
     @State private var jumpAtEnd = false
+    /// A jump to latest is running, and whether it has landed: the button stays until it has.
+    @State private var jumpingToLatest = false
+    @State private var jumpLanded = false
     @State private var landingTarget: String?
     private var targetFrame: CGRect? {
         get { track.targetFrame }
@@ -933,7 +936,7 @@ struct ChatView: View {
         })
         .overlay(alignment: .top) { pinnedEmptyState }
         .jumpToLatest(
-            shown: JumpToLatest.isShown(farFromEnd: jumpShown, detached: store.isDetached, unseen: unseenCount, atEnd: jumpAtEnd, landing: landing, loaded: store.phase == .loaded),
+            shown: JumpToLatest.isShown(farFromEnd: jumpShown, detached: store.isDetached, unseen: unseenCount, atEnd: jumpAtEnd, landing: landing, loaded: store.phase == .loaded, jumping: jumpingToLatest, landed: jumpLanded),
             count: unseenCount,
             action: scrollToLatest
         )
@@ -1215,6 +1218,10 @@ struct ChatView: View {
     private func updateJumpShown() {
         let shown = showsFarFromEnd
         if jumpShown != shown { jumpShown = shown }
+        if jumpingToLatest {
+            let landed = !store.isDetached && JumpToLatest.hasLanded(distanceToEnd: distanceToEnd)
+            if jumpLanded != landed { jumpLanded = landed }
+        }
         // Read only while not held (unseen messages count then): not written in a send's frames.
         guard !holdsBottom else { return }
         let atEnd = isPinnedNow
@@ -1632,7 +1639,11 @@ struct ChatView: View {
     ///   ran at once and its unanimated settle cut the animation to a jump. Not held while it runs
     ///   either: its first frame (the phase still idle, a screen from the end) re-pinned the list.
     private func scrollToLatest() {
+        guard !jumpingToLatest else { return }
+        jumpingToLatest = true
+        jumpLanded = false
         Task {
+            defer { jumpingToLatest = false }
             if store.isDetached { await store.jumpToLatest() }
             holdsBottom = false
             let entries = entries
@@ -1765,7 +1776,17 @@ struct ChatView: View {
                 await Task.yield()
                 track.liftHeld = false
                 withAnimation(.raftSend) { draft.sent = true }
-                if track.liftSend == tick, track.liftRowIn { liftOnSend() }
+                // The lift is aimed once the collapse is laid out: the composer's final top
+                // (`barTop`) is known then, and its change lifts the stream in that layout. Aimed
+                // here, at the composer's full height, an image's lift was ~90pt too far (241
+                // for 151) until retargeted a frame later, its spring already running fast.
+                // A composer that keeps its height reports nothing: lifted a frame later.
+                if track.liftSend == tick, track.liftRowIn {
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(SendLift.rowWait))
+                        if track.liftSend == tick, track.liftStep == 0 { liftOnSend() }
+                    }
+                }
                 retire(draft)
                 Task {
                     // The row never laid out: the hold takes over again.
@@ -1844,10 +1865,12 @@ struct ChatView: View {
         guard track.liftStep == 0 || abs(lift - track.lift) >= 0.5 else { return }
         track.liftStep += 1
         track.lift = lift
-        withAnimation(.raftSend) { followOffset = -lift }
+        // A tall row (an image) rises no faster than `SendLift.topSpeed`; the composer still
+        // closes on S.
+        withAnimation(SendLift.animation(lift: lift)) { followOffset = -lift }
         let tick = track.liftSend, step = track.liftStep
         Task {
-            try? await Task.sleep(for: .seconds(SendLift.commitDelay))
+            try? await Task.sleep(for: .seconds(SendLift.commitDelay(lift: lift)))
             var waits = 0
             while track.liftSend == tick, track.liftStep == step, waits < SendLift.settleWaits,
                   let barTop = self.barTop,
