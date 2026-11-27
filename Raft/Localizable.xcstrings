@@ -6585,38 +6585,74 @@
         }
       }
     },
-    "ios_tasks_view_board" : {
+    "ios_tasks_view_menu" : {
       "comment" : "gen-strings: Raft/UI/Tasks/TaskFilterBar.swift:43",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Show as board"
+            "value" : "View"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "以看板显示"
+            "value" : "显示方式"
           }
         }
       }
     },
-    "ios_tasks_view_list" : {
+    "ios_tasks_view_menu_hint" : {
       "comment" : "gen-strings: Raft/UI/Tasks/TaskFilterBar.swift:44",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Show as list"
+            "value" : "Switches between list and board"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "以列表显示"
+            "value" : "选择列表或看板"
+          }
+        }
+      }
+    },
+    "ios_tasks_view_option_board" : {
+      "comment" : "gen-strings: Raft/UI/Tasks/TaskFilterBar.swift:46",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Board"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "看板"
+          }
+        }
+      }
+    },
+    "ios_tasks_view_option_list" : {
+      "comment" : "gen-strings: Raft/UI/Tasks/TaskFilterBar.swift:45",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "List"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "列表"
           }
         }
       }

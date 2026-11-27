@@ -40,8 +40,10 @@ enum TaskFilterKind: String, CaseIterable, Sendable {
 }
 
 enum TaskFilterStrings {
-    static var showBoard: String { L10n.t("ios_tasks_view_board", "Show as board") }
-    static var showList: String { L10n.t("ios_tasks_view_list", "Show as list") }
+    static var view: String { L10n.t("ios_tasks_view_menu", "View") }
+    static var viewHint: String { L10n.t("ios_tasks_view_menu_hint", "Switches between list and board") }
+    static var viewList: String { L10n.t("ios_tasks_view_option_list", "List") }
+    static var viewBoard: String { L10n.t("ios_tasks_view_option_board", "Board") }
     static var noTasks: String { L10n.t("ios_tasks_board_empty_column", "No tasks") }
     static var searchAssignees: String { L10n.t("ios_tasks_search_assignees", "Search assignees") }
     static var searchCreators: String { L10n.t("ios_tasks_search_creators", "Search creators") }
@@ -173,7 +175,19 @@ struct TaskFilterBar: View {
     /// The chips' 32pt capsules sit in 44pt hit rows: 6 above and below, outside the layout.
     private static let band: CGFloat = 6
 
+    // The row ends at the page's own edges: a sideways scroll view reaches out into the
+    // leading/trailing safe areas, so on the Duo folded the last chip ran on under the rail and
+    // its list/board button (review). The ZStack's frame stays inside the safe area (the scroll
+    // view reaches past it, the stack does not); clipping the stack cuts the row sideways only,
+    // leaving the 44pt hit band and the glass above and below alone.
     var body: some View {
+        ZStack { row }
+            .clipShape(SidewaysClip(outset: Self.band + 8))
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("tasks-filter-bar")
+    }
+
+    private var row: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
                 statusChip
@@ -200,8 +214,6 @@ struct TaskFilterBar: View {
         .scrollClipDisabled()
         .fixedSize(horizontal: false, vertical: true)
         .padding(.vertical, -Self.band)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("tasks-filter-bar")
     }
 
     // MARK: Chips
@@ -391,5 +403,14 @@ private extension View {
         padding(.vertical, band)
             .contentShape(Rectangle())
             .padding(.vertical, -band)
+    }
+}
+
+/// Clips sideways at a view's edges; above and below it reaches `outset` further.
+struct SidewaysClip: Shape {
+    var outset: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        Path(rect.insetBy(dx: 0, dy: -outset))
     }
 }

@@ -15,10 +15,26 @@ enum TaskBoardLayout {
     static func columnWidth(_ container: CGFloat) -> CGFloat {
         max(0, min(container - 60, maxColumnWidth))
     }
+
+    /// The board's trailing margin: 16, or more so the last stop also rests with a column at
+    /// the 16pt margin (the previous one peeking its 6pt, §15.12 §2) instead of ending where
+    /// the content does, with the last column further right and more of the one before it
+    /// showing (Colo review). One column a screen: `container − 16 − width` (46 on a 402pt
+    /// iPhone). A board that fits does not scroll and keeps 16.
+    static func trailingMargin(container: CGFloat, columnWidth width: CGFloat, count: Int) -> CGFloat {
+        guard count > 0, width > 0 else { return margin }
+        let step = width + spacing
+        let content = CGFloat(count) * width + CGFloat(count - 1) * spacing
+        let overflow = content + 2 * margin - container
+        guard overflow > 0.5 else { return margin }
+        let stops = (overflow / step).rounded(.up)
+        return max(margin, container - margin - content + stops * step)
+    }
 }
 
 /// The board (45): status columns side by side, each scrolling on its own under its pinned
-/// header. Sideways it stops on a column (`.viewAligned`); `position` is the column it rests on
+/// header. Sideways it stops on a column (`.viewAligned`) at the 16pt margin, the last one too;
+/// `position` is the column it rests on
 /// (the page keeps it for the session, so coming back from the list returns to it).
 struct TaskBoardView: View {
     let columns: [TaskBoardColumn]
@@ -28,16 +44,6 @@ struct TaskBoardView: View {
     @Binding var position: String?
     /// A change (the filters) sends the board back to its first column (Colo 6077).
     var resetKey: AnyHashable = 0
-
-    /// At rest on a column other than the first, the previous column's trailing edge would show
-    /// in the leading margin; it is masked then (not while dragging, so columns slide out to
-    /// the screen's edge).
-    @State private var settled = true
-
-    private var hidesLeadingMargin: Bool {
-        guard settled, let position, let first = columns.first?.id else { return false }
-        return position != first
-    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -53,20 +59,11 @@ struct TaskBoardView: View {
             }
             .scrollIndicators(.hidden)
             .scrollTargetBehavior(.viewAligned)
-            .contentMargins(.horizontal, TaskBoardLayout.margin, for: .scrollContent)
+            // Resting on any later column, including the last, the one before it peeks 6pt at
+            // the left (16 margin − 10 spacing; §15.12 §2, Colo): a hint there is more that way.
+            .contentMargins(.leading, TaskBoardLayout.margin, for: .scrollContent)
+            .contentMargins(.trailing, TaskBoardLayout.trailingMargin(container: proxy.size.width, columnWidth: width, count: columns.count), for: .scrollContent)
             .scrollPosition(id: $position)
-            .onScrollPhaseChange { _, phase in
-                settled = phase == .idle
-            }
-            .mask {
-                HStack(spacing: 0) {
-                    Color.black
-                        .opacity(hidesLeadingMargin ? 0 : 1)
-                        .frame(width: TaskBoardLayout.margin)
-                    Color.black
-                }
-                .animation(.easeOut(duration: 0.15), value: hidesLeadingMargin)
-            }
         }
         .onAppear {
             if let position, !columns.contains(where: { $0.id == position }) { self.position = columns.first?.id }
@@ -393,28 +390,57 @@ struct TaskBoardSkeleton: View {
     }
 }
 
-/// The list / board switch (§15.12 §1): a toolbar glass circle showing the view a tap goes to —
-/// `rectangle.split.3x1` "Show as board" in the list, `list.bullet` "Show as list" on the
-/// board. The views crossfade (0.2s, the same with Reduce Motion) with a selection tick.
+/// The list / board switch (§15.12 §1, XIN 6082/6085, Colo 6086): a toolbar glass circle showing
+/// the CURRENT view (`list.bullet` / `rectangle.split.3x1`). A tap opens a native menu holding one
+/// inline picker, List and Board, the current row with the system check; no title, no other items.
+/// Picking the other view closes the menu and crossfades the views (0.2s, the same with Reduce
+/// Motion) with a selection tick; picking the current one does nothing.
 struct TaskViewToggle: View {
     @Binding var mode: TaskViewMode
     var identifier = "tasks-view-toggle"
 
-    private var symbol: String { mode == .list ? "rectangle.split.3x1" : "list.bullet" }
-    private var label: String { mode == .list ? TaskFilterStrings.showBoard : TaskFilterStrings.showList }
+    static let modes: [TaskViewMode] = [.list, .board]
+
+    static func symbol(_ mode: TaskViewMode) -> String {
+        mode == .list ? "list.bullet" : "rectangle.split.3x1"
+    }
+
+    static func title(_ mode: TaskViewMode) -> String {
+        mode == .list ? TaskFilterStrings.viewList : TaskFilterStrings.viewBoard
+    }
+
+    /// Writes only a different view, animated; the current one is left alone.
+    private var selection: Binding<TaskViewMode> {
+        Binding(
+            get: { mode },
+            set: { picked in
+                guard picked != mode else { return }
+                withAnimation(.easeInOut(duration: 0.2)) { mode = picked }
+            }
+        )
+    }
 
     var body: some View {
-        Button {
-            withAnimation(.easeInOut(duration: 0.2)) {
-                mode = mode == .list ? .board : .list
+        Menu {
+            Picker(selection: selection) {
+                ForEach(Self.modes, id: \.self) { option in
+                    Label(Self.title(option), systemImage: Self.symbol(option))
+                        .tag(option)
+                        .accessibilityIdentifier("\(identifier)-\(option.rawValue)")
+                }
+            } label: {
+                EmptyView()
             }
+            .pickerStyle(.inline)
         } label: {
-            Image(systemName: symbol)
+            Image(systemName: Self.symbol(mode))
                 .font(.system(size: 17, weight: .regular))
                 .foregroundStyle(Color.raftTextPrimary)
         }
-        .accessibilityLabel(Text(verbatim: label))
-        .raftLargeContent(systemImage: symbol, label: label)
+        .accessibilityLabel(Text(verbatim: TaskFilterStrings.view))
+        .accessibilityValue(Text(verbatim: Self.title(mode)))
+        .accessibilityHint(Text(verbatim: TaskFilterStrings.viewHint))
+        .raftLargeContent(systemImage: Self.symbol(mode), label: TaskFilterStrings.view)
         .sensoryFeedback(.selection, trigger: mode)
         .accessibilityIdentifier(identifier)
     }

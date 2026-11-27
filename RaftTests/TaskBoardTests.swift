@@ -324,3 +324,44 @@ struct TaskBoardFilteredColumnsTests {
         #expect(TaskGrouping.shownColumns(counted, statusFiltered: true).map(\.id) == ["todo"])
     }
 }
+
+@MainActor
+struct TaskViewMenuTests {
+    @Test func buttonShowsTheCurrentViewAndMenuListsBothInOrder() {
+        #expect(TaskViewToggle.symbol(.list) == "list.bullet")
+        #expect(TaskViewToggle.symbol(.board) == "rectangle.split.3x1")
+        #expect(TaskViewToggle.modes == [.list, .board])
+        #expect(TaskViewToggle.title(.list) == "List")
+        #expect(TaskViewToggle.title(.board) == "Board")
+        #expect(TaskFilterStrings.view == "View")
+        #expect(TaskFilterStrings.viewHint == "Switches between list and board")
+    }
+}
+
+struct TaskBoardTrailingMarginTests {
+    @Test func lastColumnRestsAtTheMarginLikeTheOthers() {
+        // 402pt iPhone: 340 columns; the last stop puts Closed at 16, the one before peeking 6.
+        let width = TaskBoardLayout.columnWidth(402)
+        let trailing = TaskBoardLayout.trailingMargin(container: 402, columnWidth: width, count: 5)
+        #expect(trailing == 46)
+        let content = 16 + 5 * width + 4 * 10 + trailing
+        let maxOffset = content - 402
+        #expect(maxOffset == 4 * (width + 10))
+        // Two columns still one a screen.
+        #expect(TaskBoardLayout.trailingMargin(container: 402, columnWidth: width, count: 2) == 46)
+    }
+
+    @Test func boardsThatFitOrHoldNothingKeepSixteen() {
+        #expect(TaskBoardLayout.trailingMargin(container: 402, columnWidth: 340, count: 1) == 16)
+        #expect(TaskBoardLayout.trailingMargin(container: 402, columnWidth: 340, count: 0) == 16)
+        #expect(TaskBoardLayout.trailingMargin(container: 1400, columnWidth: 340, count: 3) == 16)
+    }
+
+    @Test func wideBoardsEndOnAColumnBoundary() {
+        // 1000pt: 340 columns, five of them; the last stop is a whole number of steps.
+        let trailing = TaskBoardLayout.trailingMargin(container: 1000, columnWidth: 340, count: 5)
+        let maxOffset = 16 + 5 * 340 + 4 * 10 + trailing - 1000
+        #expect(trailing >= 16)
+        #expect(maxOffset.truncatingRemainder(dividingBy: 350) == 0)
+    }
+}
