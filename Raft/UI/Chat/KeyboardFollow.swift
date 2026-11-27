@@ -115,15 +115,25 @@ enum KeyboardFollow {
     /// - `touched`: the user is dragging or the scroll view decelerates.
     static func followed(delta: CGFloat, keyboardDelta: CGFloat, moving: Bool, animated: Bool, touched: Bool, allowed: Bool) -> CGFloat? {
         guard moving, !animated, !touched, allowed else { return nil }
-        // A step, not a frame of an interpolation: SwiftUI's own animations (the composer's
-        // spring) move the offset a few points per frame, each frame; drawn again over the rest of
-        // the move, those would trail behind. The device's steps were 99–338pt for a 366pt move.
-        guard abs(delta) >= max(abs(keyboardDelta) * minimumShare, 0.5) else { return nil }
-        // The anchor moves the offset against the keyboard (it rises: the offset grows), and by
-        // no more than the keyboard and the composer's own change around it.
-        guard delta * keyboardDelta < 0, abs(delta) <= abs(keyboardDelta) + slack else { return nil }
+        guard abs(delta) >= 0.5, abs(delta) <= abs(keyboardDelta) + slack else { return nil }
+        if delta * keyboardDelta < 0 {
+            // With the keyboard (the anchor moves the offset against its top: it rises, the
+            // offset grows). A step, not a frame of an interpolation: SwiftUI's own animations
+            // move the offset a few points per frame, each frame; drawn again over the rest of the
+            // move, those would trail behind. The device's steps were 99–338pt for a 366pt move.
+            guard abs(delta) >= abs(keyboardDelta) * minimumShare else { return nil }
+        } else {
+            // Against it: no interpolation of the move goes this way. A step back (the composer's
+            // padding before its spring, 34pt; the device's one-frame flashes back, 90pt) is
+            // drawn along the rest of the move instead of in one frame.
+            guard abs(delta) >= againstMinimum else { return nil }
+        }
         return delta
     }
+
+    /// The smallest step against the keyboard followed (smaller ones are within a frame's
+    /// tolerance).
+    static let againstMinimum: CGFloat = 8
 
     /// A step this soon after the move's notification is made in its turn.
     static let sameTurn: CFTimeInterval = 0.012

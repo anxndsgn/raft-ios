@@ -90,10 +90,13 @@ struct KeyboardFollowTests {
         #expect(KeyboardFollow.followed(delta: 347, keyboardDelta: -347, moving: true, animated: false, touched: false, allowed: false) == nil)
     }
 
-    /// A change the other way (the list put back where a held request was: the reverse flash)
-    /// or far bigger than the keyboard is not the keyboard's: not drawn along it.
-    @Test func aMoveAgainstTheKeyboardOrTooFarIsNotTheKeyboards() {
-        #expect(KeyboardFollow.followed(delta: -93, keyboardDelta: -347, moving: true, animated: false, touched: false, allowed: true) == nil)
+    /// A step the other way (the composer's padding before its spring; the device's one-frame
+    /// flash back) is drawn along the rest of the move too; far bigger than the keyboard or a
+    /// few points is not the keyboard's.
+    @Test func aStepAgainstTheKeyboardIsDrawnAlongButNotTooFar() {
+        #expect(KeyboardFollow.followed(delta: -93, keyboardDelta: -347, moving: true, animated: false, touched: false, allowed: true) == -93)
+        #expect(KeyboardFollow.followed(delta: -34, keyboardDelta: -347, moving: true, animated: false, touched: false, allowed: true) == -34)
+        #expect(KeyboardFollow.followed(delta: 5, keyboardDelta: 347, moving: true, animated: false, touched: false, allowed: true) == nil)
         #expect(KeyboardFollow.followed(delta: 2000, keyboardDelta: -347, moving: true, animated: false, touched: false, allowed: true) == nil)
         #expect(KeyboardFollow.followed(delta: 0.2, keyboardDelta: -347, moving: true, animated: false, touched: false, allowed: true) == nil)
         // A frame of an interpolation (SwiftUI's composer spring moving the offset each frame).
