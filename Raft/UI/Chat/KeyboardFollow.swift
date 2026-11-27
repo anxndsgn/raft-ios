@@ -377,7 +377,60 @@ final class KeyboardScrollFollower {
         }
     }
 
+    // MARK: Taller than the screen (iPhone Duo)
+
+    /// A drag's dismissal on the iPhone Duo laid the scroll view out 38pt past the screen's
+    /// bottom as the keyboard neared it (716pt on a 678pt screen: SwiftUI's keyboard safe area
+    /// below the container's, which the page ignores), sprung back to the screen over ~0.45s
+    /// after the release. The bottom anchor put the end on the taller layout and left it there
+    /// as the height came back: the last message sat 38pt low under the composer, and the hold
+    /// put it up 35pt in one frame once the keyboard was gone. While held, each frame's lost
+    /// height is added to the offset, so the end stays on the bar as the height comes back.
+    private var oversizeLink: CADisplayLink?
+    private var oversizeUntil: CFTimeInterval = 0
+    private var lastHeight: CGFloat?
+    private let oversizeTarget = DisplayLinkTarget()
+    /// How long after a closing move its height may still come back.
+    static let oversizeTail: CFTimeInterval = 0.8
+
+    /// Laid out taller than the screen still (coming back from a dismissal's release): a
+    /// position request resolved on this layout put the list 86pt off for a frame.
+    var outgrown: Bool {
+        guard let scrollView, let window = scrollView.window else { return false }
+        return scrollView.bounds.height > window.bounds.height + 0.01
+    }
+
+    private func watchOversize(until deadline: CFTimeInterval) {
+        oversizeUntil = deadline
+        lastHeight = scrollView?.bounds.height
+        guard oversizeLink == nil else { return }
+        oversizeTarget.action = { [weak self] in self?.oversizeTick() }
+        let link = CADisplayLink(target: oversizeTarget, selector: #selector(DisplayLinkTarget.tick))
+        link.add(to: .main, forMode: .common)
+        oversizeLink = link
+    }
+
+    private func stopOversize() {
+        oversizeLink?.invalidate()
+        oversizeLink = nil
+        lastHeight = nil
+    }
+
+    private func oversizeTick() {
+        guard let scrollView, let window = scrollView.window, CACurrentMediaTime() < oversizeUntil else { return stopOversize() }
+        let height = scrollView.bounds.height
+        defer { lastHeight = height }
+        guard let last = lastHeight, last > window.bounds.height + 0.5, height < last else { return }
+        let lost = last - max(height, window.bounds.height)
+        guard lost > 0.01, allowed(), !scrollView.isTracking, !scrollView.isDecelerating else { return }
+        shifting = true
+        scrollView.contentOffset.y += lost
+        shifting = false
+        StreamLog.note(String(format: "keyboard oversize %.1f→%.1f: offset +%.1f", last, height, lost))
+    }
+
     func detach() {
+        stopOversize()
         cancel()
         scrollView?.panGestureRecognizer.removeTarget(release, action: #selector(PanRelease.changed(_:)))
         KeyboardMotion.shared.stopListening(listener)
@@ -405,6 +458,7 @@ final class KeyboardScrollFollower {
 
     private func moveBegan(_ move: KeyboardMotion.Move) {
         defer { recent = nil }
+        if !move.rises { watchOversize(until: move.start + move.duration + Self.oversizeTail) }
         if Self.strips, let scrollView { DispatchQueue.main.async { [weak scrollView] in scrollView.map(Self.strip) } }
         guard let recent, move.start - recent.time < Self.notificationLag else { return }
         follow(old: recent.old, new: recent.new, animated: recent.animated, move: move)
@@ -550,4 +604,12 @@ final class PanRelease: NSObject {
         guard pan.state == .ended || pan.state == .cancelled else { return }
         action?()
     }
+}
+
+/// A display link's target (the link retains it, not the follower).
+@MainActor
+final class DisplayLinkTarget: NSObject {
+    var action: (() -> Void)?
+
+    @objc func tick() { action?() }
 }

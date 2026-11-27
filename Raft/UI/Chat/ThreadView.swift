@@ -311,7 +311,7 @@ struct ThreadView: View {
         guard !keyboard.awaitsRise else { return }
         // The keyboard moves the end with the bottom size-change anchor, on its own curve; a
         // correction in its frames was a second writer (XIN 5902 B).
-        guard !KeyboardMotion.shared.isMoving() else { return }
+        guard !KeyboardMotion.shared.isMoving(), !keyboard.follower.outgrown else { return }
         // A change of the visible height alone (the keyboard, the composer's height) is held too:
         // the bottom size-change anchor moves the end with it, and this only corrects what it left.
         guard case .offset(let target)? = endHold.hold.correction(top: new.top, target: new.maxTop), corrections.allow() else { return }
