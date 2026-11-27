@@ -298,10 +298,9 @@ import UIKit
         h.container.safeTop = 60
         h.container.layoutIfNeeded()
         h.list.layoutIfNeeded()
-        // The row's middle half the visible height (800 − 60) under the list's top
-        // edge, as the SwiftUI stream lands (`landingOffset`).
+        // The row's middle in the middle of the visible area (60…800, `landingOffset`).
         print("LVKConversations landing under the settled top: r6 at \(h.shown("r6")), offset \(h.offset)")
-        #expect(abs(h.shown("r6") + h.list.rectForRow(with: "r6").height / 2 - 370) < 0.5)
+        #expect(abs(h.shown("r6") + h.list.rectForRow(with: "r6").height / 2 - 430) < 0.5)
     }
 
     @Test func aLandingMadeInAShortListIsPlacedAgainInItsHeight() throws {
@@ -315,6 +314,37 @@ import UIKit
         h.resize(to: 800)
         print("LVKConversations landing in the real height: r6 at \(h.shown("r6")), offset \(h.offset)")
         #expect(abs(h.shown("r6") + h.list.rectForRow(with: "r6").height / 2 - 400) < 0.5)
+    }
+
+    @Test func aSearchLandingIsShownOnceItsRowStaysPut() async throws {
+        // Build 9 review d: pushed from Search, the landing was placed again 3–5 times as the
+        // page settled. The list is drawn only once the row stays put, then flashed.
+        let h = try #require(harness(opensAtTop: false))
+        defer { h.window.isHidden = true }
+        let landed = Landed()
+        h.container.onLanded = { landed.id = $0 }
+        h.container.landing = LVKLanding(id: "r6", placement: .middle)
+        h.show(thread(1...12))
+        #expect(h.list.alpha == 0)
+        #expect(landed.id == nil)
+        for _ in 0..<150 where landed.id == nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(landed.id == "r6")
+        #expect(h.list.alpha == 1)
+        #expect(abs(h.shown("r6") + h.list.rectForRow(with: "r6").height / 2 - 400) < 0.5)
+    }
+
+    @Test func aDragDuringTheLandingShowsItAtOnce() async throws {
+        let h = try #require(harness(opensAtTop: false))
+        defer { h.window.isHidden = true }
+        let landed = Landed()
+        h.container.onLanded = { landed.id = $0 }
+        h.container.landing = LVKLanding(id: "r6", placement: .middle)
+        h.show(thread(1...12))
+        #expect(h.list.alpha == 0)
+        h.container.scrollViewWillBeginDragging(h.list)
+        #expect(h.list.alpha == 1)
+        for _ in 0..<20 where landed.id == nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(landed.id == "r6")
     }
 
     @MainActor final class Landed {

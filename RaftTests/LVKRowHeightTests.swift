@@ -75,12 +75,12 @@ import UIKit
         #expect(abs(below.minY - image.maxY) < 0.5)
     }
 
-    @Test func landingOffsetMatchesTheSwiftUIStream() {
+    @Test func landingOffsetCentresTheRowInTheVisibleArea() {
         // Pro Max, #all: the list 870pt tall (to the composer), rows under 120pt (status bar and
-        // title); the SwiftUI stream had the searched message's middle 376pt from the top.
+        // title): the searched message's middle half way between them, 495pt from the top.
         let row = CGRect(x: 0, y: 2727, width: 440, height: 70)
         let y = LVKChatContainer.landingOffset(row: row, height: 870, top: 120, range: -120...5000)
-        #expect(abs((row.midY - y) - 375) < 0.5)
+        #expect(abs((row.midY - y) - 495) < 0.5)
         // Near the top of the content: as near as the content allows.
         #expect(LVKChatContainer.landingOffset(row: CGRect(x: 0, y: 40, width: 440, height: 70), height: 870, top: 120, range: -120...5000) == -120)
         // Near the end: on the end.

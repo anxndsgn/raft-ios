@@ -524,7 +524,7 @@ struct ComposerPanel: View {
     private var field: some View {
         // The typed text follows Dynamic Type uncapped; the placeholder stops at XXXL and stays
         // on one line (大字号补充 B.4), so it is drawn over an empty prompt rather than as one.
-        TextField(text: $model.text, prompt: Text(verbatim: ""), axis: .vertical) {
+        TextField(text: typedText, prompt: Text(verbatim: ""), axis: .vertical) {
             Text(verbatim: placeholder)
         }
         .font(RaftFont.body.font)
@@ -557,6 +557,11 @@ struct ComposerPanel: View {
                 .accessibilityHidden(true)
                 // Sent: in once the text has gone (`SentFade`).
                 .sentFade(sentProgress, sent: model.sent, incoming: true, idle: model.text.isEmpty ? 1 : 0, out: sentOut)
+                // Typing: gone with the first letter, back with the last deleted (`typedText`
+                // animates the field's height, not this).
+                .transaction(value: model.text) { transaction in
+                    if !model.sent { transaction.animation = nil }
+                }
         }
         .focused(focus)
         .padding(.top, expanded ? 2 : 0)
@@ -575,6 +580,22 @@ struct ComposerPanel: View {
         .accessibilityHint(expanded ? Text(verbatim: "") : Text(L10n.t("ios_composer_hint", "Double-tap to write a message")))
         .accessibilityIdentifier("composer-field")
     }
+
+    /// The field's text, typed: a change that wraps onto another line (or back) grows the field,
+    /// the panel and the bar, and the list resting on the composer with them, on one short
+    /// curve, as the send's collapse does. Unanimated, the list stepped 22pt in one frame on the
+    /// second line (build 9 review g, build 8 #all too).
+    private var typedText: Binding<String> {
+        Binding(
+            get: { model.text },
+            set: { text in
+                guard text != model.text else { return }
+                withAnimation(reduceMotion ? nil : Self.lineAnimation) { model.text = text }
+            }
+        )
+    }
+
+    static let lineAnimation: Animation = .smooth(duration: 0.2)
 
     /// An empty field like `field`, hidden: its height is one line's (`oneLineHeight`).
     private var oneLineProbe: some View {
@@ -868,8 +889,11 @@ private struct ComposerGlass: ViewModifier {
     /// height, i.e. a capsule). Where the display's shape can't be resolved (e.g. iPhone Duo)
     /// `.concentric` alone comes out square; the minimum makes that case the capsule.
     static func shape(focused: Bool) -> ConcentricRectangle {
-        ConcentricRectangle(corners: focused ? .fixed(26) : .concentric(minimum: .fixed(24)), isUniform: true)
+        ConcentricRectangle(corners: focused ? .fixed(focusedRadius) : .concentric(minimum: .fixed(24)), isUniform: true)
     }
+
+    /// The panel's corners over the keyboard.
+    static let focusedRadius: CGFloat = 26
 
     func body(content: Content) -> some View {
         let shape = Self.shape(focused: focused)
@@ -933,7 +957,25 @@ struct ComposerBarInsets: ViewModifier {
         content
             .padding(.horizontal, Self.sides(focused: focused, keyboardUp: keyboardUp, hardwareKeyboard: hardwareKeyboard))
             .padding(.bottom, Self.bottom(focused: focused, keyboardUp: keyboardUp, hardwareKeyboard: hardwareKeyboard, bottomSafeArea: bottomSafeArea))
+            .background(alignment: .bottom) {
+                // Over the keyboard, the band between the composer and the keyboard is the
+                // page's canvas, as under a channel resting on its end: the list runs on under
+                // the composer, and rows below it (a list not on its end: the task page, a DM
+                // scrolled up) showed through the 8pt band and the keyboard's glass (build 9
+                // review e/g). From behind the panel's rounded bottom corners (rows peeked
+                // through them too) to well under the keyboard, moving with the bar.
+                if keyboardUp {
+                    Color.raftCanvas
+                        .frame(height: ComposerGlass.focusedRadius + Self.keyboardGap + Self.underKeyboard)
+                        .offset(y: Self.underKeyboard)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
     }
+
+    /// How far the canvas under the bar runs on under the keyboard.
+    static let underKeyboard: CGFloat = 480
 
     /// From the screen's bottom edge (keyboard down) or the keyboard's top (up). By the keyboard,
     /// not by focus: a tap close drops the focus before the keyboard's notification (by focus,
