@@ -40,8 +40,10 @@ enum TaskFilterKind: String, CaseIterable, Sendable {
 }
 
 enum TaskFilterStrings {
-    static var showBoard: String { L10n.t("ios_tasks_view_board", "Show as board") }
-    static var showList: String { L10n.t("ios_tasks_view_list", "Show as list") }
+    static var view: String { L10n.t("ios_tasks_view_menu", "View") }
+    static var viewHint: String { L10n.t("ios_tasks_view_menu_hint", "Switches between list and board") }
+    static var viewList: String { L10n.t("ios_tasks_view_option_list", "List") }
+    static var viewBoard: String { L10n.t("ios_tasks_view_option_board", "Board") }
     static var noTasks: String { L10n.t("ios_tasks_board_empty_column", "No tasks") }
     static var searchAssignees: String { L10n.t("ios_tasks_search_assignees", "Search assignees") }
     static var searchCreators: String { L10n.t("ios_tasks_search_creators", "Search creators") }

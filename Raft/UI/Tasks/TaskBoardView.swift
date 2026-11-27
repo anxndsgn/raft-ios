@@ -393,28 +393,57 @@ struct TaskBoardSkeleton: View {
     }
 }
 
-/// The list / board switch (§15.12 §1): a toolbar glass circle showing the view a tap goes to —
-/// `rectangle.split.3x1` "Show as board" in the list, `list.bullet` "Show as list" on the
-/// board. The views crossfade (0.2s, the same with Reduce Motion) with a selection tick.
+/// The list / board switch (§15.12 §1, XIN 6082/6085, Colo 6086): a toolbar glass circle showing
+/// the CURRENT view (`list.bullet` / `rectangle.split.3x1`). A tap opens a native menu holding one
+/// inline picker, List and Board, the current row with the system check; no title, no other items.
+/// Picking the other view closes the menu and crossfades the views (0.2s, the same with Reduce
+/// Motion) with a selection tick; picking the current one does nothing.
 struct TaskViewToggle: View {
     @Binding var mode: TaskViewMode
     var identifier = "tasks-view-toggle"
 
-    private var symbol: String { mode == .list ? "rectangle.split.3x1" : "list.bullet" }
-    private var label: String { mode == .list ? TaskFilterStrings.showBoard : TaskFilterStrings.showList }
+    static let modes: [TaskViewMode] = [.list, .board]
+
+    static func symbol(_ mode: TaskViewMode) -> String {
+        mode == .list ? "list.bullet" : "rectangle.split.3x1"
+    }
+
+    static func title(_ mode: TaskViewMode) -> String {
+        mode == .list ? TaskFilterStrings.viewList : TaskFilterStrings.viewBoard
+    }
+
+    /// Writes only a different view, animated; the current one is left alone.
+    private var selection: Binding<TaskViewMode> {
+        Binding(
+            get: { mode },
+            set: { picked in
+                guard picked != mode else { return }
+                withAnimation(.easeInOut(duration: 0.2)) { mode = picked }
+            }
+        )
+    }
 
     var body: some View {
-        Button {
-            withAnimation(.easeInOut(duration: 0.2)) {
-                mode = mode == .list ? .board : .list
+        Menu {
+            Picker(selection: selection) {
+                ForEach(Self.modes, id: \.self) { option in
+                    Label(Self.title(option), systemImage: Self.symbol(option))
+                        .tag(option)
+                        .accessibilityIdentifier("\(identifier)-\(option.rawValue)")
+                }
+            } label: {
+                EmptyView()
             }
+            .pickerStyle(.inline)
         } label: {
-            Image(systemName: symbol)
+            Image(systemName: Self.symbol(mode))
                 .font(.system(size: 17, weight: .regular))
                 .foregroundStyle(Color.raftTextPrimary)
         }
-        .accessibilityLabel(Text(verbatim: label))
-        .raftLargeContent(systemImage: symbol, label: label)
+        .accessibilityLabel(Text(verbatim: TaskFilterStrings.view))
+        .accessibilityValue(Text(verbatim: Self.title(mode)))
+        .accessibilityHint(Text(verbatim: TaskFilterStrings.viewHint))
+        .raftLargeContent(systemImage: Self.symbol(mode), label: TaskFilterStrings.view)
         .sensoryFeedback(.selection, trigger: mode)
         .accessibilityIdentifier(identifier)
     }

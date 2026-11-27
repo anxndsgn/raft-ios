@@ -324,3 +324,16 @@ struct TaskBoardFilteredColumnsTests {
         #expect(TaskGrouping.shownColumns(counted, statusFiltered: true).map(\.id) == ["todo"])
     }
 }
+
+@MainActor
+struct TaskViewMenuTests {
+    @Test func buttonShowsTheCurrentViewAndMenuListsBothInOrder() {
+        #expect(TaskViewToggle.symbol(.list) == "list.bullet")
+        #expect(TaskViewToggle.symbol(.board) == "rectangle.split.3x1")
+        #expect(TaskViewToggle.modes == [.list, .board])
+        #expect(TaskViewToggle.title(.list) == "List")
+        #expect(TaskViewToggle.title(.board) == "Board")
+        #expect(TaskFilterStrings.view == "View")
+        #expect(TaskFilterStrings.viewHint == "Switches between list and board")
+    }
+}
