@@ -177,7 +177,9 @@ struct ThreadView: View {
         .defaultScrollAnchor(.top, for: .alignment)
         // Short content sits at the top (alignment): kept there as it grows. Pinning its bottom
         // instead pushed the parent up out of sight for a few frames when a reply was added.
-        .defaultScrollAnchor(((holdsBottom && edges.overflows) || holdingForOlder) ? .bottom : .top, for: .sizeChanges)
+        // While writing, a held thread keeps its end on the composer as the keyboard comes, short
+        // or not (`holdWhileWriting`), as the channel does.
+        .defaultScrollAnchor(((holdsBottom && (edges.overflows || composerFocused)) || holdingForOlder) ? .bottom : .top, for: .sizeChanges)
         .scrollDismissesKeyboard(.interactively)
         .onScrollGeometryChange(for: StreamEdges.self) { geometry in
             StreamEdges(
@@ -204,14 +206,18 @@ struct ThreadView: View {
                 touches += 1
                 keyboard.follower.cancel()
                 endHold.hold.reset()
-                keyboard.dismissDrag = holdsBottom && composerFocused && edges.overflows
+                keyboard.dismissDrag = holdsBottom && composerFocused
                 holdsBottom = false
                 opening = false
             } else if phase == .idle, old == .interacting || old == .decelerating || old == .animating {
                 // A scroll came to rest: held again when it rests pinned (build 6 §2), or taken
                 // back along the keyboard by the release (its geometry may not be in yet).
                 let repinned = keyboard.repinMoveStart != nil && keyboard.repinMoveStart == KeyboardMotion.shared.move?.start && KeyboardMotion.shared.isMoving()
-                holdsBottom = repinned || (edges.overflows && !landing && BottomPin.isPinned(top: geometry.top, endTop: geometry.maxTop, overflows: true))
+                // Writing's own move to the end (`holdWhileWriting`), cut short by the keyboard's
+                // rise, which takes the end on: still held (judged mid-move, the hold was dropped
+                // and a swipe from the end then let the keyboard go with no re-pin).
+                let writing = old == .animating && holdsBottom && KeyboardMotion.shared.isMoving()
+                holdsBottom = repinned || writing || (edges.overflows && !landing && BottomPin.isPinned(top: geometry.top, endTop: geometry.maxTop, overflows: true))
             }
         }
         .onChange(of: edges.nearTop) { loadOlderIfNeeded() }
@@ -264,6 +270,9 @@ struct ThreadView: View {
             keyboard.follower.detach()
         }
         .onChange(of: holdsBottom && !landing) { _, follows in keyboard.follows = follows }
+        .onChange(of: composerFocused) { _, focused in
+            if focused { holdWhileWriting() } else { keyboard.awaitsRise = false }
+        }
         .onChange(of: scenePhase) { _, phase in replies?.isVisible = phase == .active }
         .onChange(of: store.errorMessage) { _, message in
             guard let message else { return }
@@ -296,6 +305,10 @@ struct ThreadView: View {
         // Older messages loading above keep the bottom too (the size-change anchor is the bottom then).
         guard holdsBottom, scrollIdle, !landing, store.phase == .loaded,
               new.visible > 0, new.contentHeight > new.visible else { return }
+        // Writing began short of the end: put there by UIKit, carried by the anchor
+        // (`holdWhileWriting`); the hold's request before the keyboard put it ~470pt down in one
+        // frame and back.
+        guard !keyboard.awaitsRise else { return }
         // The keyboard moves the end with the bottom size-change anchor, on its own curve; a
         // correction in its frames was a second writer (XIN 5902 B).
         guard !KeyboardMotion.shared.isMoving() else { return }
@@ -308,9 +321,45 @@ struct ThreadView: View {
     /// The replies' scroll view, once in a window: followed along the keyboard while held.
     private func attachScrollView(_ scrollView: UIScrollView) {
         keyboard.scrollView = scrollView
+        StreamFrameSampler.shared.watch(scrollView)
         let keyboard = keyboard
         keyboard.follower.allowed = { [weak keyboard] in keyboard?.follows ?? false }
+        keyboard.follower.onRelease = { releasedDuringRepin() }
         keyboard.follower.attach(scrollView)
+    }
+
+    /// Writing begins (the focus comes before the keyboard's layout): a thread whose last reply
+    /// is in view, or a little short of it (a thread of a few replies opens on its parent), is
+    /// held on its end, short or not, so the keyboard carries the replies up with the composer as
+    /// in a channel (b7 round 2: the thread stayed at its top, the keyboard over its last
+    /// replies). Short of it, it eases onto its end on the bar as the keyboard sets off (the
+    /// bottom anchor carries only a list on its end: short of it, the list stayed put and the
+    /// hold put it on the end in one frame after the keyboard), and at the keyboard's rise it is
+    /// put on the end for the keyboard's insets and let go (`keyboardMoveBegan`, `awaitsRise`):
+    /// the anchor then carries it along the rise. No correction runs until the rise
+    /// (`holdBottom`): the hold's request before the keyboard put the list ~470pt down for a frame.
+    private func holdWhileWriting() {
+        guard !holdsBottom, !landing, scrollIdle, store.phase == .loaded, geometry.visible > 0,
+              geometry.top >= geometry.maxTop - Self.writingReach else { return }
+        if geometry.top < geometry.maxTop - 2, let end = keyboard.follower.endOffset {
+            keyboard.awaitsRise = true
+            withAnimation(.easeOut(duration: 0.2)) { position.scrollTo(y: end) }
+        }
+        holdsBottom = true
+        keyboard.follows = true
+    }
+
+    /// How far short of its end a thread may be for writing to hold it (put there in one step).
+    static let writingReach: CGFloat = 120
+
+    /// The finger let go while a release re-pins the end (as the channel's
+    /// `releasedDuringRepin`): the momentum the pan's end began, or a short thread's pull past
+    /// its top, is stopped and the end taken back along the rest of the keyboard's move.
+    private func releasedDuringRepin() {
+        guard let start = keyboard.repinMoveStart, let move = KeyboardMotion.shared.move, move.start == start,
+              CACurrentMediaTime() < move.start + move.duration + KeyboardMotion.settleMargin,
+              let end = keyboard.follower.endOffset, let offset = keyboard.follower.offset else { return }
+        keyboard.follower.shift(by: end - offset, along: move)
     }
 
     /// A keyboard move begins: the bottom size-change anchor alone moves the held end with it. A
@@ -329,7 +378,10 @@ struct ThreadView: View {
                 still.disablesAnimations = true
                 withTransaction(still) { position = ScrollPosition() }
             }
-            keyboard.follower.shift(by: geometry.maxTop - geometry.top, along: move)
+            // From UIKit's offset and insets: a short thread pulled past its top is taken back
+            // along the keyboard too (by the new insets in one frame, it snapped 66–90pt).
+            let end = keyboard.follower.endOffset ?? scrollView.contentOffset.y
+            keyboard.follower.shift(by: end - scrollView.contentOffset.y, along: move)
             // The focus goes with it, on the keyboard's animation (as the channel's
             // `dropFocusAlongKeyboard`): dropped by UIKit once the keyboard was gone, the composer's
             // focused row folded away with no animation after it.
@@ -337,8 +389,23 @@ struct ThreadView: View {
         } else if move.rises {
             keyboard.dismissDrag = false
         }
+        let wasAwaiting = keyboard.awaitsRise
+        if move.rises { keyboard.awaitsRise = false }
         guard holdsBottom, !landing else { return }
-        if position.viewID != nil || position.edge != nil {
+        if wasAwaiting, move.rises, let end = keyboard.follower.endOffset {
+            position.scrollTo(y: end)
+            let start = move.start
+            DispatchQueue.main.asyncAfter(deadline: .now() + move.duration + KeyboardMotion.settleMargin) {
+                guard KeyboardMotion.shared.move?.start == start, position.y != nil else { return }
+                var still = Transaction(animation: nil)
+                still.disablesAnimations = true
+                withTransaction(still) { position = ScrollPosition() }
+            }
+            return
+        }
+        // The hold's own request for the end too: resolved again on the keyboard's insets, it
+        // drew the list ~340pt low for a frame as the keyboard came and stepped ~90pt at its end.
+        if position.viewID != nil || position.edge != nil || position.y != nil {
             var still = Transaction(animation: nil)
             still.disablesAnimations = true
             withTransaction(still) { position = ScrollPosition() }
@@ -863,4 +930,6 @@ final class ThreadKeyboardTrack {
     var dismissDrag = false
     /// The keyboard move a drag's release took the end back along (as the channel's).
     var repinMoveStart: CFTimeInterval?
+    /// Writing began short of the end (`holdWhileWriting`): no correction until the keyboard rises.
+    var awaitsRise = false
 }
