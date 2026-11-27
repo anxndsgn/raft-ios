@@ -6,6 +6,11 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		C0DE1A0000000000000000B1 /* ListViewKit in Frameworks */ = {isa = PBXBuildFile; productRef = C0DE1A0000000000000000D1 /* ListViewKit */; };
+		C0DE1A0000000000000000B2 /* Litext in Frameworks */ = {isa = PBXBuildFile; productRef = C0DE1A0000000000000000D2 /* Litext */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
 		A1B2C3D40000000000000001 /* App proxy */ = {
 			isa = PBXContainerItemProxy;
@@ -37,6 +42,18 @@
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		C0DE1A0000000000000000F1 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C0DE1A0000000000000000B1 /* ListViewKit in Frameworks */,
+				C0DE1A0000000000000000B2 /* Litext in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
 		4B2A5E79F7D5BFD1F7DCE292 = {
@@ -77,6 +94,7 @@
 			buildConfigurationList = 8C42E519CFA30563C7D495EB /* Build configuration list for PBXNativeTarget "Raft" */;
 			buildPhases = (
 				485B7BB5562F3ABD154D4B35 /* Sources */,
+				C0DE1A0000000000000000F1 /* Frameworks */,
 				64723A455F920BBCE48BF909 /* Resources */,
 			);
 			buildRules = (
@@ -88,6 +106,8 @@
 			);
 			name = Raft;
 			packageProductDependencies = (
+				C0DE1A0000000000000000D1 /* ListViewKit */,
+				C0DE1A0000000000000000D2 /* Litext */,
 			);
 			productName = Raft;
 			productReference = E1D1C645818EB0816572F68E /* Raft.app */;
@@ -120,6 +140,10 @@
 			);
 			mainGroup = 4B2A5E79F7D5BFD1F7DCE292;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				C0DE1A0000000000000000A1 /* XCRemoteSwiftPackageReference "ListViewKit" */,
+				C0DE1A0000000000000000A2 /* XCRemoteSwiftPackageReference "Litext" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = A0906AD77C76E090572F0E63 /* Products */;
 			projectDirPath = "";
@@ -390,6 +414,38 @@
 			defaultConfigurationName = Debug;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		C0DE1A0000000000000000A1 /* XCRemoteSwiftPackageReference "ListViewKit" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/Lakr233/ListViewKit";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 4.5.0;
+			};
+		};
+		C0DE1A0000000000000000A2 /* XCRemoteSwiftPackageReference "Litext" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/Lakr233/Litext";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 3.6.7;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		C0DE1A0000000000000000D1 /* ListViewKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C0DE1A0000000000000000A1 /* XCRemoteSwiftPackageReference "ListViewKit" */;
+			productName = ListViewKit;
+		};
+		C0DE1A0000000000000000D2 /* Litext */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C0DE1A0000000000000000A2 /* XCRemoteSwiftPackageReference "Litext" */;
+			productName = Litext;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 8238217991C4C82D1BCE751B /* Project object */;
 }
