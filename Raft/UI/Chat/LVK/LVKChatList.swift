@@ -115,6 +115,11 @@ final class LVKHostRow: ListRowView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .clear
+        // ListViewKit rows clip; the SwiftUI list never did. A row draws past its box: the
+        // presence light sits 4pt below the avatar (past a one-line row's bottom), and the
+        // body's last-line overflow (`LitextBodyLabel`). Both fall in the next row's top
+        // padding, as in the SwiftUI list. ListViewKit clips a row itself while it unfolds.
+        clipsToBounds = false
         let press = UILongPressGestureRecognizer(target: self, action: #selector(pressed(_:)))
         press.minimumPressDuration = 0.35
         press.allowableMovement = 12

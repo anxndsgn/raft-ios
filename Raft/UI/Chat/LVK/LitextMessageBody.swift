@@ -48,8 +48,12 @@ struct LitextMessageText: View {
                             dark: scheme == .dark
                         ),
                         onLink: { openURL($0) },
-                        onActions: rowLift == nil ? nil : { rowLift?.lift?() }
+                        onActions: rowLift == nil ? nil : { rowLift?.lift?() },
+                        overflow: LitextBodyLabel.overflow(size: font.size * (font.systemScale ?? 1))
                     )
+                    // The label is drawn `overflow` taller than its text; the layout keeps the
+                    // text's height (the row's height is the SwiftUI text's, as before).
+                    .padding(.bottom, -LitextBodyLabel.overflow(size: font.size * (font.systemScale ?? 1)))
                 case .code(let code, _):
                     MessageCodeBlock(code: code, font: font, color: .raftTextPrimary)
                 }
@@ -65,10 +69,19 @@ struct LitextMessageText: View {
 }
 
 /// One prose block: a selectable Litext label, measured by Litext at SwiftUI's proposed width.
+///
+/// The label draws only inside its bounds, and Litext measures the last line to its typographic
+/// descent: a colour emoji's bitmap and a chip's box (1pt past the run) reach below it and were
+/// cut. So the view is `overflow` taller than the text (the text stays at its top), and the caller
+/// takes `overflow` back with a negative bottom padding: the layout is unchanged.
 struct LitextBodyLabel: UIViewRepresentable {
     let text: NSAttributedString
     var onLink: (URL) -> Void
     var onActions: (() -> Void)?
+    var overflow: CGFloat = 0
+
+    /// Room below the last line for what is drawn past its descent, at body size `size`.
+    static func overflow(size: CGFloat) -> CGFloat { ceil(size * 0.35) }
 
     func makeUIView(context: Context) -> TextLabelView {
         let label = TextLabelView()
@@ -94,7 +107,7 @@ struct LitextBodyLabel: UIViewRepresentable {
         guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
         if !label.attributedText.isEqual(to: text) { label.attributedText = text }
         let size = label.sizeThatFits(CGSize(width: width, height: 0))
-        return CGSize(width: width, height: size.height)
+        return CGSize(width: width, height: size.height + overflow)
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
