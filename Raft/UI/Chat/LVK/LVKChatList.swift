@@ -270,6 +270,12 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
     private var repinRun: (start: CFTimeInterval, from: CGFloat, duration: TimeInterval)?
     /// The curve's own clock: a frame at most a tick (a stall delays the curve, never skips it).
     private var repinClock: (elapsed: TimeInterval, last: CFTimeInterval) = (0, 0)
+    /// The re-pin's own offset writes (`repinTick`): any other change during a re-pin is the
+    /// layout's (`layoutMovedDuringRepin`).
+    private var repinWriting = false
+    /// The offset at the last `scrollViewDidScroll`.
+    private var lastOffsetY: CGFloat = 0
+    private var asideCounter = 0
     private let sizer: UIHostingController<AnyView> = {
         let host = UIHostingController(rootView: AnyView(EmptyView()))
         host.sizingOptions = []
@@ -447,6 +453,7 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         setNeedsLayout()
         if window != nil {
             follower.attach(list)
+            adoptAsContentScrollView()
             #if DEBUG
             startSampler()
             #endif
@@ -460,11 +467,39 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         }
     }
 
+    /// The iOS 26 top scroll edge (the soft blur under the status bar and the title capsule):
+    /// the bars find the page's scroll view on their own only once it scrolls (XIN 6048: #all
+    /// opened sharp under the header, blurred after a scroll; on the folded Duo not even then).
+    /// The list is made its page's content scroll view for the top edge as it comes into the
+    /// window, its edge soft as the SwiftUI stream's (`scrollEdgeEffectStyle(.soft, for: .top)`).
+    private func adoptAsContentScrollView() {
+        list.topEdgeEffect.style = .soft
+        list.topEdgeEffect.isHidden = false
+        list.bottomEdgeEffect.isHidden = true
+        var responder: UIResponder? = next
+        var controllers: [UIViewController] = []
+        while let current = responder {
+            if let controller = current as? UIViewController { controllers.append(controller) }
+            responder = current.next
+        }
+        if let navigation = controllers.lazy.compactMap({ $0.navigationController }).first, let top = navigation.topViewController, !controllers.contains(top) {
+            controllers.append(top)
+        }
+        for controller in controllers where !(controller is UINavigationController) {
+            controller.setContentScrollView(list, for: .top)
+        }
+        #if DEBUG
+        StreamLog.note("lvk content scroll view for the top edge: \(controllers.map { String(describing: type(of: $0)).prefix(40) })")
+        #endif
+    }
+
     private func pinIfReady() {
         guard !pinnedOnce, bounds.width > 0, bounds.height > 0, !items.isEmpty else { return }
         pinnedOnce = true
         list.layoutIfNeeded()
         list.scrollToBottom(animated: false)
+        // Again with the rows in: the page's controllers are all in place by now.
+        adoptAsContentScrollView()
         reportEdges()
     }
 
@@ -480,7 +515,34 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
     // MARK: Scrolling
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        let y = list.contentOffset.y
+        let moved = y - lastOffsetY
+        lastOffsetY = y
+        if repinRun != nil, !repinWriting, !list.isTracking, UIView.inheritedAnimationDuration == 0, abs(moved) >= 0.5 { layoutMovedDuringRepin(moved) }
         reportEdges()
+    }
+
+    /// A shallow hold's release (the keyboard dragged ≤40% down, then let go): UIKit dismisses
+    /// the keyboard in 0.10–0.16s and the page's layout grows the list by the rest of the
+    /// keyboard in one step, which moved the offset onto the new end at once: the list jumped
+    /// +60 / +111pt (Pro Max) and +98pt (Duo) in one frame, ahead of the re-pin. The step is drawn
+    /// from where the list was, on the re-pin's own curve (≤20pt a frame); the re-pin goes on
+    /// from the new offset. A step and its undo in one turn (the layout's back and forth) cancel.
+    private func layoutMovedDuringRepin(_ moved: CGFloat) {
+        repinRun?.from += moved
+        let duration = min(max(Self.repinPeak * TimeInterval(abs(moved) / Self.repinPeakSpeed), Self.repinDuration.lowerBound), Self.repinDuration.upperBound)
+        let samples = 24
+        let animation = CAKeyframeAnimation(keyPath: "bounds.origin.y")
+        animation.values = (0...samples).map { -moved * CGFloat(1 - Self.repinCurve(Double($0) / Double(samples))) }
+        animation.calculationMode = .linear
+        animation.duration = duration
+        animation.isAdditive = true
+        animation.fillMode = .removed
+        animation.isRemovedOnCompletion = true
+        asideCounter += 1
+        // Under the keyboard follower's keys: a touch puts the list back on its model (`cancel`).
+        list.layer.add(animation, forKey: "raft.keyboardFollow.repinAside.\(asideCounter)")
+        StreamLog.note(String(format: "lvk re-pin: the layout moved the offset %.1f, drawn from where the list was over %.3fs", moved, duration))
     }
 
     private func reportEdges() {
@@ -604,7 +666,9 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         let t = min(max(repinClock.elapsed / run.duration, 0), 1)
         let p = Self.repinCurve(t)
         let target = list.maximumContentOffset.y
+        repinWriting = true
         list.setContentOffset(CGPoint(x: list.contentOffset.x, y: run.from + (target - run.from) * CGFloat(p)), animated: false)
+        repinWriting = false
         if t >= 1 {
             StreamLog.note(String(format: "lvk re-pin settled %.3fs after its first frame, %.3fs after the release", CACurrentMediaTime() - run.start, CACurrentMediaTime() - repinReleased))
             stopRepin()

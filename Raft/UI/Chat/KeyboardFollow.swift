@@ -274,6 +274,43 @@ enum KeyboardFollow {
         }
     }
 
+    /// The part of `move` (fromTop → toTop) the keyboard drawn at `shown` has done (0…1).
+    static func done(shown: CGFloat, fromTop: CGFloat, toTop: CGFloat) -> CGFloat {
+        guard abs(toTop - fromTop) > 1 else { return 1 }
+        return min(max((fromTop - shown) / (fromTop - toTop), 0), 1)
+    }
+
+    /// How long into its `curve` the keyboard is when it has done `done` of its move.
+    static func elapsed(done: CGFloat, curve: Curve, duration: TimeInterval) -> TimeInterval {
+        var lo: TimeInterval = 0, hi: TimeInterval = duration
+        for _ in 0..<24 {
+            let mid = (lo + hi) / 2
+            if progress(curve, elapsed: mid) < done { lo = mid } else { hi = mid }
+        }
+        return (lo + hi) / 2
+    }
+
+    /// How far the keyboard has to be drawn from its move's start to count as moving.
+    static let keyboardStill: CGFloat = 0.5
+
+    /// LVK spike (iPhone Duo tap-close): whether the list, drawn from the commit along a keyboard
+    /// still at its start when its begin was solved, is held at the first frame after the commit.
+    /// Only when the keyboard is still where it was then (the Duo's keyboard began 1–2 frames
+    /// after the commit: the list led it by 32–45pt). A keyboard that has moved by then (the Pro
+    /// Max's) keeps the drawing as it was begun.
+    static func holdsAtFirstFrame(shown: CGFloat?, fromTop: CGFloat) -> Bool {
+        guard let shown else { return false }
+        return abs(shown - fromTop) < keyboardStill
+    }
+
+    /// Whether a drawing begun on a keyboard drawn `done` into its move is looked at again at the
+    /// first frame (`holdsAtFirstFrame`): only one still at its start. One already moving (the Pro
+    /// Max's, mostly) is drawn as before, untouched.
+    static func checksFirstFrame(done: CGFloat) -> Bool { done <= 0 }
+
+    /// The longest a list is held for a keyboard that has not moved (then drawn from now).
+    static let longestHold: CFTimeInterval = 0.15
+
     /// The additive start of the drawing, on the keyboard's own clock: `-delta` now (where the
     /// list was drawn), 0 at the move's end, the keyboard's curve between. Nil when the move is
     /// (all but) over: drawn at once.
@@ -449,6 +486,7 @@ final class KeyboardScrollFollower {
 
     func detach() {
         stopOversize()
+        stopFirstFrame()
         cancel()
         scrollView?.panGestureRecognizer.removeTarget(release, action: #selector(PanRelease.changed(_:)))
         KeyboardMotion.shared.stopListening(listener)
@@ -617,16 +655,13 @@ final class KeyboardScrollFollower {
         // LVK spike: the keyboard's begin read off where it is drawn now (its presentation),
         // solved on its own curve; on iOS 26 `keyboardBegin` finds no animation, and the
         // notification's time made the list lead the keyboard by ~2 frames (~90pt).
+        var checksFirstFrame = false
         if keyboardBegin == nil, solvesBeginFromKeyboard,
            let shown = Self.keyboardShownTop(near: scrollView), abs(move.toTop - move.fromTop) > 1 {
-            let done = min(max((move.fromTop - shown) / (move.fromTop - move.toTop), 0), 1)
-            var lo: TimeInterval = 0, hi: TimeInterval = move.duration
-            for _ in 0..<24 {
-                let mid = (lo + hi) / 2
-                if KeyboardFollow.progress(curve, elapsed: mid) < done { lo = mid } else { hi = mid }
-            }
-            begin = now - (lo + hi) / 2
+            let done = KeyboardFollow.done(shown: shown, fromTop: move.fromTop, toTop: move.toTop)
+            begin = now - KeyboardFollow.elapsed(done: done, curve: curve, duration: move.duration)
             sameTurn = false
+            checksFirstFrame = KeyboardFollow.checksFirstFrame(done: done)
             StreamLog.note(String(format: "keyboard shown at %.1f (%.0f%% of the move): begun %.3fs after the notification", shown, done * 100, begin - move.start))
         }
         let elapsed = sameTurn ? 0 : max(now - begin, 0)
@@ -647,8 +682,94 @@ final class KeyboardScrollFollower {
         animation.fillMode = .removed
         animation.isRemovedOnCompletion = true
         counter += 1
-        scrollView.layer.add(animation, forKey: Self.keyPrefix + "\(counter)")
+        let key = Self.keyPrefix + "\(counter)"
+        scrollView.layer.add(animation, forKey: key)
         StreamLog.note(String(format: "keyboard offset %.1f→%.1f drawn along the keyboard from %.1f, %.3fs into %.3fs", old, new, from, elapsed, move.duration))
+        if checksFirstFrame { checkFirstFrame(key: key, animation: animation, from: from, begin: begin, curve: curve, move: move) }
+    }
+
+    // MARK: A keyboard late to its commit (LVK spike, iPhone Duo)
+
+    private var firstFrameLink: CADisplayLink?
+    /// Debug (`RAFT_KEYBOARD_FORCE_HOLD=1`): the list is held at the first frame even when the
+    /// keyboard has moved by then, to see the hold's release on a simulator whose keyboard is on
+    /// time.
+    #if DEBUG
+    private static let forcesHold = ProcessInfo.processInfo.environment["RAFT_KEYBOARD_FORCE_HOLD"] == "1"
+    #else
+    private static let forcesHold = false
+    #endif
+    private let firstFrameTarget = DisplayLinkTarget()
+
+    /// The drawing under `key` was begun with a keyboard still at its start: at the first frame
+    /// after the commit, the keyboard is looked at again. Moved (the Pro Max), nothing changes.
+    /// Still there (the Duo's tap-close: it began 1–2 frames after the commit), the list is held
+    /// where it is drawn until the keyboard moves, and then drawn along it from there, on the
+    /// begin solved from where it is.
+    private func checkFirstFrame(key: String, animation: CABasicAnimation, from start: CGFloat, begin drawnSince: CFTimeInterval, curve: KeyboardFollow.Curve, move: KeyboardMotion.Move) {
+        stopFirstFrame()
+        var held: (since: CFTimeInterval, value: CGFloat, key: String)?
+        firstFrameTarget.action = { [weak self] in
+            guard let self, let scrollView = self.scrollView else { return }
+            let now = CACurrentMediaTime()
+            let shown = Self.keyboardShownTop(near: scrollView)
+            guard let hold = held else {
+                // The first frame after the commit.
+                guard Self.forcesHold || KeyboardFollow.holdsAtFirstFrame(shown: shown, fromTop: move.fromTop),
+                      scrollView.layer.animation(forKey: key) != nil else {
+                    StreamLog.note(String(format: "keyboard at %.1f at the first frame (%.1f moved): drawing kept", shown ?? -1, abs((shown ?? move.fromTop) - move.fromTop)))
+                    return self.stopFirstFrame()
+                }
+                // Where this drawing has the list now (not the other drawings on the bounds).
+                let value = start * (1 - KeyboardFollow.progress(curve, elapsed: max(now - drawnSince, 0)))
+                scrollView.layer.removeAnimation(forKey: key)
+                let holding = CABasicAnimation(keyPath: "bounds.origin.y")
+                holding.fromValue = value
+                holding.toValue = value
+                holding.isAdditive = true
+                holding.duration = KeyboardFollow.longestHold + 0.1
+                holding.fillMode = .removed
+                holding.isRemovedOnCompletion = true
+                self.counter += 1
+                let holdKey = Self.keyPrefix + "hold.\(self.counter)"
+                scrollView.layer.add(holding, forKey: holdKey)
+                held = (now, value, holdKey)
+                StreamLog.note(String(format: "keyboard still at %.1f at the first frame: list held at %.1f", shown ?? -1, value))
+                return
+            }
+            // Cancelled (a touch) or replaced: nothing left to hold.
+            guard scrollView.layer.animation(forKey: hold.key) != nil else { return self.stopFirstFrame() }
+            let done = shown.map { KeyboardFollow.done(shown: $0, fromTop: move.fromTop, toTop: move.toTop) } ?? 0
+            let late = now - hold.since >= KeyboardFollow.longestHold
+            guard done > 0 || late else { return }
+            let elapsed = done > 0 ? KeyboardFollow.elapsed(done: done, curve: curve, duration: move.duration) : 0
+            let begin = now - elapsed
+            scrollView.layer.removeAnimation(forKey: hold.key)
+            self.stopFirstFrame()
+            // From the held place (no step on this frame) along the rest of the keyboard's
+            // curve from where it is drawn now: both end together (no lag). A keyboard that has
+            // only just moved (the Duo's late one) leaves the list as drawn from the keyboard's
+            // start; one far into its move is caught up over its remaining frames.
+            guard let from = KeyboardFollow.additiveStart(delta: -hold.value, done: KeyboardFollow.progress(curve, elapsed: elapsed)) else {
+                StreamLog.note("keyboard held to the move's end: drawn at once")
+                return
+            }
+            let drawing = animation.copy() as! CABasicAnimation
+            drawing.fromValue = from
+            drawing.toValue = 0
+            drawing.beginTime = scrollView.layer.convertTime(begin, from: nil)
+            scrollView.layer.add(drawing, forKey: key)
+            StreamLog.note(String(format: "keyboard moved after a %.3fs hold: shown at %.1f (%.0f%%), list drawn from %.1f, %.3fs into %.3fs%@", now - hold.since, shown ?? -1, done * 100, from, elapsed, move.duration, late && done <= 0 ? " (hold timed out)" : ""))
+        }
+        let link = CADisplayLink(target: firstFrameTarget, selector: #selector(DisplayLinkTarget.tick))
+        link.add(to: .main, forMode: .common)
+        firstFrameLink = link
+    }
+
+    private func stopFirstFrame() {
+        firstFrameLink?.invalidate()
+        firstFrameLink = nil
+        firstFrameTarget.action = nil
     }
 
     /// When the keyboard's own animation of `move` began (media time): its view's position
