@@ -1331,8 +1331,10 @@ struct ChatView: View {
     private func loadOlderIfNeeded() {
         guard edges.nearTop, store.phase == .loaded, store.hasOlder, !store.isLoadingOlder, !holdingForOlder else { return }
         holdingForOlder = true
+        slog("older page requested (messages \(store.messages.count))")
         Task {
             await store.loadOlder()
+            slog("older page merged (messages \(store.messages.count) hasOlder \(store.hasOlder))")
             // Rows came in above: the end marker's report (from where it was last laid out) no
             // longer says where the end is. Not held, nothing needs it until it reports again.
             if !holdsBottom { streamEnd = nil }
