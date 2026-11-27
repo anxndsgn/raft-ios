@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import SwiftUI
 import UIKit
 @testable import Raft
 
@@ -180,6 +181,32 @@ struct SendFlowTests {
         composer.text += "next"
         let next = composer.successor(sentText: "two lines @luk")
         #expect(next.text == "next" && !next.sent && next.attachments.isEmpty)
+    }
+
+    @Test func aSentDraftClearsOnItsCollapsesClock() {
+        // Not sent: as it rests (the placeholder and grey send only while empty / unsendable).
+        #expect(SentFade.opacity(0, sent: false, incoming: false) == 1)
+        #expect(SentFade.opacity(0, sent: false, incoming: true, idle: 0) == 0)
+        // The collapse's first frames: the text still there, the placeholder not yet.
+        #expect(SentFade.opacity(0, sent: true, incoming: false) == 1)
+        #expect(SentFade.opacity(0.1, sent: true, incoming: false) > 0.6)
+        #expect(SentFade.opacity(0.1, sent: true, incoming: true) == 0)
+        // A third of the way: the text gone, then the placeholder in.
+        #expect(SentFade.opacity(SentFade.outEnd, sent: true, incoming: false) == 0)
+        #expect(SentFade.opacity(0.5, sent: true, incoming: true) > 0)
+        #expect(SentFade.opacity(1, sent: true, incoming: true) == 1)
+    }
+
+    @Test func aTallLiftRisesNoFasterThanTheTopSpeed() {
+        // A line or two: S, committed as before.
+        #expect(SendLift.duration(lift: 30) == 0.3)
+        #expect(SendLift.animation(lift: 30) == .raftSend)
+        #expect(SendLift.commitDelay(lift: 30) == SendLift.commitDelay)
+        // An image and its caption: longer, its top speed (lift · 2π / (e · duration)) capped.
+        let duration = SendLift.duration(lift: 150)
+        #expect(duration > 1.1 && duration < 1.4)
+        #expect(150 * 2 * .pi / (exp(1) * duration) <= SendLift.topSpeed + 0.5)
+        #expect(SendLift.commitDelay(lift: 150) >= duration + 0.15)
     }
 
     @Test func localImagesKeepTheNewestSixty() {

@@ -262,6 +262,16 @@ struct JumpToLatestTests {
         #expect(!JumpToLatest.isShown(farFromEnd: true, detached: true, unseen: 3, atEnd: false, landing: false, loaded: false))
     }
 
+    @Test func itsOwnJumpKeepsItUntilTheStreamHasLanded() {
+        // Within a screen of the end the jump's scroll is still running: still shown.
+        #expect(JumpToLatest.isShown(farFromEnd: false, detached: false, unseen: 0, atEnd: false, landing: false, loaded: true, jumping: true, landed: false))
+        // Landed: gone in that frame, whatever else holds it.
+        #expect(!JumpToLatest.isShown(farFromEnd: true, detached: false, unseen: 2, atEnd: false, landing: false, loaded: true, jumping: true, landed: true))
+        #expect(JumpToLatest.hasLanded(distanceToEnd: 3))
+        #expect(JumpToLatest.hasLanded(distanceToEnd: -20))
+        #expect(!JumpToLatest.hasLanded(distanceToEnd: 9))
+    }
+
     @Test func hidesOnAShortFadeAndShowsOnTheSpring() {
         #expect(JumpToLatest.animation(shown: false) == .easeOut(duration: 0.15))
         #expect(JumpToLatest.animation(shown: true) == JumpToLatest.showAnimation)
