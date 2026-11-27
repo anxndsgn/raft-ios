@@ -58,6 +58,8 @@ struct ThreadView: View {
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var importingFiles = false
     @State private var sendTick = 0
+    /// A send waits for its images' previews (`ComposerModel.preparePreviews`): taps are ignored.
+    @State private var preparingSend = false
     @State private var joinFlow = ChannelJoinFlow()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The floating glass title's bottom + 8 (`floatingGlassHeader`): the replies start under it.
@@ -579,19 +581,29 @@ struct ThreadView: View {
     }
 
     private func send() {
-        guard composer.canSend else { return }
+        guard composer.canSend, !preparingSend else { return }
         guard !model.preferences.readOnly else {
             model.showToast(StoreError.readOnly.errorDescription ?? "")
             return
         }
         let draft = composer
+        // As `ChatView.send`: images' previews are made off the main thread before the row joins.
+        if draft.needsPreviews {
+            preparingSend = true
+            Task { @MainActor in
+                await draft.preparePreviews()
+                preparingSend = false
+                if composer === draft { send() }
+            }
+            return
+        }
         let files = draft.localAttachments()
         sendTick += 1
         // The row shows on the tap, marked as sending; thread creation, uploads and the request
         // follow. One S transaction (send-flow b6 #5), as in `ChatView.send`.
         var sent: String?
         withAnimation(.raftSend) {
-            composer = ComposerModel()
+            draft.sent = true
             sent = store.enqueueReply(
                 draft.text,
                 mentions: draft.resolvedMentions,
@@ -599,6 +611,15 @@ struct ThreadView: View {
                 attachmentNames: draft.attachments.map(\.filename),
                 attachments: files
             )
+        }
+        // As `ChatView.retire`: a new model once the collapse has run (#13).
+        Task { @MainActor in
+            let text = draft.text
+            try? await Task.sleep(for: ComposerModel.retiresAfterCommit)
+            guard composer === draft else { return }
+            var still = Transaction(animation: nil)
+            still.disablesAnimations = true
+            withTransaction(still) { composer = draft.successor(sentText: text) }
         }
         guard let randomId = sent else { return }
         Task {

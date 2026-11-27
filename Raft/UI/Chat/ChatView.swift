@@ -124,6 +124,11 @@ final class StreamTrack {
     var liftStep = 0
     /// Between the send's tap and its row joining (the top anchor going in): taps are ignored.
     var liftStarting = false
+    /// The sent row has joined but the composer has not cleared yet: the lift waits for the
+    /// clear, so they start in one transaction (send-flow b6 #13).
+    var liftHeld = false
+    /// A send waits for its images' previews (`ComposerModel.preparePreviews`): taps are ignored.
+    var preparingSend = false
     /// The stream's scroll view, to commit a lift on it directly (`commitLift`).
     weak var scrollView: UIScrollView?
     /// The stream motion last followed (`StreamFollow`).
@@ -245,7 +250,7 @@ struct JumpToLatestButton: View {
         .opacity(isShown ? 1 : 0)
         .allowsHitTesting(isShown)
         .accessibilityHidden(!isShown)
-        .animation(.spring(response: 0.3, dampingFraction: 0.85), value: isShown)
+        .animation(JumpToLatest.animation(shown: isShown), value: isShown)
     }
 }
 
@@ -449,6 +454,9 @@ struct ChatView: View {
     }
     /// `showsFarFromEnd`, kept as state that changes only when it flips: the jump-to-latest button.
     @State private var jumpShown = false
+    /// `isPinnedNow`, kept as state that changes only when it flips: the button goes on the frame
+    /// a jump to latest lands, with messages still counted as unseen (`JumpToLatest`).
+    @State private var jumpAtEnd = false
     @State private var landingTarget: String?
     private var targetFrame: CGRect? {
         get { track.targetFrame }
@@ -891,7 +899,7 @@ struct ChatView: View {
                         // A pinned send's row is laid out (or it grew: an image, a reply): lift.
                         if track.lifting, track.liftSend != 0, new.content != old.content {
                             track.liftRowIn = true
-                            liftOnSend()
+                            if !track.liftHeld { liftOnSend() }
                         }
                         followGrowth(old: old.content, new: new.content)
                         if new.content != old.content || opening { settleOnEnd(force: false) }
@@ -924,7 +932,11 @@ struct ChatView: View {
             composerFocused = false
         })
         .overlay(alignment: .top) { pinnedEmptyState }
-        .jumpToLatest(shown: (jumpShown || store.isDetached || unseenCount > 0) && !landing && store.phase == .loaded, count: unseenCount, action: scrollToLatest)
+        .jumpToLatest(
+            shown: JumpToLatest.isShown(farFromEnd: jumpShown, detached: store.isDetached, unseen: unseenCount, atEnd: jumpAtEnd, landing: landing, loaded: store.phase == .loaded),
+            count: unseenCount,
+            action: scrollToLatest
+        )
         // The composer (and the join bar) is the scroll view's own bottom bar (it insets the
         // content); its edge effect is hidden below.
         .safeAreaBar(edge: .bottom) {
@@ -933,7 +945,7 @@ struct ChatView: View {
                     barTop = $0
                     slog("barTop \(f($0))")
                     // The composer's final top moved after a send's row came in: lift to it.
-                    if track.lifting, track.liftSend != 0, track.liftRowIn { liftOnSend() }
+                    if track.lifting, track.liftSend != 0, track.liftRowIn, !track.liftHeld { liftOnSend() }
                 }
         }
         .composerPageBottom()
@@ -1203,6 +1215,10 @@ struct ChatView: View {
     private func updateJumpShown() {
         let shown = showsFarFromEnd
         if jumpShown != shown { jumpShown = shown }
+        // Read only while not held (unseen messages count then): not written in a send's frames.
+        guard !holdsBottom else { return }
+        let atEnd = isPinnedNow
+        if jumpAtEnd != atEnd { jumpAtEnd = atEnd }
     }
 
     /// Keeps the last message at the bottom while the list is held there: while it opens and
@@ -1660,12 +1676,23 @@ struct ChatView: View {
     }
 
     private func send() {
-        guard composer.canSend, !track.liftStarting else { return }
+        guard composer.canSend, !track.liftStarting, !track.preparingSend else { return }
         guard !model.preferences.readOnly else {
             model.showToast(StoreError.readOnly.errorDescription ?? "")
             return
         }
         let draft = composer
+        // An image's preview (its row's bitmap) not made yet: made off the main thread first,
+        // then sent. Never decoded on the main thread as the row joins (send-flow b6 #12).
+        if draft.needsPreviews {
+            track.preparingSend = true
+            Task { @MainActor in
+                await draft.preparePreviews()
+                track.preparingSend = false
+                if composer === draft { send() }
+            }
+            return
+        }
         let files = draft.localAttachments()
         sendTick += 1
         // The row shows on the tap, marked as sending; uploads and the request follow. One S
@@ -1691,6 +1718,12 @@ struct ChatView: View {
             // the stack's height as it ran from its estimate for the new row (a dip of up to
             // 140pt) and with the composer's live height; anchored at its top, the stream stays
             // put until the lift.
+            //
+            // The row joins first, on its own (still, drawn transparent: `SentRowPushIn`, below
+            // the composer); the composer clears and collapses, and the stream lifts, together in
+            // the next transaction, once that layout is done (send-flow b6 #13). In one with the
+            // row, the row's layout held the transaction's first frame on screen for 2-3 frames:
+            // the field and tray emptied with the panel still at its full height.
             beginLift()
             Task { @MainActor in
                 // The top anchor is in before the row joins (one frame).
@@ -1699,6 +1732,7 @@ struct ChatView: View {
                 track.liftStart = SendLift.Start(top: geometry.top, visible: geometry.visible, barTop: barTop ?? 0)
                 track.lift = 0
                 track.liftRowIn = false
+                track.liftHeld = true
                 track.liftSend = sendTick
                 // The row joins laid out at once (it pushes in itself, `SentRowPushIn`): laid out
                 // on S, the stack's height ran from its estimate and fell below the stream's
@@ -1715,12 +1749,24 @@ struct ChatView: View {
                         asTask: draft.asTask
                     )
                 }
-                withAnimation(.raftSend) { composer = ComposerModel() }
                 let tick = track.liftSend
                 guard let randomId = sentId else {
+                    track.liftHeld = false
+                    withAnimation(.raftSend) { draft.sent = true }
+                    retire(draft)
                     endLift(tick: tick)
                     return
                 }
+                // The row's layout is done (its end reported), at most 3 frames; then a turn of
+                // the run loop, so that frame is committed before the clear's.
+                for _ in 0..<SendLift.rowWaits where !track.liftRowIn && track.liftSend == tick {
+                    try? await Task.sleep(for: .milliseconds(SendLift.rowWait))
+                }
+                await Task.yield()
+                track.liftHeld = false
+                withAnimation(.raftSend) { draft.sent = true }
+                if track.liftSend == tick, track.liftRowIn { liftOnSend() }
+                retire(draft)
                 Task {
                     // The row never laid out: the hold takes over again.
                     try? await Task.sleep(for: .milliseconds(800))
@@ -1734,18 +1780,20 @@ struct ChatView: View {
         } else if reveal == .jump, !store.isDetached {
             // Far up (§3): the row joins the stream and the stream is put on its end in one
             // still transaction (`jumpToEnd`); only the composer collapses on S.
-            withAnimation(.raftSend) { composer = ComposerModel() }
+            withAnimation(.raftSend) { draft.sent = true }
             var still = Transaction(animation: nil)
             still.disablesAnimations = true
             withTransaction(still) {
                 enqueue()
                 if sent != nil { jumpToEnd() }
             }
+            retire(draft)
         } else {
             withAnimation(.raftSend) {
-                composer = ComposerModel()
+                draft.sent = true
                 enqueue()
             }
+            retire(draft)
         }
         guard let randomId = sent else { return }
         Task {
@@ -1754,6 +1802,20 @@ struct ChatView: View {
             await store.deliver(randomId, attachmentIds: draft.uploadedIds)
         }
         if reveal != .jump || store.isDetached { revealSent(reveal) }
+    }
+
+    /// The sent draft (drawn empty, `ComposerModel.sent`) gives way to a new model once the
+    /// collapse has run (`retiresAfterCommit`): still, as the panel is already at that height
+    /// (send-flow b6 #13).
+    private func retire(_ draft: ComposerModel) {
+        Task { @MainActor in
+            let text = draft.text
+            try? await Task.sleep(for: ComposerModel.retiresAfterCommit)
+            guard composer === draft else { return }
+            var still = Transaction(animation: nil)
+            still.disablesAnimations = true
+            withTransaction(still) { composer = draft.successor(sentText: text) }
+        }
     }
 
     /// A pinned send lifts the stream (`SendLift`) when the end is laid out and the content

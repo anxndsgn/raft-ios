@@ -45,6 +45,25 @@ enum BottomPin {
     }
 }
 
+/// The jump-to-latest button (5595) over the channel's stream.
+enum JumpToLatest {
+    /// Shown a screen or more from the end (`farFromEnd`), while the stream shows an older page
+    /// (`detached`), or while others' messages that arrived unpinned are unseen, until the stream
+    /// is on its end (`atEnd`): a jump to latest hides it on the frame it lands there, not once it
+    /// is held again a few frames later (send-flow b6 #14). Never while landing on a message or
+    /// before the messages are loaded.
+    static func isShown(farFromEnd: Bool, detached: Bool, unseen: Int, atEnd: Bool, landing: Bool, loaded: Bool) -> Bool {
+        guard loaded, !landing else { return false }
+        return farFromEnd || detached || (unseen > 0 && !atEnd)
+    }
+
+    /// In on a spring; out on a short ease-out that starts on the landing frame (b6 #14).
+    static let showAnimation = Animation.spring(response: 0.3, dampingFraction: 0.85)
+    static let hideAnimation = Animation.easeOut(duration: 0.15)
+
+    static func animation(shown: Bool) -> Animation { shown ? showAnimation : hideAnimation }
+}
+
 /// What a send does to the stream (ChatView, ThreadView), §3.
 enum SendScroll: Equatable {
     /// Pinned: held on the end, the new row pushes in and the stream follows it.
@@ -283,6 +302,11 @@ enum SendLift {
     /// The lift is drawn this long before it is committed: its S spring has settled, also when
     /// its first frame came a few frames late (a busy main thread after the send).
     static let commitDelay: TimeInterval = 0.45
+
+    /// The composer's clear waits this long (ms), at most `rowWaits` times, for the sent row's
+    /// layout (it joins a transaction before the clear, send-flow b6 #13).
+    static let rowWait = 17
+    static let rowWaits = 3
 
     /// The stream and the composer as the send was tapped.
     struct Start: Equatable {

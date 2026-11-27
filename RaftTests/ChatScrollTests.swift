@@ -241,6 +241,33 @@ struct StreamFollowTests {
     }
 }
 
+/// The jump-to-latest button (send-flow b6 #14): gone on the frame a jump lands on the end, on a
+/// short fade, also with messages still counted as unseen.
+@MainActor
+struct JumpToLatestTests {
+    @Test func shownFarFromTheEndOrOnAnOlderPage() {
+        #expect(JumpToLatest.isShown(farFromEnd: true, detached: false, unseen: 0, atEnd: false, landing: false, loaded: true))
+        #expect(JumpToLatest.isShown(farFromEnd: false, detached: true, unseen: 0, atEnd: true, landing: false, loaded: true))
+        #expect(!JumpToLatest.isShown(farFromEnd: false, detached: false, unseen: 0, atEnd: false, landing: false, loaded: true))
+    }
+
+    @Test func unseenMessagesKeepItOnlyUntilTheEndIsReached() {
+        #expect(JumpToLatest.isShown(farFromEnd: false, detached: false, unseen: 2, atEnd: false, landing: false, loaded: true))
+        // Landed on the end: hidden in that frame, before the hold takes the stream again.
+        #expect(!JumpToLatest.isShown(farFromEnd: false, detached: false, unseen: 2, atEnd: true, landing: false, loaded: true))
+    }
+
+    @Test func neverWhileLandingOrLoading() {
+        #expect(!JumpToLatest.isShown(farFromEnd: true, detached: true, unseen: 3, atEnd: false, landing: true, loaded: true))
+        #expect(!JumpToLatest.isShown(farFromEnd: true, detached: true, unseen: 3, atEnd: false, landing: false, loaded: false))
+    }
+
+    @Test func hidesOnAShortFadeAndShowsOnTheSpring() {
+        #expect(JumpToLatest.animation(shown: false) == .easeOut(duration: 0.15))
+        #expect(JumpToLatest.animation(shown: true) == JumpToLatest.showAnimation)
+    }
+}
+
 /// A pinned send's lift (`SendLift`, build 6 send fix): the stream rises once, by what puts the
 /// new row's end 12pt above the composer's final top, whatever the composer did meanwhile.
 struct SendLiftTests {

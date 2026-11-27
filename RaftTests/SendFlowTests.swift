@@ -106,16 +106,21 @@ struct SendFlowTests {
         #expect(LocalSendImages.preview(Data("not an image".utf8)) == nil)
     }
 
-    @Test func uploadedFilesDrawTheSameLocalImage() throws {
+    @Test func uploadedFilesDrawTheSameLocalImage() async throws {
         let composer = ComposerModel()
         composer.attachments = [
             .init(filename: "IMG_1.png", mimeType: "image/png", data: pngData(width: 1200, height: 900), thumbnail: nil, state: .uploaded("att-1")),
             .init(filename: "notes.pdf", mimeType: "application/pdf", data: Data("pdf".utf8), thumbnail: nil, state: .uploaded("att-2")),
         ]
+        #expect(composer.needsPreviews)
+        await composer.preparePreviews()
+        #expect(!composer.needsPreviews)
         let files = composer.localAttachments()
         #expect(files.map(\.id) == composer.attachments.map(\.localId))
         #expect(files.allSatisfy { LocalSendImages.isLocal($0.id) })
-        #expect(files[0].width == 960 && files[0].height == 720)
+        // The decoded size (at most the tile's 320pt at the screen's scale), in the image's ratio.
+        let width = try #require(files[0].width), height = try #require(files[0].height)
+        #expect(width * 3 == height * 4 && width <= 1200 && CGFloat(width) <= 320 * ComposerModel.displayScale)
         #expect(files[1].width == nil && files[1].sizeBytes == 3)
         let local = try #require(LocalSendImages.shared.image(for: files[0].id))
         #expect(LocalSendImages.shared.image(for: files[1].id) == nil)
@@ -123,6 +128,58 @@ struct SendFlowTests {
         // The server's id is the same image: the sent row neither downloads nor resizes it.
         #expect(LocalSendImages.shared.image(for: "att-1") === local)
         #expect(LocalSendImages.shared.image(for: "att-2") == nil)
+    }
+
+    @Test func displayImageIsTheTilesBitmapMadeBeforeTheRow() throws {
+        // 4:3: exactly the 240×180pt tile, at the screen's scale.
+        let wide = try #require(LocalSendImages.display(pngData(width: 2000, height: 1500), scale: 3))
+        #expect(wide.image.size == CGSize(width: 240, height: 180))
+        #expect(wide.image.scale == 3)
+        #expect(wide.pixelSize == CGSize(width: 960, height: 720))
+        // Taller than the 320pt cap: the bitmap keeps the ratio and covers the clamped tile.
+        let tall = try #require(LocalSendImages.display(pngData(width: 300, height: 1200), scale: 2))
+        let tile = MessageImageLayout.first(width: 300, height: 1200, column: MessageImageLayout.maxWidth)
+        #expect(tile == CGSize(width: 240, height: 320))
+        #expect(tall.image.size.width >= tile.width && tall.image.size.height >= tile.height)
+        #expect(abs(tall.image.size.width / tall.image.size.height - 0.25) < 0.01)
+        #expect(LocalSendImages.display(Data("not an image".utf8), scale: 3) == nil)
+    }
+
+    @Test func aSendWaitsOnlyForImagesWhosePreviewIsNotMade() async {
+        let composer = ComposerModel()
+        composer.attachments = [
+            .init(filename: "notes.pdf", mimeType: "application/pdf", data: Data("pdf".utf8), thumbnail: nil, state: .uploaded("att-2")),
+        ]
+        #expect(!composer.needsPreviews)
+        composer.attachments.append(.init(filename: "bad.png", mimeType: "image/png", data: Data("nope".utf8), thumbnail: nil, state: .uploaded("att-3")))
+        #expect(composer.needsPreviews)
+        await composer.preparePreviews()
+        // Undecodable: done, with no image (the row shows its placeholder size).
+        #expect(!composer.needsPreviews)
+        #expect(composer.attachments[1].preview == nil)
+        #expect(composer.localAttachments()[1].width == nil)
+    }
+
+    @Test func aSentDraftDrawsEmptyButKeepsWhatItSends() {
+        let composer = ComposerModel()
+        composer.text = "two lines @luk"
+        composer.attachments = [
+            .init(filename: "notes.pdf", mimeType: "application/pdf", data: Data("pdf".utf8), thumbnail: nil, state: .uploaded("att-2")),
+        ]
+        #expect(composer.canSend && composer.hasDraft && !composer.showsEmpty)
+        #expect(composer.mentionQuery == "luk")
+        composer.sent = true
+        // Drawn empty and collapsing (no draft, no picker, no second send) ...
+        #expect(!composer.canSend && !composer.hasDraft && composer.showsEmpty)
+        #expect(composer.mentionQuery == nil)
+        // ... while what it sends is kept (its uploads are awaited on it).
+        #expect(composer.text == "two lines @luk")
+        #expect(composer.uploadedIds == ["att-2"])
+        // Replaced once the collapse has run: empty, but keeping anything typed since the send.
+        #expect(composer.successor(sentText: "two lines @luk").text == "")
+        composer.text += "next"
+        let next = composer.successor(sentText: "two lines @luk")
+        #expect(next.text == "next" && !next.sent && next.attachments.isEmpty)
     }
 
     @Test func localImagesKeepTheNewestSixty() {
