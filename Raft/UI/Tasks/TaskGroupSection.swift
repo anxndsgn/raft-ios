@@ -125,6 +125,13 @@ struct TaskGroupSection: View {
         }
         .buttonStyle(RowButtonStyle())
         .raftRowContextMenu { actions.menu(for: task) }
+        .task(id: TaskStore.needsDetail(task) ? task.id : nil) {
+            guard TaskStore.needsDetail(task) else { return }
+            // Rows flung past are not read.
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            await store.prefetchDetail(task)
+        }
     }
 
     private func persona(_ actor: TaskActor?) -> Persona? {

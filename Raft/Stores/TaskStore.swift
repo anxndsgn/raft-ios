@@ -108,6 +108,7 @@ final class TaskStore {
     @ObservationIgnored var now: () -> Date = { Date() }
     @ObservationIgnored private var refRequests: [String: Task<TaskItem?, Never>] = [:]
     @ObservationIgnored private var generations: [String: Int] = [:]
+    @ObservationIgnored private var detailRequests: Set<String> = []
 
     /// All-list paging: `limit` per page, stop at `allCap` tasks.
     nonisolated static let pageSize = 200
@@ -204,6 +205,27 @@ final class TaskStore {
         } catch {
             return items[task.id]
         }
+    }
+
+    /// A listed summary row with a description it does not carry: its full row, read once, so a
+    /// task page opened from the list shows the description from its first frame (no skeleton
+    /// swapped for text under the title).
+    func prefetchDetail(_ task: TaskItem) async {
+        guard Self.needsDetail(items[task.id] ?? task), !detailRequests.contains(task.id) else { return }
+        detailRequests.insert(task.id)
+        let fresh = try? await api.channelTask(channelId: task.channelId, number: task.number)
+        guard let fresh else {
+            // Network trouble or gone: a later appearance may ask again (a page open handles 404).
+            detailRequests.remove(task.id)
+            return
+        }
+        if let held = items[task.id], held.revision > fresh.revision { return }
+        upsert(fresh)
+    }
+
+    /// A summary row: it says there is a description but has no text.
+    nonisolated static func needsDetail(_ task: TaskItem) -> Bool {
+        task.hasDescription && task.description == nil
     }
 
     // MARK: Lists
@@ -604,7 +626,8 @@ final class TaskStore {
     /// Into the cache and every loaded list it belongs to (or out of those it left).
     func upsert(_ task: TaskItem) {
         store(task)
-        patchLists(with: task)
+        // As held: with what `store` kept from the copy before (the source sender, for Mine).
+        patchLists(with: items[task.id] ?? task)
     }
 
     private func store(_ task: TaskItem) {
@@ -615,6 +638,13 @@ final class TaskStore {
         }
         if task.conversationChannelId == nil, let held = items[task.id]?.conversationChannelId {
             task.conversationChannelId = held
+        }
+        // The full row (`tasks/channel/:id/number/:n`, `task:updated`) has no source sender: keep
+        // the list row's, or "from my message" is lost and the task leaves Mine.
+        if task.sourceSenderId == nil, let held = items[task.id], held.sourceSenderId != nil,
+           task.sourceMessageId == nil || task.sourceMessageId == held.sourceMessageId {
+            task.sourceSenderId = held.sourceSenderId
+            task.sourceSenderType = task.sourceSenderType ?? held.sourceSenderType
         }
         items[task.id] = task
         idsByRef[task.refKey] = task.id
