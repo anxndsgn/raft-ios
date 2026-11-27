@@ -222,8 +222,9 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
     /// The space below the last row, above the composer (`BottomPin.gap`).
     static let bottomGap: CGFloat = 12
     /// How fast the re-pin after a swipe's dismissal springs (ListViewKit's default is 10:
-    /// ~0.5s; 16 lands within ~0.3s, critically damped, no overshoot).
-    static let repinFrequency: Double = 16
+    /// ~0.5s+; 16 left a 1pt tail to ~0.65s on the sim; 20: 95% at ~0.24s, within 1pt of a
+    /// ~280pt re-pin at ~0.4s, critically damped, no overshoot).
+    static let repinFrequency: Double = 20
 
     private var items: [LVKChatItem] = []
     private var environment: EnvironmentValues?
