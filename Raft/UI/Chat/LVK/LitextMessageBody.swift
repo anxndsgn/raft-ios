@@ -1,0 +1,283 @@
+import CoreText
+import Litext
+import SwiftUI
+import UIKit
+
+// MARK: The message body in Litext (LVK spike)
+
+extension EnvironmentValues {
+    /// The ListViewKit stream (`LVKChatList`): message bodies are Litext labels (partial
+    /// selection, copy, links), and the row leaves long presses on the text to the label's
+    /// selection (the list row's own long press opens the actions menu elsewhere on the row).
+    @Entry var litextMessageBody = false
+}
+
+/// `MessageText` drawn with Litext: prose blocks as selectable `TextLabelView`s, code blocks as
+/// the SwiftUI `MessageCodeBlock` (its copy button kept).
+struct LitextMessageText: View {
+    let content: String
+    var mentions: [MessageMention] = []
+    var currentUserId: String?
+    var channelNames: Set<String> = []
+    var taskRefs: TaskRefLookup?
+
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.openURL) private var openURL
+    /// The row's actions menu (`LVKRowLift`), offered in the text selection menu.
+    @Environment(\.lvkRowLift) private var rowLift
+    @AppStorage(MessageTextSize.storageKey) private var level: MessageTextSize = defaultMessageTextSize
+    @ScaledMetric(relativeTo: .body) private var scaledBody: CGFloat = 17
+    @ScaledMetric(relativeTo: .body) private var bodyLeading: CGFloat = 5
+
+    var body: some View {
+        let font = level.bodyFont(scale: scaledBody / 17)
+        let blocks = MessageMarkup.blocks(content)
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+                switch block {
+                case .text(let text):
+                    LitextBodyLabel(
+                        text: LitextMarkup.attributed(
+                            text,
+                            mentions: mentions,
+                            currentUserId: currentUserId,
+                            channelNames: channelNames,
+                            taskRefs: taskRefs,
+                            size: font.size * (font.systemScale ?? 1),
+                            leading: bodyLeading,
+                            dark: scheme == .dark
+                        ),
+                        onLink: { openURL($0) },
+                        onActions: rowLift == nil ? nil : { rowLift?.lift?() }
+                    )
+                case .code(let code, _):
+                    MessageCodeBlock(code: code, font: font, color: .raftTextPrimary)
+                }
+            }
+        }
+        .task(id: taskRefs.map { "\($0.scopeChannelId ?? "")|\(content)" }) {
+            guard let taskRefs, let store = taskRefs.store else { return }
+            for ref in MessageTextBuilder.taskRefs(in: content, lookup: taskRefs) where store.status(channelId: ref.channelId, number: ref.number) == nil {
+                store.resolveRef(channelId: ref.channelId, number: ref.number)
+            }
+        }
+    }
+}
+
+/// One prose block: a selectable Litext label, measured by Litext at SwiftUI's proposed width.
+struct LitextBodyLabel: UIViewRepresentable {
+    let text: NSAttributedString
+    var onLink: (URL) -> Void
+    var onActions: (() -> Void)?
+
+    func makeUIView(context: Context) -> TextLabelView {
+        let label = TextLabelView()
+        label.isSelectable = true
+        label.backgroundColor = .clear
+        label.lineRenderer = ChipLineRenderer.shared
+        label.delegate = context.coordinator
+        label.linkHighlightColor = UIColor.label.withAlphaComponent(0.12)
+        label.setContentHuggingPriority(.required, for: .vertical)
+        label.setContentCompressionResistancePriority(.required, for: .vertical)
+        label.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        label.attributedText = text
+        return label
+    }
+
+    func updateUIView(_ label: TextLabelView, context: Context) {
+        context.coordinator.parent = self
+        if !label.attributedText.isEqual(to: text) { label.attributedText = text }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView label: TextLabelView, context: Context) -> CGSize? {
+        guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
+        if !label.attributedText.isEqual(to: text) { label.attributedText = text }
+        let size = label.sizeThatFits(CGSize(width: width, height: 0))
+        return CGSize(width: width, height: size.height)
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+
+    @MainActor
+    final class Coordinator: NSObject, TextLabelViewDelegate {
+        var parent: LitextBodyLabel
+
+        init(parent: LitextBodyLabel) { self.parent = parent }
+
+        func textLabelView(_ textLabelView: TextLabelView, didTapHighlightRegion region: TextLabel.HighlightRegion, at location: CGPoint) {
+            guard let url = region.linkURL else { return }
+            parent.onLink(url)
+        }
+
+        /// The system's Copy / Look Up / Translate / Share, plus the message's actions menu: a
+        /// long press on the text selects (it does not open the menu), so the menu stays one
+        /// tap away from the selection.
+        func textLabelView(_ textLabelView: TextLabelView, editMenuForSelection selection: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
+            guard let actions = parent.onActions else { return nil }
+            let more = UIAction(title: L10n.t("ios_lvk_message_actions", "Message actions…"), image: UIImage(systemName: "ellipsis.circle")) { [weak textLabelView] _ in
+                textLabelView?.clearSelection()
+                actions()
+            }
+            return UIMenu(children: suggestedActions + [more])
+        }
+    }
+}
+
+// MARK: Attributed text
+
+/// The chip fill behind a run (`ChipLineRenderer`): the colour, whether it has the ink ring, and
+/// the chip's number (runs of one chip are filled as one box).
+final class LitextChip: NSObject {
+    let fill: UIColor
+    let ring: Bool
+    let id: Int
+    init(fill: UIColor, ring: Bool, id: Int) {
+        self.fill = fill
+        self.ring = ring
+        self.id = id
+    }
+}
+
+extension NSAttributedString.Key {
+    static let raftChip = NSAttributedString.Key("RaftLitextChip")
+}
+
+/// `MessageTextBuilder`'s inline Markdown, mentions, channels and task refs as an
+/// `NSAttributedString` for Litext. The task chips' status square is not drawn (spike).
+@MainActor
+enum LitextMarkup {
+    static func attributed(
+        _ content: String,
+        mentions: [MessageMention],
+        currentUserId: String?,
+        channelNames: Set<String>,
+        taskRefs: TaskRefLookup?,
+        size: CGFloat,
+        leading: CGFloat,
+        dark: Bool
+    ) -> NSAttributedString {
+        let traits = UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
+        func resolved(_ color: Color) -> UIColor { UIColor(color).resolvedColor(with: traits) }
+        let text = resolved(.raftTextPrimary)
+        let ink = UIColor(Color.raftInk)
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = leading
+        let body = UIFont.systemFont(ofSize: size)
+        let bold = UIFont.systemFont(ofSize: size, weight: .bold)
+        let medium = UIFont.systemFont(ofSize: size, weight: .medium)
+        let mono = UIFont(name: RaftFont.mono, size: size * 13 / 17) ?? .monospacedSystemFont(ofSize: size * 13 / 17, weight: .regular)
+        let monoBold = UIFont(name: RaftFont.monoBold, size: size * 13 / 17) ?? .monospacedSystemFont(ofSize: size * 13 / 17, weight: .bold)
+        let chipFont = UIFont(name: RaftFont.bold, size: size * 15 / 17) ?? bold
+        let channelFont = UIFont(name: RaftFont.semibold, size: size * 15 / 17) ?? bold
+        let thin = "\u{202F}"
+        let result = NSMutableAttributedString()
+        var chips = 0
+        func add(_ string: String, _ font: UIFont, color: UIColor? = nil, link: URL? = nil, chip: LitextChip? = nil, underline: Bool = false) {
+            var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color ?? text, .paragraphStyle: paragraph]
+            if let link { attributes[.link] = link }
+            if underline { attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue }
+            if let chip { attributes[.raftChip] = chip }
+            result.append(NSAttributedString(string: string, attributes: attributes))
+        }
+        func chip(_ fill: Color, ring: Bool = true) -> LitextChip {
+            defer { chips += 1 }
+            return LitextChip(fill: resolved(fill), ring: ring, id: chips)
+        }
+        let mentionNames = Dictionary(mentions.map { ($0.name.lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
+        func taskChip(_ target: TaskRefTarget) {
+            let status = taskRefs?.status(channelId: target.channelId, number: target.number)
+            let fill: Color = status?.softFill ?? (dark ? TaskStatus.unknown.softFill : .raftRefChip)
+            add(thin + target.label + thin, monoBold, color: status == nil && dark ? text : ink, link: target.url, chip: chip(fill))
+        }
+        for run in MessageMarkup.runs(content) {
+            if run.code {
+                add(thin + run.text + thin, mono, chip: chip(dark ? Color(hex: 0x32322F) : Color(hex: 0xF3F3F3), ring: false))
+                continue
+            }
+            let base = run.strong ? bold : body
+            if let link = run.link {
+                add(run.text, run.strong ? bold : medium, link: link, underline: true)
+                continue
+            }
+            for segment in run.segments {
+                switch segment {
+                case .text(let piece):
+                    add(piece, base)
+                case .sigil(let sigil, let word):
+                    if sigil == "@" {
+                        let mention = mentionNames[word.lowercased()]
+                        if let mention, mention.id == currentUserId {
+                            add(thin + "@" + L10n.t("ios_mention_you", "you") + thin, chipFont, color: ink, chip: chip(.raftYellow))
+                        } else if mention != nil || ["all", "here"].contains(word.lowercased()) {
+                            add("@" + word, bold)
+                        } else {
+                            add("@" + word, base)
+                        }
+                    } else if word.allSatisfy(\.isNumber) {
+                        if let taskRefs, let number = TaskRefSyntax.number(word), let scope = taskRefs.scopeChannelId {
+                            taskChip(TaskRefTarget(channelId: scope, number: number, label: "#" + word))
+                        } else {
+                            add(thin + "#" + word + thin, monoBold, color: ink, chip: chip(.raftRefChip))
+                        }
+                    } else if channelNames.contains(word.lowercased()) {
+                        add(thin + "#" + word + thin, channelFont, color: ink, chip: chip(.raftChannelChip))
+                    } else {
+                        add("#" + word, base)
+                    }
+                case .qualifiedTask(let channel, let number):
+                    let label = "#\(channel):#\(number)"
+                    if let taskRefs, let channelId = taskRefs.channelId(named: channel) {
+                        taskChip(TaskRefTarget(channelId: channelId, number: number, label: label))
+                    } else {
+                        add(thin + label + thin, monoBold, color: ink, chip: chip(.raftRefChip))
+                    }
+                }
+            }
+        }
+        return result
+    }
+}
+
+/// Fills the chips behind their glyphs (as `ChipTextRenderer` does for SwiftUI text): one
+/// rounded box per chip and line, the ink ring on all but code.
+@MainActor
+final class ChipLineRenderer: TextLabel.LineRenderer {
+    static let shared = ChipLineRenderer()
+
+    override func drawBackground(of line: CTLine, at index: Int, in context: CGContext, layout: TextLabel.Layout) {
+        guard let runs = CTLineGetGlyphRuns(line) as? [CTRun], !runs.isEmpty else { return }
+        let origin = context.textPosition
+        var boxes: [(chip: LitextChip, rect: CGRect)] = []
+        for run in runs {
+            let attributes = CTRunGetAttributes(run) as NSDictionary
+            guard let chip = attributes[NSAttributedString.Key.raftChip] as? LitextChip else { continue }
+            var ascent: CGFloat = 0, descent: CGFloat = 0
+            let width = CGFloat(CTRunGetTypographicBounds(run, CFRange(location: 0, length: 0), &ascent, &descent, nil))
+            var position = CGPoint.zero
+            CTRunGetPositions(run, CFRange(location: 0, length: 1), &position)
+            let rect = CGRect(x: origin.x + position.x, y: origin.y - descent - 1, width: width, height: ascent + descent + 2)
+            if let last = boxes.indices.last, boxes[last].chip.id == chip.id {
+                boxes[last].rect = boxes[last].rect.union(rect)
+            } else {
+                boxes.append((chip, rect))
+            }
+        }
+        guard !boxes.isEmpty else { return }
+        context.saveGState()
+        for box in boxes where box.rect.width >= 8 {
+            let path = UIBezierPath(roundedRect: box.rect, cornerRadius: 4).cgPath
+            context.addPath(path)
+            context.setFillColor(box.chip.fill.cgColor)
+            context.fillPath()
+            if box.chip.ring {
+                context.addPath(UIBezierPath(roundedRect: box.rect.insetBy(dx: 0.75, dy: 0.75), cornerRadius: 3.5).cgPath)
+                context.setStrokeColor(UIColor(Color.raftInk).cgColor)
+                context.setLineWidth(1.5)
+                context.strokePath()
+            }
+        }
+        context.restoreGState()
+        context.textPosition = origin
+    }
+}

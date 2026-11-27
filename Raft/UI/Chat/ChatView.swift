@@ -499,6 +499,10 @@ struct ChatView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     /// A task page whose discussion is short: it opens at the top, the head in view (§15.5).
     @State private var opensAtTop: Bool
+    /// The ListViewKit spike's handle on its list (`LVKSwitch`: #all with `RAFT_LVK=1`).
+    @State private var lvk = LVKChatController()
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(MessageTextSize.storageKey) private var messageTextSize: MessageTextSize = defaultMessageTextSize
 
     init(store: ConversationStore, ref: ConversationRef, task: TaskPageContext? = nil) {
         self.store = store
@@ -768,6 +772,13 @@ struct ChatView: View {
         // The task page starts at its head over the discussion's first messages (§15.5).
         await store.start(focusMessageId: ref.focusMessageId, from: task != nil ? .oldest : .newest)
         slog("started phase \(store.phase) messages \(store.messages.count)")
+        if usesLVK {
+            // The ListViewKit list opens on its end by itself (no landing on a message: spike).
+            landing = false
+            opening = false
+            didFocus = true
+            return
+        }
         // Opened at the top with the live tail loaded: what arrives from now on is counted on
         // the jump to latest (while newer pages are still to load, from the last of them).
         if task != nil { countArrivalsFromHere() }
@@ -890,7 +901,15 @@ struct ChatView: View {
     /// `softBottom`: the task page with the vertical bar (Duo folded). Its head and discussion
     /// run on under the floating composer and below it to the screen's edge (it opens at the
     /// top, not on the end), where they stood sharp: the soft edge fades them there.
-    private func stream(softBottom: Bool) -> some View {
+    @ViewBuilder private func stream(softBottom: Bool) -> some View {
+        if usesLVK {
+            lvkStream
+        } else {
+            scrollStream(softBottom: softBottom)
+        }
+    }
+
+    private func scrollStream(softBottom: Bool) -> some View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 streamContent
@@ -1137,6 +1156,13 @@ struct ChatView: View {
     /// is let go (resolved again on the new insets, it put the list back where the request was
     /// for a frame: the reverse flash on close, XIN 5902 B).
     private func keyboardMoveBegan(_ move: KeyboardMotion.Move) {
+        if usesLVK {
+            // A swipe on the list took the keyboard: the focus goes with it, on the keyboard's
+            // animation (UIKit drops it only once the keyboard is gone, and the composer's
+            // focused row then folded away unanimated). The list follows by itself.
+            if !move.rises, composerFocused, lvk.draggedRecently { dropFocusAlongKeyboard(move) }
+            return
+        }
         // A drag that began pinned let the keyboard go: the end is taken back along the
         // keyboard's last move (`backOnEndAlongKeyboard`), then held as for any move.
         // Still focused: the drag took it (a tap close drops the focus first).
@@ -1651,6 +1677,107 @@ struct ChatView: View {
         }
     }
 
+    // MARK: ListViewKit stream (spike)
+
+    /// #all with `RAFT_LVK=1` (Debug): the stream is the ListViewKit list (`LVKChatList`).
+    private var usesLVK: Bool { task == nil && LVKSwitch.applies(kind: store.kind, title: store.title) }
+
+    /// The stream as a ListViewKit list, the composer its bottom bar as for the scroll view:
+    /// the list's frame ends on the composer and moves with the keyboard's safe area.
+    private var lvkStream: some View {
+        GeometryReader { proxy in
+            LVKChatList(
+                items: lvkItems,
+                topInset: proxy.safeAreaInsets.top + headerInset,
+                hasOlder: store.phase == .loaded && store.hasOlder,
+                styleKey: "\(colorScheme)|\(typeSize)|\(messageTextSize.rawValue)",
+                controller: lvk,
+                render: { lvkRow($0) },
+                onNearTop: { lvkLoadOlder() },
+                onTap: {
+                    if composer.mentionQuery != nil { composer.dismissedQuery = composer.mentionQuery }
+                    composerFocused = false
+                },
+                onPinned: { pinned in if holdsBottom != pinned { holdsBottom = pinned } },
+                onFarFromEnd: { far in if jumpShown != far { jumpShown = far } }
+            )
+        }
+        .ignoresSafeArea(.container, edges: .top)
+        .overlay(alignment: .top) { lvkPhaseState }
+        .overlay(alignment: .top) { pinnedEmptyState }
+        .jumpToLatest(
+            shown: JumpToLatest.isShown(farFromEnd: jumpShown, detached: store.isDetached, unseen: unseenCount, atEnd: holdsBottom, landing: false, loaded: store.phase == .loaded),
+            count: unseenCount,
+            action: {
+                Task {
+                    if store.isDetached { await store.jumpToLatest() }
+                    lvk.scrollToBottom(animated: true)
+                }
+            }
+        )
+        .safeAreaBar(edge: .bottom) {
+            composerBar
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { barTop = $0 }
+        }
+        .composerPageBottom()
+    }
+
+    /// The rows: the entries and typing rows (`streamItems`), the older page's spinner on top.
+    private var lvkItems: [LVKChatItem] {
+        guard store.phase == .loaded, !isEmpty else { return [] }
+        var items: [LVKChatItem] = []
+        if store.isLoadingOlder { items.append(LVKChatItem(id: "lvk.older", kind: .loadingOlder)) }
+        for item in streamItems {
+            if TypingHandoff.isTypingId(item.id) {
+                items.append(LVKChatItem(id: item.id, kind: .typing(agentId: item.slot?.agentId, entry: item.entry), row: item.entry.flatMap { messageRow($0)?.row }))
+            } else if let entry = item.entry {
+                items.append(LVKChatItem(id: item.id, kind: .entry(entry), row: messageRow(entry)?.row, highlighted: interactions.highlightedId == entry.id))
+            }
+        }
+        return items
+    }
+
+    private func lvkRow(_ item: LVKChatItem) -> AnyView {
+        switch item.kind {
+        case .entry(let entry):
+            AnyView(entryView(entry))
+        case .typing(let agentId, let entry):
+            AnyView(typingItem(StreamItem(id: item.id, entry: entry, slot: agentId.map { TypingHandoff.Slot(agentId: $0, id: item.id) })))
+        case .loadingOlder:
+            AnyView(LoadingOlderRow())
+        }
+    }
+
+    /// Loading, or the load failed: over the (empty) list.
+    @ViewBuilder private var lvkPhaseState: some View {
+        switch store.phase {
+        case .idle, .loading:
+            if showsSpinner {
+                ProgressView()
+                    .tint(.raftTextSecondary)
+                    .padding(.top, 120 + headerInset)
+                    .accessibilityLabel(Text(L10n.t("ios_loading", "Loading")))
+            }
+        case .failed:
+            LoadErrorView(title: L10n.t("ios_chat_error_load", "Could not load messages"), top: 72 + headerInset) {
+                Task { await store.loadLatest() }
+            }
+        case .loaded:
+            EmptyView()
+        }
+    }
+
+    /// Near the top: the older page (the list keeps the reading position as it comes in).
+    private func lvkLoadOlder() {
+        guard store.phase == .loaded, store.hasOlder, !store.isLoadingOlder, !holdingForOlder else { return }
+        holdingForOlder = true
+        Task {
+            await store.loadOlder()
+            try? await Task.sleep(for: .milliseconds(250))
+            holdingForOlder = false
+        }
+    }
+
     // MARK: 14 Empty
 
     @ViewBuilder private var emptyState: some View {
@@ -1805,6 +1932,26 @@ struct ChatView: View {
                 attachments: files,
                 asTask: draft.asTask
             )
+        }
+        if usesLVK {
+            // The ListViewKit stream (spike): the row is appended (`ListView.append`) and the
+            // list springs to its end; the composer collapses on S meanwhile.
+            lvk.revealsNextUpdate = true
+            var still = Transaction(animation: nil)
+            still.disablesAnimations = true
+            withTransaction(still) { enqueue() }
+            withAnimation(.raftSend) { draft.sent = true }
+            retire(draft)
+            guard let randomId = sent else {
+                lvk.revealsNextUpdate = false
+                return
+            }
+            Task {
+                await draft.waitForUploads()
+                draft.aliasUploads()
+                await store.deliver(randomId, attachmentIds: draft.uploadedIds)
+            }
+            return
         }
         // Newer pages not loaded yet (the task page): the end is the newest page's, far below.
         let reveal = store.hasNewer ? .jump : sendScroll

@@ -251,6 +251,11 @@ struct MessageRowView: View {
     /// The conversation's long-press state: the row hides while the overlay's card stands in for
     /// it (12b-A6). Only `liftedId` is read in the body.
     @Environment(MessageInteractions.self) private var interactions: MessageInteractions?
+    /// The ListViewKit stream (LVK spike): the body is Litext, and long presses are the list
+    /// row's (`LVKHostRow`), not this view's: on the text a long press selects.
+    @Environment(\.litextMessageBody) private var litextBody
+    /// The list row hosting this one (LVK spike): its long press and the text menu lift this row.
+    @Environment(\.lvkRowLift) private var rowLift
 
     /// 12c: a sent message this person saved.
     private var isSaved: Bool { row.state == .sent && savedStore?.isSaved(row.id) == true }
@@ -259,6 +264,8 @@ struct MessageRowView: View {
         #if RAFT_PERF
         let _ = PerfMonitor.count("row")
         #endif
+        let _ = rowLift.map { $0.lift = interactive ? { lift() } : nil }
+        let inListRow = rowLift != nil
         HStack(alignment: .top, spacing: 10) {
             if continuation {
                 // The mark of a continued message sits in the avatar column (12c).
@@ -322,18 +329,20 @@ struct MessageRowView: View {
         .contentShape(Rectangle())
         .opacity(interactive && interactions?.liftedId == row.id ? 0 : 1)
         .onGeometryChange(for: CGRect.self) { proxy in
-            proxy.frame(in: .global)
+            // In a list row (LVK spike) the row's own space: the list scrolls it in UIKit, which
+            // SwiftUI's global frame does not follow; put in the window when it is read.
+            inListRow ? proxy.frame(in: .named(LVKRowLift.space)) : proxy.frame(in: .global)
         } action: { frame in
             frameBox.frame = frame
-            if interactive, let interactions, interactions.liftedId == row.id { interactions.liftedFrame = frame }
+            if interactive, let interactions, interactions.liftedId == row.id { interactions.liftedFrame = rowLift?.windowFrame(frame) ?? frame }
         }
         .onTapGesture {
             if row.isFailed { actions.retry() }
         }
-        .onLongPressGesture(minimumDuration: 0.35, maximumDistance: 12) {
+        .modifier(RowLongPress(enabled: !litextBody) {
             guard interactive else { return }
             lift()
-        }
+        })
         #if DEBUG
         .task {
             // Preview gallery 12b: Ruby's message in the long-press menu.
@@ -357,7 +366,7 @@ struct MessageRowView: View {
     /// Hands the row's frame to the screen, which lifts it into the actions overlay.
     private func lift() {
         interactions?.pressed = (row.id, continuation)
-        actions.longPress(frameBox.frame)
+        actions.longPress(rowLift?.windowFrame(frameBox.frame) ?? frameBox.frame)
     }
 
     // MARK: Header
@@ -450,7 +459,16 @@ struct MessageRowView: View {
                 .messageFont()
                 .foregroundStyle(Color.raftTextTertiary)
         default:
-            if row.showsBody {
+            if row.showsBody, litextBody {
+                LitextMessageText(
+                    content: row.text,
+                    mentions: row.mentions,
+                    currentUserId: context.currentUserId,
+                    channelNames: context.channelNames,
+                    taskRefs: context.taskRefs
+                )
+                .accessibilityLabel(Text(verbatim: a11yBody))
+            } else if row.showsBody {
                 MessageText(
                     content: row.text,
                     mentions: row.mentions,
@@ -534,6 +552,21 @@ struct MessageRowView: View {
             if showsAddReaction && row.state == .sent {
                 AddReactionChip(action: actions.addReaction)
             }
+        }
+    }
+}
+
+/// The row's long press (the actions menu); off in the ListViewKit stream, where the list row
+/// owns it (`LVKHostRow`).
+private struct RowLongPress: ViewModifier {
+    let enabled: Bool
+    let action: () -> Void
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.onLongPressGesture(minimumDuration: 0.35, maximumDistance: 12, perform: action)
+        } else {
+            content
         }
     }
 }
