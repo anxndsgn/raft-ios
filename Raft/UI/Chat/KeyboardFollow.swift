@@ -358,6 +358,9 @@ final class KeyboardScrollFollower {
     /// release's deceleration.
     var onRelease: (() -> Void)?
     private let release = PanRelease()
+    /// LVK spike: when the keyboard's animation is not found, its begin is solved from where
+    /// the keyboard is drawn now (`draw`). Off for the SwiftUI stream (unchanged).
+    var solvesBeginFromKeyboard = false
 
     func attach(_ scrollView: UIScrollView) {
         guard self.scrollView !== scrollView || observation == nil else { return }
@@ -595,9 +598,8 @@ final class KeyboardScrollFollower {
         // then, the list led the keyboard by a frame).
         // On the clock of the keyboard's own animation when it is known (`keyboardBegin`).
         let keyboardBegin = Self.keyboardBegin(near: scrollView, move: move)
-        let begin = keyboardBegin ?? move.start
-        let sameTurn = keyboardBegin == nil && now - move.start < KeyboardFollow.sameTurn
-        let elapsed = sameTurn ? 0 : max(now - begin, 0)
+        var begin = keyboardBegin ?? move.start
+        var sameTurn = keyboardBegin == nil && now - move.start < KeyboardFollow.sameTurn
         let animation: CABasicAnimation
         let curve: KeyboardFollow.Curve
         if let spring = move.timing?.copy() as? CASpringAnimation {
@@ -612,6 +614,22 @@ final class KeyboardScrollFollower {
             animation = basic
             curve = .bezier(CGPoint(x: CGFloat(c1[0]), y: CGFloat(c1[1])), CGPoint(x: CGFloat(c2[0]), y: CGFloat(c2[1])), duration: move.duration)
         }
+        // LVK spike: the keyboard's begin read off where it is drawn now (its presentation),
+        // solved on its own curve; on iOS 26 `keyboardBegin` finds no animation, and the
+        // notification's time made the list lead the keyboard by ~2 frames (~90pt).
+        if keyboardBegin == nil, solvesBeginFromKeyboard,
+           let shown = Self.keyboardShownTop(near: scrollView), abs(move.toTop - move.fromTop) > 1 {
+            let done = min(max((move.fromTop - shown) / (move.fromTop - move.toTop), 0), 1)
+            var lo: TimeInterval = 0, hi: TimeInterval = move.duration
+            for _ in 0..<24 {
+                let mid = (lo + hi) / 2
+                if KeyboardFollow.progress(curve, elapsed: mid) < done { lo = mid } else { hi = mid }
+            }
+            begin = now - (lo + hi) / 2
+            sameTurn = false
+            StreamLog.note(String(format: "keyboard shown at %.1f (%.0f%% of the move): begun %.3fs after the notification", shown, done * 100, begin - move.start))
+        }
+        let elapsed = sameTurn ? 0 : max(now - begin, 0)
         let old = old ?? scrollView.contentOffset.y - delta
         let new = new ?? scrollView.contentOffset.y
         guard let from = KeyboardFollow.additiveStart(delta: delta, done: KeyboardFollow.progress(curve, elapsed: elapsed)) else {

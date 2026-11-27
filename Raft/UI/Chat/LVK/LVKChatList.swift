@@ -290,6 +290,7 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         }
         follower.allowed = { [weak self] in self?.followsKeyboard ?? false }
         follower.holdsEnd = { [weak self] in self?.followsKeyboard ?? false }
+        follower.solvesBeginFromKeyboard = true
     }
 
     @available(*, unavailable)
