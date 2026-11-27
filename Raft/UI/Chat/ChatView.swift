@@ -138,6 +138,9 @@ final class StreamTrack {
     var untouched = true
     /// The keyboard move whose end is awaited (a settle once it has run).
     var keyboardMoveStart: CFTimeInterval?
+    /// The keyboard move a drag's release took the end back along (`backOnEndAlongKeyboard`):
+    /// held through it, whatever the release's own phase change finds.
+    var repinMoveStart: CFTimeInterval?
     /// Held on the end and not landing elsewhere: the end follows the keyboard.
     var followsKeyboard = false
 }
@@ -933,7 +936,7 @@ struct ChatView: View {
                     if track.lifting, track.liftSend != 0, track.liftRowIn { liftOnSend() }
                 }
         }
-        .composerPageBottom()
+        .composerPageBottom(ridesKeyboard: true)
         .scrollPosition($position)
         .defaultScrollAnchor(opensAtTop ? .top : .bottom, for: .initialOffset)
         .defaultScrollAnchor((isEmpty || opensAtTop || store.isLoadingOlder || store.phase != .loaded) ? .top : .bottom, for: .alignment)
@@ -993,7 +996,9 @@ struct ChatView: View {
             } else if phase == .idle, old == .interacting || old == .decelerating || old == .animating {
                 // A scroll came to rest: held again when it rests pinned (build 6 §2).
                 // Not on the end of a window loaded from the oldest: newer pages still follow.
-                holdsBottom = isPinnedNow && !landing && !store.hasNewer
+                // Taken back along the keyboard by the release: held (its geometry may not be in yet).
+                let repinned = track.repinMoveStart != nil && track.repinMoveStart == KeyboardMotion.shared.move?.start && KeyboardMotion.shared.isMoving()
+                holdsBottom = repinned || (isPinnedNow && !landing && !store.hasNewer)
                 scheduleViewportCheck()
             }
         }
@@ -1017,6 +1022,7 @@ struct ChatView: View {
             return !track.jumping && !track.lifting && track.followsKeyboard
         }
         track.keyboardFollower.attach(scrollView)
+        KeyboardPresence.shared.watchDrags(of: scrollView)
     }
 
     /// Asks for the stream's end by id (the tail, `BottomPin.tailID`). A position that already
@@ -1100,6 +1106,13 @@ struct ChatView: View {
     /// is let go (resolved again on the new insets, it put the list back where the request was
     /// for a frame: the reverse flash on close, XIN 5902 B).
     private func keyboardMoveBegan(_ move: KeyboardMotion.Move) {
+        // A drag that began pinned let the keyboard go: the end is taken back along the
+        // keyboard's last move (`backOnEndAlongKeyboard`), then held as for any move.
+        // Still focused: the drag took it (a tap close drops the focus first).
+        if dismissDrag, composerFocused, !move.rises, let scrollView = track.scrollView, !scrollView.isTracking,
+           !track.jumping, !track.lifting, !landing {
+            backOnEndAlongKeyboard(move, scrollView: scrollView)
+        }
         guard holdsBottom, !track.jumping, !track.lifting, !landing else { return }
         if position.viewID != nil || position.edge != nil || track.requestedTop != nil {
             var still = Transaction(animation: nil)
@@ -1580,7 +1593,7 @@ struct ChatView: View {
             )
             }
         }
-        .composerBarInsets(focused: composerFocused)
+        .composerBarInsets(focused: composerFocused, ridesKeyboard: true)
         .animation(.smooth(duration: 0.2), value: mentionCandidates.isEmpty)
     }
 
@@ -1900,10 +1913,47 @@ struct ChatView: View {
         scheduleViewportCheck()
     }
 
-    /// A swipe that began pinned took the keyboard down (`dismissDrag`): back on the end on S,
-    /// from where the drag let go (its momentum stops), and held, so what arrives next (the
-    /// reply, its typing row) shows above the composer.
+    /// A swipe that began pinned let the keyboard go (`dismissDrag`), at the keyboard's release
+    /// move: the end is put back on the bar at once (what the drag scrolled under it; the
+    /// momentum stops) and held, and the change is drawn along the rest of the keyboard's move.
+    /// The bar rides the keyboard down from where the drag left it, the held end with it (the
+    /// bottom size-change anchor). Back on S once the keyboard was down, the list snapped up
+    /// 84pt after the release, or wobbled ±10pt, the reply hidden under the composer until then
+    /// (b7 acceptance).
+    private func backOnEndAlongKeyboard(_ move: KeyboardMotion.Move, scrollView: UIScrollView) {
+        dismissDrag = false
+        track.repinMoveStart = move.start
+        holdsBottom = true
+        let end = endTop(visible: geometry.visible).map { max($0, geometry.maxTop) } ?? geometry.maxTop
+        let delta = end - geometry.top
+        slog("back on end along the keyboard delta \(f(delta))")
+        if position.viewID != nil || position.edge != nil || track.requestedTop != nil {
+            var still = Transaction(animation: nil)
+            still.disablesAnimations = true
+            withTransaction(still) { position = ScrollPosition() }
+            track.requestedTop = nil
+        }
+        // Set even when it is there: that stops the drag's momentum.
+        track.keyboardFollower.shift(by: delta, along: move)
+        let start = move.start
+        DispatchQueue.main.asyncAfter(deadline: .now() + move.remaining(at: CACurrentMediaTime()) + KeyboardMotion.settleMargin + 0.02) {
+            guard track.repinMoveStart == start else { return }
+            track.repinMoveStart = nil
+            settleOnEnd(force: false)
+            scheduleViewportCheck()
+        }
+    }
+
+    /// A swipe that began pinned took the keyboard down (`dismissDrag`), with no release move
+    /// seen (`backOnEndAlongKeyboard`): back on the end on S, from where the drag let go (its
+    /// momentum stops), and held, so what arrives next (the reply, its typing row) shows above
+    /// the composer.
     private func backOnEndAfterDismiss() {
+        if let move = KeyboardMotion.shared.move, !move.rises, move.isMoving(at: CACurrentMediaTime()),
+           let scrollView = track.scrollView, !scrollView.isTracking, !track.jumping, !track.lifting, !landing {
+            backOnEndAlongKeyboard(move, scrollView: scrollView)
+            return
+        }
         dismissDrag = false
         Task { await scrollToEndSmoothly(waitsForRow: false) }
     }

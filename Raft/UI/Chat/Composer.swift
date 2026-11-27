@@ -703,66 +703,119 @@ private struct ComposerGlass: ViewModifier {
 extension View {
     /// Keyboard down: 38pt from the screen's left, right and bottom edges (whatever the
     /// device's bottom safe area), so the concentric glass shares the display's corner centre.
-    /// Keyboard up: 10pt sides, 8pt above the keyboard. Driven by focus, which flips in the
-    /// keyboard's own transaction, so the width change rides the keyboard animation.
+    /// Keyboard up: 10pt sides, 8pt above the keyboard.
     ///
     /// The page holding the bar ignores the container's bottom safe area
-    /// (`composerPageBottom()`), so the bar is measured from the screen's bottom edge, or from the
-    /// keyboard's top while it is up.
-    func composerBarInsets(focused: Bool) -> some View {
-        modifier(ComposerBarInsets(focused: focused))
+    /// (`composerPageBottom()`), so the bar is measured from the screen's bottom edge.
+    /// `ridesKeyboard` (with `composerPageBottom(ridesKeyboard: true)`, the chat and the thread):
+    /// the page ignores the keyboard's safe area too and the bar is carried by the keyboard's own
+    /// height (`KeyboardPresence`), frame by frame. Otherwise SwiftUI's keyboard avoidance
+    /// carries it and only focus counts.
+    func composerBarInsets(focused: Bool, ridesKeyboard: Bool = false) -> some View {
+        modifier(ComposerBarInsets(focused: focused, ridesKeyboard: ridesKeyboard))
     }
 
     /// For the scroll view carrying the composer as its bottom bar: lays it out against the
-    /// screen's bottom edge (and the keyboard), not the container's bottom safe area. That safe
-    /// area still holds the tab bar for the first frames of a push from a tab's root (the pushed
-    /// page hides the bar only once it is in), so a bottom-anchored list placed in that first
-    /// layout landed 49pt too high and jumped down when the bar went. The home indicator is
-    /// added back by `composerBarInsets`, from the window, which never changes in a push.
-    func composerPageBottom() -> some View {
-        ignoresSafeArea(.container, edges: .bottom)
+    /// screen's bottom edge, not the container's bottom safe area. That safe area still holds
+    /// the tab bar for the first frames of a push from a tab's root (the pushed page hides the bar
+    /// only once it is in), so a bottom-anchored list placed in that first layout landed 49pt too
+    /// high and jumped down when the bar went. The home indicator is added back by
+    /// `composerBarInsets`, from the window, which never changes in a push.
+    ///
+    /// `ridesKeyboard`: the keyboard's safe area is ignored too; the bar's own padding carries it
+    /// (`composerBarInsets(ridesKeyboard: true)`), and the list's bottom inset with it. The
+    /// keyboard's safe area is still read behind the page, for the frames a drag takes the
+    /// keyboard down (`KeyboardPresence.track`).
+    @ViewBuilder func composerPageBottom(ridesKeyboard: Bool = false) -> some View {
+        if ridesKeyboard {
+            ignoresSafeArea(.container, edges: .bottom)
+                .ignoresSafeArea(.keyboard, edges: .bottom)
+                .background { KeyboardSafeAreaProbe() }
+        } else {
+            ignoresSafeArea(.container, edges: .bottom)
+        }
+    }
+}
+
+/// Behind a page that ignores the keyboard: SwiftUI's keyboard safe area there, for the frames
+/// an interactive dismissal moves the keyboard with no notification.
+private struct KeyboardSafeAreaProbe: View {
+    var body: some View {
+        Color.clear
+            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottom in
+                KeyboardPresence.shared.track(safeAreaBottom: bottom, containerBottom: ComposerBarInsets.windowBottomSafeArea)
+            }
+            .accessibilityHidden(true)
+            .allowsHitTesting(false)
     }
 }
 
 struct ComposerBarInsets: ViewModifier {
     let focused: Bool
+    var ridesKeyboard = false
     static let screenInset: CGFloat = 38
-    /// A software keyboard is on screen (its own safe area then carries the bar).
-    @State private var keyboardUp = false
+    static let keyboardGap: CGFloat = 8
+    static let keyboardSides: CGFloat = 10
 
     /// The window's bottom safe area (home indicator), without the keyboard.
-    private var bottomSafeArea: CGFloat {
+    static var windowBottomSafeArea: CGFloat {
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
         return scene?.keyWindow?.safeAreaInsets.bottom ?? 0
     }
 
-    /// From the screen's bottom edge (keyboard down) or the keyboard's top.
-    private var bottom: CGFloat {
-        ComposerBarInsets.bottom(focused: focused, keyboardUp: keyboardUp, hardwareKeyboard: GCKeyboard.coalesced != nil, bottomSafeArea: bottomSafeArea)
+    func body(content: Content) -> some View {
+        content.modifier(ComposerBarRide(
+            overlap: ridesKeyboard ? KeyboardPresence.shared.overlap : 0,
+            focused: focused,
+            hardwareKeyboard: GCKeyboard.coalesced != nil,
+            bottomSafeArea: Self.windowBottomSafeArea
+        ))
     }
 
-    /// Focused with a hardware keyboard: 8 above the home indicator. Focused before the software
-    /// keyboard's notification (the focus lands first): still the screen inset, so the bar and the
-    /// held list do not step 4pt one frame before the keyboard moves (XIN 5902 B).
-    static func bottom(focused: Bool, keyboardUp: Bool, hardwareKeyboard: Bool, bottomSafeArea: CGFloat) -> CGFloat {
-        guard focused else { return screenInset }
-        if keyboardUp { return 8 }
-        return hardwareKeyboard ? 8 + bottomSafeArea : screenInset
+    /// From the screen's bottom edge. `overlap`: the software keyboard's height over it
+    /// (`KeyboardPresence`, 0 when not riding it): the bar sits 8 above the keyboard, but never
+    /// lower than at rest. Frame by frame, so the gap to the keyboard stays 8 for its whole move
+    /// and the bar stops at rest as the keyboard's last 30pt pass under it.
+    ///
+    /// Driven by the keyboard itself, not by focus (b7 acceptance): by focus, the switch came a
+    /// frame apart from the keyboard; on a tap close the bar and the held list popped up 30pt
+    /// before the keyboard moved, then floated 30pt above it for the whole close (interpolated
+    /// between the two ends, a fixed gap and the rest position, the gap grew 8 → 38 instead).
+    ///
+    /// Focused with a hardware keyboard (no software keyboard): 8 above the home indicator.
+    static func bottom(focused: Bool, overlap: CGFloat, hardwareKeyboard: Bool, bottomSafeArea: CGFloat) -> CGFloat {
+        if overlap > 0.5 { return max(overlap + keyboardGap, screenInset) }
+        return focused && hardwareKeyboard ? keyboardGap + bottomSafeArea : screenInset
+    }
+
+    /// 10pt sides over the keyboard (or focused with a hardware keyboard), the screen inset at
+    /// rest: narrowed as the keyboard's first 30pt rise under the resting bar (the bar leaves rest
+    /// once they have), widened back as its last 30pt pass under it.
+    static func sides(focused: Bool, overlap: CGFloat, hardwareKeyboard: Bool) -> CGFloat {
+        if focused && hardwareKeyboard && overlap <= 0.5 { return keyboardSides }
+        let riding = min(max(overlap / (screenInset - keyboardGap), 0), 1)
+        return screenInset - (screenInset - keyboardSides) * riding
+    }
+}
+
+/// The bar's insets as a function of the keyboard's height, animated by it: with the keyboard's
+/// own animation (`KeyboardPresence.update`), SwiftUI interpolates the height and lays the bar
+/// (and the list's bottom inset, the bar being the scroll view's bottom bar) out on every frame.
+private struct ComposerBarRide: ViewModifier, @MainActor Animatable {
+    var overlap: CGFloat
+    let focused: Bool
+    let hardwareKeyboard: Bool
+    let bottomSafeArea: CGFloat
+
+    var animatableData: CGFloat {
+        get { overlap }
+        set { overlap = newValue }
     }
 
     func body(content: Content) -> some View {
         content
-            .padding(.horizontal, focused ? 10 : Self.screenInset)
-            .padding(.bottom, bottom)
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
-                guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
-                      let screen = (note.object as? UIScreen) ?? UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.screen }).first
-                else { return }
-                keyboardUp = frame.height > 0 && frame.minY < screen.bounds.maxY
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-                keyboardUp = false
-            }
+            .padding(.horizontal, ComposerBarInsets.sides(focused: focused, overlap: overlap, hardwareKeyboard: hardwareKeyboard))
+            .padding(.bottom, ComposerBarInsets.bottom(focused: focused, overlap: overlap, hardwareKeyboard: hardwareKeyboard, bottomSafeArea: bottomSafeArea))
     }
 }
 

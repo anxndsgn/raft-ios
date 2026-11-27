@@ -168,7 +168,7 @@ struct ThreadView: View {
         .safeAreaBar(edge: .bottom) {
             composerBar
         }
-        .composerPageBottom()
+        .composerPageBottom(ridesKeyboard: true)
         .scrollEdgeEffectStyle(.soft, for: .top)
         .scrollEdgeEffectHidden(true, for: .bottom)
         .scrollPosition($position)
@@ -202,11 +202,14 @@ struct ThreadView: View {
                 touches += 1
                 keyboard.follower.cancel()
                 endHold.hold.reset()
+                keyboard.dismissDrag = holdsBottom && composerFocused && edges.overflows
                 holdsBottom = false
                 opening = false
             } else if phase == .idle, old == .interacting || old == .decelerating || old == .animating {
-                // A scroll came to rest: held again when it rests pinned (build 6 §2).
-                holdsBottom = edges.overflows && !landing && BottomPin.isPinned(top: geometry.top, endTop: geometry.maxTop, overflows: true)
+                // A scroll came to rest: held again when it rests pinned (build 6 §2), or taken
+                // back along the keyboard by the release (its geometry may not be in yet).
+                let repinned = keyboard.repinMoveStart != nil && keyboard.repinMoveStart == KeyboardMotion.shared.move?.start && KeyboardMotion.shared.isMoving()
+                holdsBottom = repinned || (edges.overflows && !landing && BottomPin.isPinned(top: geometry.top, endTop: geometry.maxTop, overflows: true))
             }
         }
         .onChange(of: edges.nearTop) { loadOlderIfNeeded() }
@@ -276,7 +279,7 @@ struct ThreadView: View {
     /// reply after the first. Known as soon as the replies are, so the list is held at the bottom
     /// from the first layout that has them instead of being moved there afterwards.
     private var startsAtBottom: Bool {
-        guard let replies, replies.focusMessageId == nil, replies.messages.count > 4 else { return false }
+        guard let replies, replies.focusMessageId == nil, replies.messages.count > Self.repliesOpeningAtTop else { return false }
         if let marker = replies.unreadMarkerSeq, let first = replies.messages.first(where: { ($0.seq ?? 0) > marker }), first.id != replies.messages.first?.id {
             return false
         }
@@ -306,12 +309,29 @@ struct ThreadView: View {
         let keyboard = keyboard
         keyboard.follower.allowed = { [weak keyboard] in keyboard?.follows ?? false }
         keyboard.follower.attach(scrollView)
+        KeyboardPresence.shared.watchDrags(of: scrollView)
     }
 
     /// A keyboard move begins: the bottom size-change anchor alone moves the held end with it. A
     /// position still holding a request is let go (resolved again on the new insets, it put the
     /// list back for a frame). What the anchor left is corrected once the move has run.
     private func keyboardMoveBegan(_ move: KeyboardMotion.Move) {
+        // A drag that began held let the keyboard go (still focused: a tap close drops the focus
+        // first): the end is put back on the bar at once, drawn along the keyboard's last move,
+        // and held (as the channel's `backOnEndAlongKeyboard`).
+        if keyboard.dismissDrag, composerFocused, !move.rises, let scrollView = keyboard.scrollView, !scrollView.isTracking, !landing {
+            keyboard.dismissDrag = false
+            keyboard.repinMoveStart = move.start
+            holdsBottom = true
+            if position.viewID != nil || position.edge != nil {
+                var still = Transaction(animation: nil)
+                still.disablesAnimations = true
+                withTransaction(still) { position = ScrollPosition() }
+            }
+            keyboard.follower.shift(by: geometry.maxTop - geometry.top, along: move)
+        } else if move.rises {
+            keyboard.dismissDrag = false
+        }
         guard holdsBottom, !landing else { return }
         if position.viewID != nil || position.edge != nil {
             var still = Transaction(animation: nil)
@@ -354,7 +374,7 @@ struct ThreadView: View {
         try? await Task.sleep(for: .milliseconds(120))
         if let marker = replies.unreadMarkerSeq, let first = replies.messages.first(where: { ($0.seq ?? 0) > marker }), first.id != replies.messages.first?.id {
             position.scrollTo(id: replyEntries(messages: replies.messages, pending: replies.pending).entryId(forMessage: first.id), anchor: .top)
-        } else if replies.messages.count > 4 {
+        } else if replies.messages.count > Self.repliesOpeningAtTop {
             holdsBottom = true
             if geometry.contentHeight > geometry.visible { position.scrollTo(y: geometry.maxTop) }
         }
@@ -372,9 +392,24 @@ struct ThreadView: View {
 
     // MARK: Content
 
+    /// Up to this many replies, a thread opens at its top (the parent); more, on its newest
+    /// replies (`startsAtBottom`).
+    static let repliesOpeningAtTop = 4
+
+    /// Opened for the first time (nothing held yet), the parent the opener holds is shown at
+    /// once, with its reply count and a spinner where the replies come, instead of a blank page
+    /// and a spinner until they have loaded (b7 acceptance: ~220ms on the Duo). Only when the
+    /// thread opens at its top: one opening at a reply, or on its newest replies, is hidden until
+    /// it is laid out there.
+    static func showsParentWhileLoading(phase: ThreadStore.Phase, parentKnown: Bool, opensAtReply: Bool, expectedReplies: Int) -> Bool {
+        guard phase == .idle || phase == .loading, parentKnown, !opensAtReply else { return false }
+        return expectedReplies <= repliesOpeningAtTop
+    }
+
     @ViewBuilder private var content: some View {
+        let early = Self.showsParentWhileLoading(phase: store.phase, parentKnown: store.parent != nil, opensAtReply: store.opensAtReply, expectedReplies: store.parent?.threadSummary?.replyCount ?? 0)
         switch store.phase {
-        case .idle, .loading:
+        case .idle where !early, .loading where !early:
             ProgressView()
                 .tint(.raftTextSecondary)
                 .padding(.top, 120)
@@ -383,7 +418,7 @@ struct ThreadView: View {
             LoadErrorView(title: L10n.t("ios_thread_error_load", "Could not load this thread"), top: 72) {
                 Task { await store.start() }
             }
-        case .loaded:
+        case .idle, .loading, .loaded:
             if let parent = store.parent {
                 let row = ChatRows.row(parent, directory: workspace.directory, currentUserId: workspace.currentUserId, thread: nil)
                 MessageRowView(row: row, context: context, showsAddReaction: !isPreview, interactive: !parent.isDeleted, actions: parentActions(row, parent))
@@ -392,7 +427,12 @@ struct ThreadView: View {
             DateLine(text: countText, strong: true)
                 .padding(.vertical, 16)
                 .contentTransition(.numericText())
-            if let replies {
+            if store.phase != .loaded {
+                ProgressView()
+                    .tint(.raftTextSecondary)
+                    .padding(.top, 8)
+                    .accessibilityLabel(Text(L10n.t("ios_loading", "Loading")))
+            } else if let replies {
                 if replies.isLoadingOlder { LoadingOlderRow() }
                 let entries = replyEntries(messages: replies.messages, pending: replies.pending)
                 ForEach(streamItems(entries, replies: replies)) { item in
@@ -526,7 +566,7 @@ struct ThreadView: View {
             )
             .disabled(store.phase != .loaded && !isPreview)
         }
-        .composerBarInsets(focused: composerFocused)
+        .composerBarInsets(focused: composerFocused, ridesKeyboard: true)
         .animation(.smooth(duration: 0.2), value: mentionCandidates.isEmpty)
     }
 
@@ -795,4 +835,8 @@ final class ThreadKeyboardTrack {
     let listener = UUID()
     weak var scrollView: UIScrollView?
     var follows = false
+    /// A drag that began held on the end with the keyboard up (it may take the keyboard down).
+    var dismissDrag = false
+    /// The keyboard move a drag's release took the end back along (as the channel's).
+    var repinMoveStart: CFTimeInterval?
 }

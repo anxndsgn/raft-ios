@@ -50,6 +50,9 @@ final class ThreadStore {
         parentMessageId = ref.parentMessageId
         title = ref.title
         parent = ref.parent
+        // The parent's own count until the thread's summary comes (shown with the parent while
+        // the replies load, `ThreadView`).
+        replyCount = ref.parent?.threadSummary?.replyCount
         threadChannelId = ref.threadChannelId
         focusMessageId = ref.focusMessageId
         self.api = api
@@ -93,6 +96,9 @@ final class ThreadStore {
         }
         phase = .loaded
     }
+
+    /// Opening at a reply (a search result, an activity row): until `start()` has taken it.
+    var opensAtReply: Bool { focusMessageId != nil }
 
     /// Opened again while held: at `messageId` when one is given (a search result, 29c).
     func reopen(at messageId: String?) {
