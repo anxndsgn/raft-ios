@@ -21,8 +21,18 @@ enum LVKSwitch {
         #endif
     }()
 
-    /// The stream that uses the new list: the `#all` channel only.
+    /// Debug: `RAFT_LVK_CHANNELS=1` puts every channel on the new list (to page older history in
+    /// a bigger channel); DMs, threads and tasks keep the SwiftUI stream.
+    static let allChannels: Bool = {
+        #if DEBUG
+        return ProcessInfo.processInfo.environment["RAFT_LVK_CHANNELS"] == "1"
+        #else
+        return false
+        #endif
+    }()
+
+    /// The stream that uses the new list: the `#all` channel (every channel with `allChannels`).
     static func applies(kind: ConversationKind, title: String) -> Bool {
-        isOn && kind == .channel && title.lowercased() == "all"
+        isOn && kind == .channel && (allChannels || title.lowercased() == "all")
     }
 }

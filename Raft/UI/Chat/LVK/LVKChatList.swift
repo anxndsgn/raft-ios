@@ -221,10 +221,12 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
 
     /// The space below the last row, above the composer (`BottomPin.gap`).
     static let bottomGap: CGFloat = 12
-    /// How fast the re-pin after a swipe's dismissal springs (ListViewKit's default is 10:
-    /// ~0.5s+; 16 left a 1pt tail to ~0.65s on the sim; 20: 95% at ~0.24s, within 1pt of a
-    /// ~280pt re-pin at ~0.4s, critically damped, no overshoot).
-    static let repinFrequency: Double = 20
+    /// The re-pin after a swipe's dismissal: one ease-in-out curve over a duration (a spring's
+    /// tail left the last point to ~0.6s), from rest (the swipe's momentum is dropped), its
+    /// peak speed 1.5× the mean kept under `repinPeakSpeed`, within `repinDuration`.
+    static let repinDuration: ClosedRange<TimeInterval> = 0.25...0.4
+    /// 20pt a 60Hz frame.
+    static let repinPeakSpeed: CGFloat = 1200
 
     private var items: [LVKChatItem] = []
     private var environment: EnvironmentValues?
@@ -240,6 +242,8 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
     private var lastDragEnd: CFTimeInterval = 0
     /// A re-pin of ours is running: the keyboard follower stands aside.
     private var repinUntil: CFTimeInterval = 0
+    private var repinLink: CADisplayLink?
+    private var repinRun: (start: CFTimeInterval, from: CGFloat, duration: TimeInterval)?
     private let sizer: UIHostingController<AnyView> = {
         let host = UIHostingController(rootView: AnyView(EmptyView()))
         host.sizingOptions = []
@@ -355,6 +359,7 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         guard abs(dy) >= 0.5 else { return }
         list.compensateScrollOffset(by: dy)
         list.layoutIfNeeded()
+        StreamLog.note(String(format: "lvk anchor %@ kept: offset +%.1f, now %.1f below the top (was %.1f)", String(anchor.id.suffix(6)), dy, list.rectForRow(with: anchor.id).minY - list.contentOffset.y, anchor.offset))
     }
 
     private func hosted(_ item: LVKChatItem, lift: LVKRowLift?) -> AnyView {
@@ -421,6 +426,7 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
             #endif
         } else {
             follower.detach()
+            stopRepin()
             #if DEBUG
             sampler?.invalidate()
             sampler = nil
@@ -510,10 +516,46 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         guard dragBeganPinned else { return }
         dragBeganPinned = false
         keyboardWentWithDrag = false
-        repinUntil = CACurrentMediaTime() + 0.5
-        list.nextScrollFrequency = Self.repinFrequency
-        list.scrollToBottom(animated: window != nil)
-        StreamLog.note("lvk re-pin from \(String(format: "%.1f", list.maximumContentOffset.y - list.contentOffset.y))pt")
+        let distance = list.maximumContentOffset.y - list.contentOffset.y
+        StreamLog.note("lvk re-pin from \(String(format: "%.1f", distance))pt")
+        guard window != nil, abs(distance) >= 0.5 else {
+            list.scrollToBottom(animated: false)
+            return
+        }
+        let duration = min(max(TimeInterval(1.5 * abs(distance) / Self.repinPeakSpeed), Self.repinDuration.lowerBound), Self.repinDuration.upperBound)
+        repinUntil = CACurrentMediaTime() + duration + 0.05
+        repinLink?.invalidate()
+        repinRun = (CACurrentMediaTime(), list.contentOffset.y, duration)
+        let target = DisplayLinkTarget()
+        target.action = { [weak self] in self?.repinTick() }
+        let link = CADisplayLink(target: target, selector: #selector(DisplayLinkTarget.tick))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        link.add(to: .main, forMode: .common)
+        repinLink = link
+    }
+
+    /// A frame of the re-pin: on the curve towards the end as it is now (the keyboard's leaving
+    /// grows the list meanwhile), the last frame on it exactly.
+    private func repinTick() {
+        guard let run = repinRun, let link = repinLink else { return }
+        if list.isTracking {
+            stopRepin()
+            return
+        }
+        let t = min(max((link.targetTimestamp - run.start) / run.duration, 0), 1)
+        let p = t < 0.5 ? 4 * t * t * t : 1 - pow(-2 * t + 2, 3) / 2
+        let target = list.maximumContentOffset.y
+        list.setContentOffset(CGPoint(x: list.contentOffset.x, y: run.from + (target - run.from) * CGFloat(p)), animated: false)
+        if t >= 1 {
+            StreamLog.note(String(format: "lvk re-pin settled after %.3fs", CACurrentMediaTime() - run.start))
+            stopRepin()
+        }
+    }
+
+    private func stopRepin() {
+        repinLink?.invalidate()
+        repinLink = nil
+        repinRun = nil
     }
 
     @objc private func tapped() { onTap() }
@@ -537,13 +579,25 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
     }
 
     private func sample() {
-        guard let window, let last = list.content.last, let row = list.rowView(for: last.id) else { return }
+        guard let window, !list.content.isEmpty else { return }
         let shownOffset = list.layer.presentation()?.bounds.origin.y ?? list.contentOffset.y
-        let shownFrame = row.layer.presentation()?.frame ?? row.frame
         let listTop = list.convert(CGPoint(x: 0, y: list.contentOffset.y), to: window).y
-        let end = listTop + shownFrame.maxY - shownOffset
+        // The last row's drawn bottom (-1 off screen), and a row in the middle of the screen:
+        // its id and drawn top (how far the content moves a frame while reading).
+        var end: CGFloat = -1
+        if let last = list.content.last, let row = list.rowView(for: last.id) {
+            end = listTop + (row.layer.presentation()?.frame ?? row.frame).maxY - shownOffset
+        }
+        var probe = "-"
+        let visible = Array(list.indicesForVisibleRows).sorted()
+        if !visible.isEmpty {
+            let index = visible[visible.count / 2]
+            if list.content.indices.contains(index), let row = list.rowView(for: list.content[index].id) {
+                probe = String(format: "%@@%.1f", String(list.content[index].id.suffix(6)), listTop + (row.layer.presentation()?.frame ?? row.frame).minY - shownOffset)
+            }
+        }
         let keyboard = KeyboardScrollFollower.keyboardShownTop(near: list) ?? -1
-        let line = String(format: "lvk frame end=%.1f kb=%.1f off=%.1f shown=%.1f h=%.1f", end, keyboard, list.contentOffset.y, shownOffset, list.bounds.height)
+        let line = String(format: "lvk frame end=%.1f kb=%.1f off=%.1f shown=%.1f h=%.1f rows=%d mid=%@", end, keyboard, list.contentOffset.y, shownOffset, list.bounds.height, list.content.count, probe)
         guard line != lastSample else { return }
         lastSample = line
         StreamLog.note(line)
