@@ -197,6 +197,29 @@ struct SendFlowTests {
         #expect(SentFade.opacity(1, sent: true, incoming: true) == 1)
     }
 
+    @Test func aSentImageIsDrawnEmptyOnlyNearItsEnd() {
+        // A line or two (≤ 30pt to close): gone a third of the way, as before.
+        #expect(SentFade.outEnd(collapse: 0) == SentFade.outEnd)
+        #expect(SentFade.outEnd(collapse: 22) == SentFade.outEnd)
+        #expect(SentFade.outEnd(collapse: 30) == SentFade.outEnd)
+        // A tray and a 2-line caption (~125pt): never empty with more than `emptyRest` to close.
+        let out = SentFade.outEnd(collapse: 125)
+        #expect(out > 0.8 && out <= 0.9)
+        #expect((1 - out) * 125 <= SentFade.emptyRest + 0.01)
+        // Pro Max b7f3 #7: the first frame drawn was ~0.56 of the way (~55pt to close): the
+        // caption still shows there, the placeholder not yet.
+        #expect(SentFade.opacity(0.56, sent: true, incoming: false, out: out) > 0.3)
+        #expect(SentFade.opacity(0.56, sent: true, incoming: true, out: out) == 0)
+        #expect(SentFade.opacity(out, sent: true, incoming: false, out: out) == 0)
+        #expect(SentFade.opacity(out + 0.01, sent: true, incoming: true, out: out) > 0)
+        #expect(SentFade.opacity(0.99, sent: true, incoming: true, out: out) == 1)
+        // Never later than 0.9, so the placeholder is in before S has run.
+        #expect(SentFade.outEnd(collapse: 1000) == 0.9)
+        // The default window is the third's: in from 0.35 to 0.7.
+        #expect(SentFade.opacity(0.7, sent: true, incoming: true) > 0.999)
+        #expect(SentFade.opacity(0.35, sent: true, incoming: true) == 0)
+    }
+
     @Test func aTallLiftRisesNoFasterThanTheTopSpeed() {
         // A line or two: S, committed as before.
         #expect(SendLift.duration(lift: 30) == 0.3)
