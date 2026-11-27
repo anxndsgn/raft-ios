@@ -359,6 +359,10 @@ final class TaskPageModel {
     private(set) var successTick = 0
     private(set) var errorTick = 0
 
+    /// The facts card's Source line, for `sourceKey` (the source message id).
+    private var sourceLine: TaskFacts.SourceState = .idle
+    private var sourceKey: String?
+
     @ObservationIgnored private var ensureAsked = false
     @ObservationIgnored private var isLoading = false
 
@@ -422,6 +426,17 @@ final class TaskPageModel {
 
     /// The initial anchor's choice for any discussion length (§15.5): the top.
     nonisolated static func opensAtTop(loadedCount: Int?, replyCount: Int?) -> Bool { true }
+
+    /// The Source line read for `messageId`; idle until read (or for another message).
+    func source(for messageId: String?) -> TaskFacts.SourceState {
+        guard let messageId, sourceKey == messageId else { return .idle }
+        return sourceLine
+    }
+
+    func setSource(_ state: TaskFacts.SourceState, for messageId: String) {
+        sourceKey = messageId
+        sourceLine = state
+    }
 
     // MARK: Loading
 

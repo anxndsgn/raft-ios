@@ -11,7 +11,10 @@ struct TaskFacts: View {
     @Environment(Workspace.self) private var workspace
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .subheadline) private var labelWidth: CGFloat = 92
-    @State private var source: SourceState = .idle
+
+    /// On the page's model, not in view state: the head is rebuilt when the page swaps its
+    /// head-only body for the chat, and a line kept here would go back to its skeleton there.
+    private var source: SourceState { model.source(for: task.sourceMessageId) }
 
     /// The source message's first line, once read (`GET messages/:id/context`, no neighbours).
     enum SourceState: Equatable {
@@ -227,18 +230,18 @@ struct TaskFacts: View {
 
     private func loadSource() async {
         guard let messageId = task.sourceMessageId else { return }
-        if case .loaded = source { return }
+        if source != .idle { return }
         do {
             let page = try await workspace.api.messageContext(messageId: messageId, channelId: task.channelId, before: 0, after: 0)
             guard let message = page.messages.first(where: { $0.id == messageId }) ?? page.messages.first else {
-                source = .failed
+                model.setSource(.failed, for: messageId)
                 return
             }
             let persona = workspace.directory.persona(for: message)
             let line = PlainText.preview(message.content.split(separator: "\n", omittingEmptySubsequences: true).first.map(String.init) ?? "")
-            source = .loaded(persona: persona, name: persona.name, line: line, channelId: message.channelId ?? task.channelId)
+            model.setSource(.loaded(persona: persona, name: persona.name, line: line, channelId: message.channelId ?? task.channelId), for: messageId)
         } catch {
-            if !Task.isCancelled { source = .failed }
+            if !Task.isCancelled { model.setSource(.failed, for: messageId) }
         }
     }
 
