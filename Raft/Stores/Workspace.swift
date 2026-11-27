@@ -355,6 +355,13 @@ final class Workspace {
         }
     }
 
+    /// A card's new `actionMetadata` (a question card's execute answer) on every held copy of the
+    /// message: open conversations, thread replies and thread parents.
+    func applyActionMetadata(messageId: String, metadata: JSONValue) {
+        for store in conversations.values { store.applyActionMetadata(messageId: messageId, metadata: metadata) }
+        for store in threads.values { store.applyParentActionMetadata(messageId: messageId, metadata: metadata) }
+    }
+
     private func receive(_ message: Message) {
         let store = message.channelId.flatMap { conversations[$0] }
         let viewing = (store?.isVisible ?? false) && !preferences.readOnly

@@ -263,6 +263,12 @@ final class ThreadStore {
         parent = message
     }
 
+    /// The parent's new card metadata (`ConversationStore.applyActionMetadata`).
+    func applyParentActionMetadata(messageId: String, metadata: JSONValue) {
+        guard messageId == parentMessageId, parent != nil else { return }
+        parent?.actionMetadata = metadata
+    }
+
     #if DEBUG
     func debugSeed(parent: Message, replies: ConversationStore?, following: Bool? = true) {
         self.parent = parent

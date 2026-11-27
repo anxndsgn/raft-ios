@@ -410,6 +410,18 @@ final class ConversationStore {
         absorbThreads([:], from: [updated])
     }
 
+    /// A card's new `actionMetadata` (the execute response of a question card this person
+    /// answered): applied to the held message at once; the `message:updated` that follows replaces
+    /// the whole message as usual. A throttled copy still waiting gets it too, so it cannot bring the
+    /// old state back. Returns whether the message is held here.
+    @discardableResult
+    func applyActionMetadata(messageId: String, metadata: JSONValue) -> Bool {
+        if deferredUpdates[messageId] != nil { deferredUpdates[messageId]?.actionMetadata = metadata }
+        guard let index = messages.firstIndex(where: { $0.id == messageId }) else { return false }
+        messages[index].actionMetadata = metadata
+        return true
+    }
+
     /// `thread:updated`: the reply count under a parent held here; the newest reply when this
     /// store is that thread.
     func applyThreadUpdate(_ update: ThreadUpdate) {

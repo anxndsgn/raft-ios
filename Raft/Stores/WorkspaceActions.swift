@@ -80,6 +80,26 @@ extension Workspace {
         }
     }
 
+    // MARK: Question cards
+
+    /// Answers a question card (`POST actions/{id}/execute`), then shows the answered card at once
+    /// from the response's metadata (the `message:updated` that follows carries the same). A 409
+    /// `ALREADY_EXECUTED` that carries the card's current metadata applies it too, then throws.
+    /// Throws `StoreError.readOnly` or `QuestionAnswerError`.
+    @discardableResult
+    func answerQuestion(_ message: Message, values: [String: QuestionAnswerValue]) async throws -> QuestionCard? {
+        guard !preferences.readOnly else { throw StoreError.readOnly }
+        let version = message.questionCard?.confirmationVersion
+        do throws(QuestionAnswerError) {
+            let result = try await api.answerQuestion(messageId: message.id, values: values, expectedConfirmationVersion: version)
+            applyActionMetadata(messageId: message.id, metadata: result.metadata)
+            return QuestionCard(metadata: result.metadata)
+        } catch {
+            if let current = error.currentMetadata { applyActionMetadata(messageId: message.id, metadata: current) }
+            throw error
+        }
+    }
+
     // MARK: Browse channels (§11)
 
     /// `POST channels/{id}/join`, then the socket room; the channel moves to Home and Joined and
