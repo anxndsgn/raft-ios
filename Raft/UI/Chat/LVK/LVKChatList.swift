@@ -543,7 +543,8 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
             return
         }
         let t = min(max((link.targetTimestamp - run.start) / run.duration, 0), 1)
-        let p = t < 0.5 ? 4 * t * t * t : 1 - pow(-2 * t + 2, 3) / 2
+        // Smoothstep: from rest to rest, its peak speed 1.5× the mean (a cubic in-out's is 3×).
+        let p = t * t * (3 - 2 * t)
         let target = list.maximumContentOffset.y
         list.setContentOffset(CGPoint(x: list.contentOffset.x, y: run.from + (target - run.from) * CGFloat(p)), animated: false)
         if t >= 1 {
