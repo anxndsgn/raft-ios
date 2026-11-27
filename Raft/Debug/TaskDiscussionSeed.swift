@@ -35,22 +35,26 @@ enum TaskDiscussionSeed {
         SeedServer.shared.reset(count: count)
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [SeedProtocol.self]
-        let core = CoreServices.make(
-            environment: .production,
-            appInfo: .current,
-            secure: InMemorySecureStore(),
-            urlSession: URLSession(configuration: configuration)
-        )
-        let model = AppModel(core: core, preferences: .inMemory(readOnly: true), isPreview: true)
         let me = AuthUser(id: SeedServer.me, email: "maya@raft.build", name: "maya", displayName: "Maya Chen")
         let server = AuthServer(id: "s-seed", name: "Seed", slug: "seed", role: "owner")
-        model.session.debugSet(phase: .signedIn, session: StoredSession(
+        let session = StoredSession(
             user: me,
             tokens: TokenPair(accessToken: "seed", refreshToken: "seed"),
             servers: [server],
             selectedServerId: server.id,
             signedInAt: .now
-        ))
+        )
+        // The client sends a token (a fake one, to the local fake): kept in memory only.
+        let secure = InMemorySecureStore()
+        try? SessionVault(secure: secure).save(session, environment: .production)
+        let core = CoreServices.make(
+            environment: .production,
+            appInfo: .current,
+            secure: secure,
+            urlSession: URLSession(configuration: configuration)
+        )
+        let model = AppModel(core: core, preferences: .inMemory(readOnly: true), isPreview: true)
+        model.session.debugSet(phase: .signedIn, session: session)
         let workspace = Workspace(serverId: server.id, currentUserId: me.id, api: model.core.api, preferences: model.preferences, realtime: nil)
         model.installPreview(workspace: workspace)
         if let task = try? RaftJSON.decode(TaskItem.self, from: Data(SeedServer.taskJSON(replies: count).utf8)) {
