@@ -65,7 +65,7 @@ final class StreamFrameSampler: NSObject {
     @objc private func tick() {
         guard let scrollView, scrollView.window != nil else { return }
         let shown = scrollView.layer.presentation()?.bounds.origin.y ?? scrollView.contentOffset.y
-        let line = String(format: "frame off=%.1f shown=%.1f size=%.1f bounds=%.1f inB=%.1f", scrollView.contentOffset.y, shown, scrollView.contentSize.height, scrollView.bounds.height, scrollView.adjustedContentInset.bottom)
+        let line = String(format: "frame off=%.1f shown=%.1f size=%.1f bounds=%.1f inB=%.1f kb=%.1f", scrollView.contentOffset.y, shown, scrollView.contentSize.height, scrollView.bounds.height, scrollView.adjustedContentInset.bottom, KeyboardScrollFollower.keyboardShownTop(near: scrollView) ?? -1)
         guard line != last else { return }
         last = line
         StreamLog.note(line)

@@ -217,7 +217,7 @@ enum KeyboardFollow {
     /// keyboard's own curve over its rest while that moves it at most `maxFrameStep` a frame
     /// (the keyboard's spring moves ~a third of the way in its first 33ms frame); a longer step
     /// eases out (it starts at once: an ease in read as a pause after the release) over the rest, at least `minimumShift`, at most `maximumShift` (b7
-    /// round 2: re-pinned within 0.3s, no frame over 20pt). Nil: at once (nothing left to move).
+    /// final3: re-pinned within 0.4s, no frame over 20pt). Nil: at once (nothing left to move).
     static func shiftTiming(delta: CGFloat, remaining: TimeInterval) -> (duration: TimeInterval, keyboardCurve: Bool)? {
         guard abs(delta) >= 0.5 else { return nil }
         if abs(delta) * springFirstFrame <= maxFrameStep, remaining > 0.12 { return (remaining, true) }
@@ -227,10 +227,25 @@ enum KeyboardFollow {
         return (min(max(remaining, minimumShift, paced), maximumShift), false)
     }
 
+    /// Whether a change of the visible height is the keyboard's, laid out ahead of its
+    /// notification: the hold waits for the move then (`awaitsMove`). SwiftUI lays the keyboard's
+    /// safe area out first (30ms before the notification on the simulator); a hold's correction
+    /// made on that layout was a position request resolved ahead of the keyboard and off by the
+    /// top inset: the list jumped 245pt up for a frame and 120pt back (b7 final3, #all, every open;
+    /// +397/−94 in a DM).
+    static func awaitsMove(visibleChange: CGFloat, keyboardInvolved: Bool, moving: Bool) -> Bool {
+        keyboardInvolved && !moving && visibleChange <= -keyboardSized
+    }
+
+    /// The smallest visible-height change taken for the keyboard's (a composer's line is ~20pt,
+    /// its expansion ~80pt; the keyboard 260–350pt).
+    static let keyboardSized: CGFloat = 150
+
     static let maxFrameStep: CGFloat = 18
     static let springFirstFrame: CGFloat = 0.35
     static let minimumShift: TimeInterval = 0.25
-    static let maximumShift: TimeInterval = 0.3
+    /// 0.4s: a thread's 96–130pt re-pin capped at 0.3s moved 22–37pt a frame (b7 final3, Duo).
+    static let maximumShift: TimeInterval = 0.4
 
     /// The smallest step against the keyboard followed (smaller ones are within a frame's
     /// tolerance).
@@ -483,8 +498,25 @@ final class KeyboardScrollFollower {
             StreamLog.note(String(format: "keyboard offset %.1f→%.1f not followed (animated %d touched %d keys %@)", old, new, animated ? 1 : 0, touched ? 1 : 0, systemKeys.joined(separator: ",")))
             return
         }
-        draw(delta: delta, along: move, old: old, new: new)
+        var drawn = delta, new = new
+        // SwiftUI's bottom anchor resolved a rise short of the end by the top inset (a thread
+        // that fits the screen: 158 for 278, the rest put on in one 120pt frame at the move's
+        // end): the held list is put on its end now, drawn along the keyboard with the rest.
+        if move.rises, holdsEnd(), let end = endOffset, abs(end - new) >= 0.5, abs(end - new) <= Self.endMiss {
+            shifting = true
+            scrollView.contentOffset.y = end
+            shifting = false
+            StreamLog.note(String(format: "keyboard offset %.1f put on the end %.1f", new, end))
+            drawn += end - new
+            new = end
+        }
+        draw(delta: drawn, along: move, old: old, new: new)
     }
+
+    /// Whether the list is held on its end (a rise's offset is put there, `follow`).
+    var holdsEnd: () -> Bool = { false }
+    /// How far short of the end an anchor's rise may land to be put on it (the top inset).
+    static let endMiss: CGFloat = 160
 
     /// Moves the offset by `delta` now (0: only stops a drag's momentum), in a UIKit animation
     /// along the rest of the keyboard's `move` (`KeyboardFollow.shiftTiming`).
@@ -530,6 +562,16 @@ final class KeyboardScrollFollower {
         shifting = false
     }
 
+    /// Moves the offset by `delta` now and draws it from where the list was along the rest of
+    /// the keyboard's `move` (the keyboard's rise, `ChatView.holdAlongKeyboard`).
+    func move(by delta: CGFloat, along move: KeyboardMotion.Move) {
+        guard let scrollView, abs(delta) >= 0.5 else { return }
+        shifting = true
+        scrollView.contentOffset.y += delta
+        shifting = false
+        draw(delta: delta, along: move)
+    }
+
     /// The scroll view's largest offset: its content's end on the bottom bar.
     var endOffset: CGFloat? {
         guard let scrollView else { return nil }
@@ -551,8 +593,11 @@ final class KeyboardScrollFollower {
         // A step in the move's own turn (the usual one) begins with it, at this commit: where
         // UIKit begins the keyboard's animation too (the notification's time is earlier: begun
         // then, the list led the keyboard by a frame).
-        let sameTurn = now - move.start < KeyboardFollow.sameTurn
-        let elapsed = sameTurn ? 0 : now - move.start
+        // On the clock of the keyboard's own animation when it is known (`keyboardBegin`).
+        let keyboardBegin = Self.keyboardBegin(near: scrollView, move: move)
+        let begin = keyboardBegin ?? move.start
+        let sameTurn = keyboardBegin == nil && now - move.start < KeyboardFollow.sameTurn
+        let elapsed = sameTurn ? 0 : max(now - begin, 0)
         let animation: CABasicAnimation
         let curve: KeyboardFollow.Curve
         if let spring = move.timing?.copy() as? CASpringAnimation {
@@ -579,13 +624,51 @@ final class KeyboardScrollFollower {
         animation.fromValue = from
         animation.toValue = 0
         animation.isAdditive = true
-        animation.beginTime = sameTurn ? 0 : scrollView.layer.convertTime(move.start, from: nil)
+        animation.beginTime = sameTurn ? 0 : scrollView.layer.convertTime(begin, from: nil)
         animation.timeOffset = 0
         animation.fillMode = .removed
         animation.isRemovedOnCompletion = true
         counter += 1
         scrollView.layer.add(animation, forKey: Self.keyPrefix + "\(counter)")
         StreamLog.note(String(format: "keyboard offset %.1f→%.1f drawn along the keyboard from %.1f, %.3fs into %.3fs", old, new, from, elapsed, move.duration))
+    }
+
+    /// When the keyboard's own animation of `move` began (media time): its view's position
+    /// animation in the keyboard's window (`UIKeyboardItemContainerView`), set by UIKit after the
+    /// notification, as the keyboard's layout ran (20–60ms later on the simulator). Drawn from the
+    /// notification's time instead, the list led the keyboard by up to 66pt, and from its own
+    /// commit, it lagged the keyboard's first frame by 84pt (b7 final3).
+    private static func keyboardBegin(near scrollView: UIScrollView, move: KeyboardMotion.Move) -> CFTimeInterval? {
+        guard let view = keyboardView(near: scrollView) else { return nil }
+        for key in view.layer.animationKeys() ?? [] where key.hasPrefix("position") {
+            guard let animation = view.layer.animation(forKey: key), animation.beginTime > 0 else { continue }
+            let begin = view.layer.convertTime(animation.beginTime, to: nil)
+            guard begin >= move.start - 0.01, begin <= move.start + 0.25 else { continue }
+            StreamLog.note(String(format: "keyboard animation began %.3fs after the notification, %.3fs ago", begin - move.start, CACurrentMediaTime() - begin))
+            return begin
+        }
+        return nil
+    }
+
+    private static func keyboardView(near scrollView: UIScrollView) -> UIView? {
+        guard let scene = scrollView.window?.windowScene else { return nil }
+        func find(_ view: UIView, _ depth: Int) -> UIView? {
+            if String(describing: type(of: view)).contains("KeyboardItemContainer") { return view }
+            guard depth < 6 else { return nil }
+            for sub in view.subviews { if let found = find(sub, depth + 1) { return found } }
+            return nil
+        }
+        for window in scene.windows where window !== scrollView.window {
+            if let view = find(window, 0) { return view }
+        }
+        return nil
+    }
+
+    /// The keyboard's drawn top in screen points (debug: `StreamFrameSampler`).
+    static func keyboardShownTop(near scrollView: UIScrollView) -> CGFloat? {
+        guard let view = keyboardView(near: scrollView), let window = view.window, let shown = view.layer.presentation() else { return nil }
+        let origin = view.superview?.layer.presentation().map { $0.convert(shown.frame.origin, to: window.layer) } ?? shown.frame.origin
+        return origin.y
     }
 
     private static func strip(_ scrollView: UIScrollView) {

@@ -312,6 +312,14 @@ struct ThreadView: View {
         // The keyboard moves the end with the bottom size-change anchor, on its own curve; a
         // correction in its frames was a second writer (XIN 5902 B).
         guard !KeyboardMotion.shared.isMoving(), !keyboard.follower.outgrown else { return }
+        // The keyboard's safe area laid out ahead of its notification (`KeyboardFollow.awaitsMove`).
+        if KeyboardFollow.awaitsMove(visibleChange: new.visible - old.visible, keyboardInvolved: composerFocused || KeyboardPresence.shared.up, moving: false) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + KeyboardScrollFollower.notificationLag + 0.02) {
+                guard !KeyboardMotion.shared.isMoving() else { return }
+                holdBottom(old: geometry, new: geometry)
+            }
+            return
+        }
         // A change of the visible height alone (the keyboard, the composer's height) is held too:
         // the bottom size-change anchor moves the end with it, and this only corrects what it left.
         guard case .offset(let target)? = endHold.hold.correction(top: new.top, target: new.maxTop), corrections.allow() else { return }
@@ -324,6 +332,7 @@ struct ThreadView: View {
         StreamFrameSampler.shared.watch(scrollView)
         let keyboard = keyboard
         keyboard.follower.allowed = { [weak keyboard] in keyboard?.follows ?? false }
+        keyboard.follower.holdsEnd = { [weak keyboard] in keyboard.map { $0.follows && !$0.awaitsRise } ?? false }
         keyboard.follower.onRelease = { releasedDuringRepin() }
         keyboard.follower.attach(scrollView)
     }
@@ -412,6 +421,18 @@ struct ThreadView: View {
         }
         endHold.hold.reset()
         let start = move.start
+        // The rise takes the held end along (as the channel's `holdAlongKeyboard`): the bottom
+        // anchor does not move the offset for the keyboard's insets, and the hold's correction
+        // after the move put a thread that fit the screen on its end in one 174pt frame (b7
+        // final3: 216–270pt). After the layout of the keyboard's insets (in its turn, SwiftUI set
+        // the offset back from its own).
+        if move.rises {
+            DispatchQueue.main.async {
+                guard holdsBottom, !landing, KeyboardMotion.shared.move?.start == start,
+                      let end = keyboard.follower.endOffset, let offset = keyboard.follower.offset else { return }
+                keyboard.follower.move(by: end - offset, along: move)
+            }
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + move.duration + KeyboardMotion.settleMargin + 0.02) {
             guard KeyboardMotion.shared.move?.start == start else { return }
             holdBottom(old: geometry, new: geometry)
