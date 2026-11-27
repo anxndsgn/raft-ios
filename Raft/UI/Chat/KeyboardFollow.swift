@@ -408,8 +408,7 @@ final class KeyboardScrollFollower {
 
     /// Draws an offset change just made (`delta`: new − old) along the rest of the keyboard's
     /// `move`, from where the list was drawn: the offset, the layout and every reading are the new
-    /// ones at once. Also for a change of the stream's own made in the move's turn (the end taken
-    /// back after a drag took the keyboard down, `ChatView`).
+    /// ones at once.
     func draw(delta: CGFloat, along move: KeyboardMotion.Move, old: CGFloat? = nil, new: CGFloat? = nil) {
         guard let scrollView, abs(delta) >= 0.5 else { return }
         let now = CACurrentMediaTime()

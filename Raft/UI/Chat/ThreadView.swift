@@ -316,7 +316,7 @@ struct ThreadView: View {
     /// list back for a frame). What the anchor left is corrected once the move has run.
     private func keyboardMoveBegan(_ move: KeyboardMotion.Move) {
         // A drag that began held let the keyboard go (still focused: a tap close drops the focus
-        // first): the end is put back on the bar at once, drawn along the keyboard's last move,
+        // first): the end is put back on the bar over the keyboard's last move, on its curve,
         // and held (as the channel's `backOnEndAlongKeyboard`).
         if keyboard.dismissDrag, composerFocused, !move.rises, let scrollView = keyboard.scrollView, !KeyboardPresence.fingerDown(on: scrollView), !landing {
             keyboard.dismissDrag = false

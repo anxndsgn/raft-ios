@@ -1914,8 +1914,9 @@ struct ChatView: View {
     }
 
     /// A swipe that began pinned let the keyboard go (`dismissDrag`), at the keyboard's release
-    /// move: the end is put back on the bar at once (what the drag scrolled under it; the
-    /// momentum stops) and held, and the change is drawn along the rest of the keyboard's move.
+    /// move: the end is put back on the bar (what the drag scrolled under it; the
+    /// momentum stops) and held, and the change is animated over the rest of the keyboard's move
+    /// on its curve (`KeyboardScrollFollower.shift`).
     /// The bar rides the keyboard down from where the drag left it, the held end with it (the
     /// bottom size-change anchor). Back on S once the keyboard was down, the list snapped up
     /// 84pt after the release, or wobbled ±10pt, the reply hidden under the composer until then
