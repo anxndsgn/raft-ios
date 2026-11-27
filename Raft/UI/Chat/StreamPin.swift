@@ -455,4 +455,34 @@ enum ViewportGuard {
     /// Checks in a row that found the end missing before the guard stops (until the stream is
     /// fine again): its corrections can never loop.
     static let attempts = 6
+
+    /// Which pages the guard watches: opt-in per page. The task page opens at its head with no
+    /// scroll of its own (§15.5): never there.
+    enum Page: Equatable {
+        case chat
+        case task
+    }
+
+    /// When the guard may act at all (Colo 5915): never on a task page, never during a stream
+    /// motion of its own (a far jump, jump to latest, a send's lift, a landing, the keyboard, a
+    /// scroll), and then only
+    /// - while the visit is untouched (entered, the list not yet dragged or tapped) and held on
+    ///   the end, or
+    /// - when no message is on screen at all (parked in empty space).
+    static func mayAct(page: Page, untouched: Bool, held: Bool, busy: Bool, parkedInEmptySpace: Bool) -> Bool {
+        guard page == .chat, !busy else { return false }
+        return (untouched && held) || parkedInEmptySpace
+    }
+
+    /// No message on screen: the visible band (between the insets) lies wholly past the end of
+    /// the rows or above their start. The end is the marker's report (where it was laid out:
+    /// content coordinates hold), else the scroll view's content size.
+    static func isParkedInEmptySpace(_ viewport: StreamViewport, end: StreamEnd?) -> Bool {
+        guard viewport.height > 0, viewport.visible > 0 else { return false }
+        let contentEnd = end?.content ?? viewport.contentHeight
+        guard contentEnd > 0 else { return false }
+        let top = viewport.offset + viewport.insetTop
+        let bottom = viewport.offset + viewport.height - viewport.insetBottom
+        return top >= contentEnd || bottom <= 0
+    }
 }

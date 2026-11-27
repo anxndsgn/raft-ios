@@ -70,6 +70,59 @@ struct ViewportGuardTests {
     }
 }
 
+/// When the guard may act at all (Colo 5915): entered and untouched, or nothing on screen;
+/// never on a task page or during the stream's own motions.
+struct ViewportGuardArmingTests {
+    @Test func rightAfterEnteringAndHeldItActs() {
+        #expect(ViewportGuard.mayAct(page: .chat, untouched: true, held: true, busy: false, parkedInEmptySpace: false))
+    }
+
+    /// Scrolled up three screens and resting: touched, messages on screen. Never pulled back.
+    @Test func touchedWithMessagesOnScreenItNeverActs() {
+        #expect(!ViewportGuard.mayAct(page: .chat, untouched: false, held: false, busy: false, parkedInEmptySpace: false))
+        #expect(!ViewportGuard.mayAct(page: .chat, untouched: false, held: true, busy: false, parkedInEmptySpace: false))
+        // Untouched but not held (scrolled by a landing elsewhere): not its case either.
+        #expect(!ViewportGuard.mayAct(page: .chat, untouched: true, held: false, busy: false, parkedInEmptySpace: false))
+    }
+
+    @Test func parkedInEmptySpaceItActsEvenAfterATouch() {
+        #expect(ViewportGuard.mayAct(page: .chat, untouched: false, held: false, busy: false, parkedInEmptySpace: true))
+    }
+
+    @Test func neverOnATaskPage() {
+        #expect(!ViewportGuard.mayAct(page: .task, untouched: true, held: true, busy: false, parkedInEmptySpace: false))
+        #expect(!ViewportGuard.mayAct(page: .task, untouched: false, held: false, busy: false, parkedInEmptySpace: true))
+    }
+
+    /// A far jump, jump to latest, a send's lift, a landing, the keyboard, a scroll: busy.
+    @Test func neverDuringTheStreamsOwnMotions() {
+        #expect(!ViewportGuard.mayAct(page: .chat, untouched: true, held: true, busy: true, parkedInEmptySpace: false))
+        #expect(!ViewportGuard.mayAct(page: .chat, untouched: false, held: false, busy: true, parkedInEmptySpace: true))
+    }
+
+    /// #all: rows end at 5041.7; bounds 956, insets 119.7 / 86.
+    @Test func emptySpaceIsTheBandPastTheRowsEnd() {
+        let end = StreamEnd(content: 5041.7, screen: 858)
+        var v = StreamViewport(offset: 4183.7, insetTop: 119.7, insetBottom: 86, height: 956, contentHeight: 5054)
+        #expect(!ViewportGuard.isParkedInEmptySpace(v, end: end))
+        // Three screens up: messages on screen.
+        v.offset = 1900
+        #expect(!ViewportGuard.isParkedInEmptySpace(v, end: end))
+        // The last 20pt of a row still under the header's bottom edge: on screen.
+        v.offset = 5041.7 - 119.7 - 20
+        #expect(!ViewportGuard.isParkedInEmptySpace(v, end: end))
+        // Wholly past the end (the device's blank list).
+        v.offset = 5354
+        #expect(ViewportGuard.isParkedInEmptySpace(v, end: end))
+        // No report: the content size.
+        v.offset = 5100
+        #expect(ViewportGuard.isParkedInEmptySpace(v, end: nil))
+        // Above the start.
+        v.offset = -1000
+        #expect(ViewportGuard.isParkedInEmptySpace(v, end: end))
+    }
+}
+
 /// Which content-offset changes are drawn along the keyboard (`KeyboardFollow`, XIN 5902 B: on an
 /// iPhone the held list jumped the keyboard's height in one frame).
 struct KeyboardFollowTests {
