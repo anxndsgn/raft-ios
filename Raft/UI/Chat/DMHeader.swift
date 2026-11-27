@@ -3,14 +3,15 @@ import SwiftUI
 // MARK: 33a / 33b DM header: big avatar + name capsule
 
 /// The top of a DM's content (33a): the peer's 44pt avatar with a glass name capsule pressed
-/// into its bottom edge, and the "Claude Code" line under it. Back and ⓘ stay in the
+/// into its bottom edge, the "Claude Code" line inside the capsule. Back and ⓘ stay in the
 /// system navigation bar (which on Duo folded / unfolded landscape turns into the trailing
 /// vertical bar); this block is shown in `.safeAreaBar(edge: .top)` under that bar, so messages
 /// scroll under it.
 ///
 /// Layout, from the block's top: avatar 6–50 (its centre at 28, level with the centres of the
-/// bar's round buttons); capsule 40–66 (its centre 3 below the avatar's bottom edge, so it
-/// covers the avatar's last 10pt); caption 70–86.
+/// bar's round buttons); the capsule from 40 (it covers the avatar's last 10pt), the name over
+/// the caption inside it (build 9: the caption sat under the capsule, loose over the messages),
+/// ~40–84 at the standard size.
 ///
 /// With a horizontal navigation bar (iPhone, Duo unfolded portrait) the block moves up into the
 /// bar's row, its top at the safe-area top (avatar centre at safe-area top + 28, level with back
@@ -68,16 +69,7 @@ struct DMHeaderBar: View {
 
     private func block(top: CGFloat) -> some View {
         Group {
-            VStack(spacing: 4) {
-                identity
-                if let subtitle {
-                    Text(verbatim: subtitle)
-                        .raftFont(.caption)
-                        .foregroundStyle(Color.raftTextTertiary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                }
-            }
+            identity
             // Capsule and caption grow with Dynamic Type up to XXXL (大字号补充 A.5).
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .padding(.top, Self.avatarTop)
@@ -124,32 +116,51 @@ struct DMHeaderBar: View {
         [name, peer.presence?.label].compactMap { $0 }.joined(separator: ", ")
     }
 
+    /// The capsule pressed into the avatar's bottom edge, covering its last 10pt.
     private func avatarAndCapsule(interactive: Bool) -> some View {
-        ZStack(alignment: .bottom) {
+        VStack(spacing: -Self.capsuleOverlap) {
             AvatarView(persona: peer, size: .header)
-                .padding(.bottom, 16)
             capsule(interactive: interactive)
         }
         .contentShape(Rectangle())
     }
 
+    static let capsuleOverlap: CGFloat = 10
+
+    /// The name over the subtitle ("Built-in Pi", "Online") in one glass capsule, as a channel's
+    /// title (`GlassTitle`): the subtitle sat loose under the capsule, over the messages scrolled
+    /// under the header (build 9 review, Colo).
     private func capsule(interactive: Bool) -> some View {
-        HStack(spacing: 6) {
-            if let presence = peer.presence {
-                RoundedRectangle(cornerRadius: 2, style: .continuous)
-                    .fill(presence.color)
-                    .overlay(RoundedRectangle(cornerRadius: 2, style: .continuous).strokeBorder(Color.raftInk, lineWidth: 1))
-                    .frame(width: 8, height: 8)
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                if let presence = peer.presence {
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                        .fill(presence.color)
+                        .overlay(RoundedRectangle(cornerRadius: 2, style: .continuous).strokeBorder(Color.raftInk, lineWidth: 1))
+                        .frame(width: 8, height: 8)
+                }
+                CappedWidth(max: 180) {
+                    Text(verbatim: name)
+                        .raftFont(.segment)
+                        .foregroundStyle(Color.raftTextPrimary)
+                        .lineLimit(1)
+                }
             }
-            CappedWidth(max: 180) {
-                Text(verbatim: name)
-                    .raftFont(.segment)
-                    .foregroundStyle(Color.raftTextPrimary)
-                    .lineLimit(1)
+            if let subtitle, !subtitle.isEmpty {
+                CappedWidth(max: 180) {
+                    Text(verbatim: subtitle)
+                        .raftStyle(.grotesk(RaftFont.regular, 12, relativeTo: .caption))
+                        .foregroundStyle(Color.raftTextSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
             }
         }
-        .padding(.horizontal, 10)
-        .frame(height: 26)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 5)
+        .frame(minHeight: 26)
+        // As `GlassTitle`: the thin material under the glass blurs the messages behind it.
+        .background(.ultraThinMaterial, in: Capsule())
         .raftGlass(Capsule(), interactive: interactive)
         .overlay(Capsule().stroke(Color.raftInk.opacity(0.08), lineWidth: 0.5).padding(-0.25))
     }
