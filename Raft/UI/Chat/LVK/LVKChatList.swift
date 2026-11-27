@@ -3,10 +3,11 @@ import Litext
 import SwiftUI
 import UIKit
 
-// MARK: ListViewKit stream (every channel, build 8)
+// MARK: ListViewKit stream (every conversation, build 9)
 //
-// The channel's messages in a ListViewKit `ListView` instead of the SwiftUI `LazyVStack`
-// (`LVKSwitch`). Rows are the SwiftUI rows (`MessageRowView` and friends) hosted one per list
+// A conversation's messages in a ListViewKit `ListView` instead of the SwiftUI `LazyVStack`
+// (`LVKSwitch`): channels, DMs, tasks' conversations, threads and the task page's discussion.
+// Rows are the SwiftUI rows (`MessageRowView` and friends) hosted one per list
 // row, with the body text in Litext (`LitextMessageText`). The composer stays SwiftUI: it is the
 // list's bottom safe-area bar, so the list's frame ends on the composer's top and moves with the
 // keyboard as SwiftUI lays the keyboard's safe area out. ListViewKit keeps a list resting on its
@@ -24,12 +25,24 @@ struct LVKChatItem: Identifiable, Hashable {
         /// A typing row (`TypingHandoff`), or the reply that took its place.
         case typing(agentId: String?, entry: ChatEntry?)
         case loadingOlder
+        /// A row of the page's own above or around the messages, drawn by the page (`render`):
+        /// a thread's parent and its reply count, the task page's head, a loading or empty
+        /// state. `key` is what it draws (equal keys draw the same); the reading position the
+        /// list keeps as rows come in above is never one of these (`readingAnchor`).
+        case header(String)
     }
 
     let id: String
     let kind: Kind
     var row: MessageRowModel?
     var highlighted = false
+    /// The first of its run (a thread's first reply, under the reply count: no top padding).
+    var first = false
+
+    var isHeader: Bool {
+        if case .header = kind { return true }
+        return false
+    }
 
     /// Whether a long press opens the row's actions menu.
     var isMessage: Bool {
@@ -38,7 +51,7 @@ struct LVKChatItem: Identifiable, Hashable {
     }
 
     static func == (lhs: LVKChatItem, rhs: LVKChatItem) -> Bool {
-        lhs.id == rhs.id && lhs.kind == rhs.kind && lhs.row == rhs.row && lhs.highlighted == rhs.highlighted
+        lhs.id == rhs.id && lhs.kind == rhs.kind && lhs.row == rhs.row && lhs.highlighted == rhs.highlighted && lhs.first == rhs.first
     }
 
     func hash(into hasher: inout Hasher) {
@@ -68,14 +81,50 @@ extension EnvironmentValues {
     @Entry var lvkRowLift: LVKRowLift? = nil
 }
 
+/// A message the list opens on (`LVKChatContainer.land`).
+struct LVKLanding: Equatable {
+    enum Placement: Equatable {
+        /// Centred in the visible area, as the SwiftUI stream lands (search, Activity, a
+        /// notification → a message); the page flashes it.
+        case middle
+        /// Its top at the visible top, under the title (a thread's first unread reply).
+        case top
+    }
+
+    let id: String
+    var placement: Placement = .middle
+}
+
 /// The page's handle on its list (scroll requests from SwiftUI).
 @MainActor
 final class LVKChatController {
+    /// What the next content change ends with.
+    enum Settle: Equatable {
+        /// On the end: sprung there (a send), or at once (`animated` false: the newest page
+        /// replacing a window away from it, a send from there).
+        case end(animated: Bool)
+        /// On a row, unless the list was touched since it opened (a thread shown at its top
+        /// while its replies loaded, then opening at its first unread one).
+        case row(LVKLanding)
+    }
+
     weak var container: LVKChatContainer?
-    /// The next content change ends with the list scrolled to its end (a send).
-    var revealsNextUpdate = false
+    /// Taken by the next content change.
+    var nextUpdate: Settle?
+
+    /// The next content change ends with the list sprung to its end (a send).
+    var revealsNextUpdate: Bool {
+        get { nextUpdate == .end(animated: true) }
+        set { nextUpdate = newValue ? .end(animated: true) : nil }
+    }
 
     func scrollToBottom(animated: Bool) { container?.scrollToBottom(animated: animated) }
+
+    /// Back to the first row (the task page's title: its head).
+    func scrollToTop(animated: Bool) { container?.scrollToTop(animated: animated) }
+
+    /// Writing begins (`LVKChatContainer.holdEndForWriting`).
+    func holdEndForWriting(reach: CGFloat) { container?.holdEndForWriting(reach: reach) }
 
     /// A finger is on the list, or let go of it a moment ago: a keyboard move now is the
     /// drag's dismissal (or its cancel).
@@ -218,27 +267,78 @@ final class LVKHostRow: ListRowView {
 }
 
 /// The list's host view: lays the list out over its bounds, keeps the insets, and runs the
-/// stream's scroll rules (opens on the end, follows arrivals there, re-pins after a swipe that
-/// took the keyboard down, keeps the reading position when older messages come in above).
+/// stream's scroll rules (opens on the end, at its top or on a message, follows arrivals on the
+/// end, re-pins after a swipe that took the keyboard down, keeps the reading position when
+/// older messages come in above).
 final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
     let list = LVKList()
     var render: (LVKChatItem) -> AnyView = { _ in AnyView(EmptyView()) }
     var onNearTop: () -> Void = {}
+    /// Near the end of a window loaded from the oldest (`hasNewer`, the task page).
+    var onNearBottom: () -> Void = {}
     var onTap: () -> Void = {}
     var onPinned: (Bool) -> Void = { _ in }
     var onFarFromEnd: (Bool) -> Void = { _ in }
     var onLanded: (String?) -> Void = { _ in }
     var hasOlder = false
-    /// A message to open on (search, Activity, a notification): the first layout centres it
-    /// instead of resting on the end (`land`). Taken once.
-    var landingTarget: String?
+    /// Newer pages follow below (loaded from the oldest, the task page): the end is not the
+    /// conversation's, and resting on it keeps nothing (`followsEnd`).
+    var hasNewer = false
+    /// Opens at its top (the task page, a thread of a few replies) instead of on its end; a
+    /// landing whose message is not a row rests there too. Read at the first layout with rows.
+    /// Such a list keeps its end in view (arrivals, the keyboard, a row measured again) only
+    /// once it was taken there (`followsEnd`), as the SwiftUI stream's hold (`holdsBottom`).
+    var opensAtTop = false
+    /// A message to open on (search, Activity, a notification; a thread's first unread reply):
+    /// the first layout puts it there instead of on the resting edge (`land`). Taken once.
+    var landing: LVKLanding?
     private var landed = false
+    /// The landing placed at the opening: placed again while the page settles around the list
+    /// (its height, its top inset), for a moment and until the list is touched.
+    private var placedLanding: LVKLanding? {
+        didSet {
+            placedUntil = placedLanding == nil ? 0 : CACurrentMediaTime() + 1.5
+            landingWatch?.invalidate()
+            landingWatch = nil
+            guard placedLanding != nil else { return }
+            // Rows measured inside the list (an image's, a long message's) move the landed row
+            // without a layout of the container: looked at every frame while it settles.
+            let watch = CADisplayLink(target: LandingWatchTarget(self), selector: #selector(LandingWatchTarget.tick(_:)))
+            watch.add(to: .main, forMode: .common)
+            landingWatch = watch
+        }
+    }
+    private var placedUntil: CFTimeInterval = 0
+    /// Ends itself when the container is gone (`LandingWatchTarget`).
+    private var landingWatch: CADisplayLink?
+
+    fileprivate func watchLanding() {
+        guard settlingLanding != nil, window != nil else {
+            landingWatch?.invalidate()
+            landingWatch = nil
+            return
+        }
+        keepLanding()
+    }
+
+    /// The opening's landing while it is still being placed again (`placedLanding`).
+    private var settlingLanding: LVKLanding? {
+        guard let placedLanding, CACurrentMediaTime() < placedUntil, !touched, !list.isScrollOffsetOwnedByUser else { return nil }
+        return placedLanding
+    }
     /// The floating title's inset (`headerInset`): the first row starts below it and the status
     /// bar (`listTop`). The page's GeometryReader ignores the top safe area, so its proxy has
     /// none to give: the status bar is read from the window here (build 8: at the top of the
     /// history the first date line sat under the title pill, 62pt short on the Pro Max).
     var topInset: CGFloat = 0 {
         didSet { if topInset != oldValue { setNeedsLayout() } }
+    }
+    /// The page's safe-area top on screen (`LVKChatStream`, SwiftUI's global space): the bars
+    /// standing over the list's top, which the window's safe area does not hold — a DM's header
+    /// under the navigation bar, the title block of the vertical bar (Duo folded). Nil: the
+    /// window's safe-area top.
+    var safeTop: CGFloat? {
+        didSet { if safeTop != oldValue { setNeedsLayout() } }
     }
     weak var controller: LVKChatController?
 
@@ -264,6 +364,16 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
     private var farFromEnd = false
     private var pinnedReported = true
     private var lastWidth: CGFloat = 0
+    /// A list that opened at its top keeps its end from now on (`keepsEnd`): it was taken there
+    /// (a send, jump to latest, writing near it, `holdEndForWriting`) or came to rest there after
+    /// a scroll, with more rows than fit. A drag lets go of it.
+    private var followsEnd = false
+    /// A finger has scrolled the list since it opened: a placement after the opening
+    /// (`LVKChatController.Settle.row`) is not made.
+    private var touched = false
+    /// Writing began a little short of the end (`holdEndForWriting`): the keyboard's resize
+    /// takes the list onto its end, inside the resize's animation (`layoutSubviews`).
+    private var writingMoveUntil: CFTimeInterval = 0
     /// A drag that began on the end with the keyboard up: if the keyboard goes with it, the
     /// list goes back on its end once the finger lets go.
     private var dragBeganPinned = false
@@ -355,14 +465,20 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         environment = env
         if let old = self.styleKey, old != styleKey, !items.isEmpty {
             // Every row is refilled and measured again. Pinned, the end stays.
-            let pinned = isPinned
+            let pinned = keepsEnd
             self.styleKey = styleKey
             drawnHeights = [:]
             list.reloadData()
             if pinned { pinAfterLayout() }
         }
         self.styleKey = styleKey
-        guard new != items else { return }
+        let settle = controller?.nextUpdate
+        controller?.nextUpdate = nil
+        guard new != items else {
+            // Nothing changed (the newest page was what the list held): the settle still runs.
+            if pinnedOnce, let settle { apply(settle, pinned: false) }
+            return
+        }
         let old = items
         items = new
         // A changed row is measured afresh (its drawn height was for what it showed before).
@@ -370,14 +486,14 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
             let before = Dictionary(old.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             for item in new where before[item.id] != item { drawnHeights[item.id] = nil }
         }
-        let reveal = controller?.revealsNextUpdate ?? false
-        controller?.revealsNextUpdate = false
-        let pinned = !pinnedOnce || isPinned
+        let pinned = !pinnedOnce || keepsEnd
         if new.count > old.count, !old.isEmpty, zip(old, new).allSatisfy({ $0 == $1 }) {
-            // A send, an arrival: appended, nothing above revisited.
+            // A send, an arrival, a newer page: appended, nothing above revisited.
             list.append(contentsOf: new[old.count...])
         } else {
-            let anchor = pinned ? nil : readingAnchor()
+            var toEnd = false
+            if case .end? = settle { toEnd = true }
+            let anchor = pinned || toEnd ? nil : readingAnchor(before: new)
             list.apply(new)
             if let anchor { restore(anchor) }
         }
@@ -385,16 +501,53 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
             pinIfReady()
             return
         }
-        if reveal || (pinned && !list.isScrollOffsetOwnedByUser) {
-            list.scrollToBottom(animated: window != nil)
-        }
+        apply(settle, pinned: pinned)
+        keepLanding()
         reportEdges()
     }
 
-    /// The first row on screen and how far below the visible top it starts.
-    private func readingAnchor() -> (id: String, offset: CGFloat)? {
-        guard let index = list.indicesForVisibleRows.first, list.content.indices.contains(index) else { return nil }
-        let id = list.content[index].id
+    /// After a content change: the page's request (`LVKChatController.Settle`), else on the end
+    /// when the list kept it (`pinned`).
+    private func apply(_ settle: LVKChatController.Settle?, pinned: Bool) {
+        switch settle {
+        case .end(let animated)?:
+            placedLanding = nil
+            if animated {
+                scrollToBottom(animated: true)
+            } else {
+                followsEnd = !hasNewer
+                list.stopMomentum()
+                pinAfterLayout()
+                lastOffsetY = list.contentOffset.y
+            }
+        case .row(let landing)?:
+            guard !touched, !list.isScrollOffsetOwnedByUser else { return }
+            place(landing)
+            placedLanding = landing
+            StreamLog.note("lvk placed on \(landing.id.suffix(6)) after the opening (\(landing.placement == .top ? "top" : "middle"))")
+        case nil:
+            if pinned && !list.isScrollOffsetOwnedByUser {
+                list.scrollToBottom(animated: window != nil)
+            }
+        }
+    }
+
+    /// The first row on screen and how far below the visible top it starts: kept there as the
+    /// rows change. Not a header (`LVKChatItem.isHeader`) when rows come in or go above the
+    /// first message row on screen: older replies come in under a thread's parent and its reply
+    /// count, and the replies on screen stay where they are, not the parent. A header that only
+    /// changed (the parent's reactions, an edit) keeps its place: at the top, the top stays.
+    private func readingAnchor(before new: [LVKChatItem]) -> (id: String, offset: CGFloat)? {
+        let content = list.content
+        let visible = list.indicesForVisibleRows.sorted().filter { content.indices.contains($0) }
+        guard var index = visible.first else { return nil }
+        if content[index].isHeader, let reply = visible.first(where: { !content[$0].isHeader }) {
+            let replyId = content[reply].id
+            let above = content[..<reply].map(\.id)
+            let aboveNow = new.prefix { $0.id != replyId }.map(\.id)
+            if above != aboveNow { index = reply }
+        }
+        let id = content[index].id
         return (id, list.rectForRow(with: id).minY - list.contentOffset.y)
     }
 
@@ -473,7 +626,7 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         let ids = remeasure.filter { id in list.content.contains { $0.id == id } }
         remeasure = []
         guard !ids.isEmpty else { return }
-        let pinned = pinnedOnce && isPinned && !list.isScrollOffsetOwnedByUser && repinRun == nil
+        let pinned = pinnedOnce && keepsEnd && !list.isScrollOffsetOwnedByUser && repinRun == nil
         list.invalidateLayout(forRowsWith: Array(ids), animated: false)
         list.layoutIfNeeded()
         if pinned { list.scrollToBottom(animated: false) }
@@ -484,9 +637,22 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
 
     private var isPinned: Bool { list.isScrolledToBottom(tolerance: 4) }
 
+    /// Resting on the end and keeping it there: rows coming in, a row measured again, the
+    /// keyboard and the composer resizing the list. A list that opened at its top only once it
+    /// was taken there (`followsEnd`): a short thread or task discussion stays at its top as it
+    /// grows, as the SwiftUI stream's top anchor kept it ("pinning its bottom pushed the parent
+    /// up out of sight").
+    private var keepsEnd: Bool {
+        guard isPinned else { return false }
+        return !opensAtTop || followsEnd
+    }
+
+    /// More rows than fit: the end is not the top.
+    private var overflows: Bool { list.maximumContentOffset.y - list.minimumContentOffset.y >= 0.5 }
+
     /// Held on the end with nobody else moving the list: a keyboard resize keeps the end there.
     private var followsKeyboard: Bool {
-        pinnedOnce && isPinned && !list.isScrollOffsetOwnedByUser && CACurrentMediaTime() >= repinUntil && repinRun == nil
+        pinnedOnce && keepsEnd && !list.isScrollOffsetOwnedByUser && CACurrentMediaTime() >= repinUntil && repinRun == nil
     }
 
     var draggedRecently: Bool {
@@ -495,28 +661,100 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let pinned = pinnedOnce && isPinned && !list.isScrollOffsetOwnedByUser
+        let pinned = pinnedOnce && keepsEnd && !list.isScrollOffsetOwnedByUser
         let widthChanged = bounds.width != lastWidth
         lastWidth = bounds.width
         let top = listTop
         let insets = UIEdgeInsets(top: top, left: 0, bottom: Self.bottomGap, right: 0)
         if list.contentInset != insets {
-            let wasPinned = pinnedOnce && isPinned
+            let wasPinned = pinnedOnce && keepsEnd
+            // Resting at its top (opened there, the bars' height coming in): the first row stays
+            // under them.
+            let wasAtTop = pinnedOnce && !wasPinned && list.contentOffset.y <= list.minimumContentOffset.y + 0.5 && !list.isScrollOffsetOwnedByUser
             list.contentInset = insets
             list.verticalScrollIndicatorInsets = UIEdgeInsets(top: top, left: 0, bottom: 0, right: 0)
-            if wasPinned { pinAfterLayout() }
+            if let placed = settlingLanding {
+                // Landed before the bars settled (a push from Search: the safe top passes through
+                // made-up values first): the row goes where the landing says under the real top.
+                place(placed)
+                StreamLog.note(String(format: "lvk landing placed again under the top %.1f: offset %.1f", top, list.contentOffset.y))
+            } else if wasPinned {
+                pinAfterLayout()
+            } else if wasAtTop {
+                list.setContentOffset(CGPoint(x: list.contentOffset.x, y: list.minimumContentOffset.y), animated: false)
+            }
         }
-        if list.frame != bounds { list.frame = bounds }
+        if list.frame != bounds {
+            resizeList()
+        }
         pinIfReady()
         // A new width (Duo fold/unfold, rotation) reflows every row; on the end, stay there.
         if pinned, widthChanged { pinAfterLayout() }
+        keepLanding()
     }
 
-    /// Where the rows start: under the status bar (the part of the window's top safe area this
-    /// view reaches into) and the floating title.
+    /// The opening's landing kept where it says while the page settles (`settlingLanding`): the
+    /// rows around it measured (estimated first: an image, a long message), the list sized, its
+    /// top inset come in. Placed again when its row has drifted.
+    private func keepLanding() {
+        guard let placed = settlingLanding, list.content.contains(where: { $0.id == placed.id }) else { return }
+        let row = list.rectForRow(with: placed.id)
+        let range = list.minimumContentOffset.y...list.maximumContentOffset.y
+        let wanted: CGFloat = switch placed.placement {
+        case .middle: Self.landingOffset(row: row, height: list.bounds.height, top: list.contentInset.top, range: range)
+        case .top: Self.topOffset(row: row, top: list.contentInset.top, range: range)
+        }
+        guard abs(wanted - list.contentOffset.y) >= 0.5 else { return }
+        let from = list.contentOffset.y
+        place(placed)
+        StreamLog.note(String(format: "lvk landing kept on %@: offset %.1f → %.1f", String(placed.id.suffix(6)), from, list.contentOffset.y))
+    }
+
+    /// The list takes the container's new frame (the keyboard, the composer's height, a fold).
+    /// ListViewKit keeps a list resting on its end there (`keepBottomAcrossResize`), inside the
+    /// resize's animation. A list that does not keep its end (`keepsEnd`: opened at its top, not
+    /// taken to the end) keeps its offset instead: a short thread or task discussion counts as
+    /// resting on its end, and the keyboard pushed it up by what it then covered. Writing begun a
+    /// little short of the end (`holdEndForWriting`) is taken onto it, along the same resize.
+    private func resizeList() {
+        let before = list.contentOffset.y
+        let oldHeight = list.frame.height
+        let keeps = !pinnedOnce || oldHeight <= 0 || keepsEnd || list.isScrollOffsetOwnedByUser
+        let writing = pinnedOnce && followsEnd && CACurrentMediaTime() < writingMoveUntil && bounds.height < oldHeight
+        list.frame = bounds
+        if let placed = settlingLanding, !writing, abs(oldHeight - bounds.height) >= 0.5 {
+            // Landed while the page was still sizing the list (pushed from Search, the list
+            // came in short): the row goes where the landing says in the list's real height.
+            place(placed)
+            StreamLog.note(String(format: "lvk landing placed again in the height %.0f→%.0f: offset %.1f", oldHeight, bounds.height, list.contentOffset.y))
+            return
+        }
+        // Only the origin or the width (the page settling): ListViewKit's own measuring moves stand.
+        guard !keeps || writing, abs(oldHeight - bounds.height) >= 0.5 else { return }
+        list.layoutIfNeeded()
+        if writing {
+            writingMoveUntil = 0
+            let end = list.maximumContentOffset.y
+            if abs(list.contentOffset.y - end) >= 0.5 {
+                StreamLog.note(String(format: "lvk writing: onto the end %.1f → %.1f along the resize (%.0f→%.0f, animated %d)", list.contentOffset.y, end, oldHeight, bounds.height, UIView.inheritedAnimationDuration > 0 ? 1 : 0))
+                list.contentOffset.y = end
+            }
+            lastOffsetY = list.contentOffset.y
+            return
+        }
+        let kept = min(max(before, list.minimumContentOffset.y), list.maximumContentOffset.y)
+        if abs(list.contentOffset.y - kept) >= 0.5 {
+            StreamLog.note(String(format: "lvk resize %.0f→%.0f: offset kept at %.1f (not held on the end; moved to %.1f)", oldHeight, bounds.height, kept, list.contentOffset.y))
+            list.contentOffset.y = kept
+        }
+        lastOffsetY = list.contentOffset.y
+    }
+
+    /// Where the rows start: under the bars over the list's top (`safeTop`, else the window's
+    /// safe-area top: the status bar) and the floating title.
     private var listTop: CGFloat {
         guard let window else { return topInset }
-        let reach = window.safeAreaInsets.top - convert(CGPoint.zero, to: window).y
+        let reach = (safeTop ?? window.safeAreaInsets.top) - convert(CGPoint.zero, to: window).y
         return topInset + max(0, reach)
     }
 
@@ -569,41 +807,69 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         guard !pinnedOnce, bounds.width > 0, bounds.height > 0, !items.isEmpty else { return }
         pinnedOnce = true
         list.layoutIfNeeded()
-        if !land() { list.scrollToBottom(animated: false) }
+        if !land() { rest() }
         // Again with the rows in: the page's controllers are all in place by now.
         adoptAsContentScrollView()
         reportEdges()
     }
 
+    /// The opening's resting edge: the end, or (`opensAtTop`) the top, the first row under the bars.
+    private func rest() {
+        if opensAtTop {
+            list.setContentOffset(CGPoint(x: list.contentOffset.x, y: list.minimumContentOffset.y), animated: false)
+            lastOffsetY = list.contentOffset.y
+            StreamLog.note(String(format: "lvk opened at the top: offset %.1f, end %.1f, rows %d", list.contentOffset.y, list.maximumContentOffset.y, items.count))
+        } else {
+            list.scrollToBottom(animated: false)
+            followsEnd = true
+        }
+    }
+
     /// The first layout on the landing target, as the SwiftUI stream lands (`AnchoredLanding`):
     /// centred in the visible area (under the title, over the composer), kept inside the content
-    /// (a message near either end sits as near the centre as the content allows). ListViewKit
+    /// (a message near either end sits as near the centre as the content allows); or (a
+    /// thread's first unread reply, `LVKLanding.Placement.top`) at the visible top. ListViewKit
     /// measures the rows the viewport shows there before it moves; the rows above and below are
     /// measured as they come in, the list keeping what is on screen in place. A target not among
-    /// the rows (not a row of this stream) rests on the end, as the SwiftUI stream's landing
-    /// does. Reports the row landed on (nil: none), for the highlight.
+    /// the rows (not a row of this stream) rests on the resting edge, as the SwiftUI stream's
+    /// landing does. Reports the row landed on (nil: none), for the highlight.
     private func land() -> Bool {
-        guard !landed, let target = landingTarget else { return false }
+        guard !landed, let landing else { return false }
         landed = true
+        let target = landing.id
         let present = items.contains { $0.id == target }
         if present {
-            // ListViewKit measures the rows around it on the way (`scrollToRow`), then the
-            // offset is the SwiftUI stream's (`landingOffset`), twice: on the measured frame.
-            for _ in 0..<2 {
-                list.scrollToRow(with: target, at: .middle, animated: false)
-                list.layoutIfNeeded()
-                let y = Self.landingOffset(row: list.rectForRow(with: target), height: list.bounds.height, top: list.contentInset.top, range: list.minimumContentOffset.y...list.maximumContentOffset.y)
-                list.setContentOffset(CGPoint(x: list.contentOffset.x, y: y), animated: false)
-                list.layoutIfNeeded()
-            }
-            lastOffsetY = list.contentOffset.y
+            place(landing)
+            placedLanding = landing
             let rect = list.rectForRow(with: target)
-            StreamLog.note(String(format: "lvk landed on %@: row %.1f–%.1f, offset %.1f (%.1f…%.1f)", String(target.suffix(6)), rect.minY, rect.maxY, list.contentOffset.y, list.minimumContentOffset.y, list.maximumContentOffset.y))
+            StreamLog.note(String(format: "lvk landed on %@ (%@): row %.1f–%.1f, offset %.1f (%.1f…%.1f)", String(target.suffix(6)), landing.placement == .top ? "top" : "middle", rect.minY, rect.maxY, list.contentOffset.y, list.minimumContentOffset.y, list.maximumContentOffset.y))
         } else {
-            StreamLog.note("lvk landing target \(target.suffix(6)) not a row: on the end")
+            StreamLog.note("lvk landing target \(target.suffix(6)) not a row: on the resting edge")
         }
         DispatchQueue.main.async { [weak self] in self?.onLanded(present ? target : nil) }
         return present
+    }
+
+    /// Puts a row where `landing` says, at once. ListViewKit measures the rows around it on the
+    /// way (`scrollToRow`), then the offset is worked out on the measured frame, twice.
+    private func place(_ landing: LVKLanding) {
+        guard list.content.contains(where: { $0.id == landing.id }) else { return }
+        list.stopMomentum()
+        for _ in 0..<2 {
+            list.scrollToRow(with: landing.id, at: landing.placement == .top ? .top : .middle, animated: false)
+            list.layoutIfNeeded()
+            let row = list.rectForRow(with: landing.id)
+            let range = list.minimumContentOffset.y...list.maximumContentOffset.y
+            let y: CGFloat = switch landing.placement {
+            case .middle: Self.landingOffset(row: row, height: list.bounds.height, top: list.contentInset.top, range: range)
+            case .top: Self.topOffset(row: row, top: list.contentInset.top, range: range)
+            }
+            list.setContentOffset(CGPoint(x: list.contentOffset.x, y: y), animated: false)
+            list.layoutIfNeeded()
+        }
+        lastOffsetY = list.contentOffset.y
+        // On the end (a target near it): held there, as an opening on the end.
+        followsEnd = isPinned && overflows && !hasNewer
     }
 
     /// The landing's offset, as the SwiftUI stream lands (`AnchoredLanding.finalStep`): there the
@@ -617,6 +883,12 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         return min(max(wanted, range.lowerBound), range.upperBound)
     }
 
+    /// The offset that puts the row's top at the visible top (`top`: the inset over the first
+    /// row), as the SwiftUI thread's `scrollTo(id:anchor: .top)`; kept inside the content.
+    static func topOffset(row: CGRect, top: CGFloat, range: ClosedRange<CGFloat>) -> CGFloat {
+        min(max(row.minY - top, range.lowerBound), range.upperBound)
+    }
+
     private func pinAfterLayout() {
         list.layoutIfNeeded()
         list.scrollToBottom(animated: false)
@@ -624,8 +896,11 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
 
     /// Jump to latest from far up (a landing's window, a long read): the last screens only are
     /// scrolled through, as the SwiftUI stream's jump approaches its end (`jumpApproachRows`).
+    /// The list keeps its end from here (`followsEnd`).
     func scrollToBottom(animated: Bool) {
         let animated = animated && window != nil
+        followsEnd = !hasNewer
+        placedLanding = nil
         if animated {
             list.layoutIfNeeded()
             let approach = list.maximumContentOffset.y - 1.5 * list.bounds.height
@@ -636,6 +911,48 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
             }
         }
         list.scrollToBottom(animated: animated)
+    }
+
+    /// Back to the first row (the task page's title tap: its head), sprung there from at most
+    /// 1.5 screens away. The end is let go of.
+    func scrollToTop(animated: Bool) {
+        guard pinnedOnce else { return }
+        if opensAtTop { followsEnd = false }
+        placedLanding = nil
+        list.stopMomentum()
+        list.layoutIfNeeded()
+        let top = list.minimumContentOffset.y
+        guard animated, window != nil else {
+            list.setContentOffset(CGPoint(x: list.contentOffset.x, y: top), animated: false)
+            return
+        }
+        let approach = top + 1.5 * list.bounds.height
+        if list.contentOffset.y > approach {
+            list.setContentOffset(CGPoint(x: list.contentOffset.x, y: approach), animated: false)
+            list.layoutIfNeeded()
+        }
+        list.scroll(to: CGPoint(x: list.contentOffset.x, y: top))
+    }
+
+    /// Writing begins (the composer takes the focus, before the keyboard's resize) on a list
+    /// that opened at its top (a thread of a few replies): with its end in view, or a little
+    /// short of it (`reach`), it keeps its end from now on, so the keyboard carries the last
+    /// rows up with the composer, inside the resize's animation, as the SwiftUI thread's
+    /// `holdWhileWriting` did (b7 round 2). Short of it, the resize takes it onto the end
+    /// (`resizeList`); with the keyboard already up, it springs there. Further up, nothing
+    /// moves: the keyboard covers what is below.
+    func holdEndForWriting(reach: CGFloat) {
+        guard pinnedOnce, opensAtTop, !followsEnd, !hasNewer, !list.isScrollOffsetOwnedByUser else { return }
+        let distance = list.maximumContentOffset.y - list.contentOffset.y
+        StreamLog.note(String(format: "lvk writing: %.1f from the end (reach %.0f)", distance, reach))
+        guard distance <= reach else { return }
+        followsEnd = true
+        guard distance >= 0.5 else { return }
+        if KeyboardPresence.shared.up {
+            list.scrollToBottom(animated: true)
+        } else {
+            writingMoveUntil = CACurrentMediaTime() + 1
+        }
     }
 
     // MARK: Scrolling
@@ -688,13 +1005,33 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         if hasOlder, list.contentOffset.y - list.minimumContentOffset.y < 600 {
             DispatchQueue.main.async { [weak self] in self?.onNearTop() }
         }
+        if hasNewer, list.maximumContentOffset.y - list.contentOffset.y < 600 {
+            DispatchQueue.main.async { [weak self] in self?.onNearBottom() }
+        }
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
-        dragBeganPinned = isPinned && KeyboardPresence.shared.up
+        dragBeganPinned = keepsEnd && KeyboardPresence.shared.up
         keyboardWentWithDrag = false
         keyboardRestTop = dragBeganPinned ? KeyboardScrollFollower.keyboardShownTop(near: list) : nil
         follower.cancel()
+        touched = true
+        placedLanding = nil
+        writingMoveUntil = 0
+        // A list that opened at its top keeps its end again once a scroll rests there (`cameToRest`).
+        if opensAtTop, !dragBeganPinned { followsEnd = false }
+    }
+
+    /// A scroll came to rest: a list that opened at its top keeps its end when it rests there
+    /// with more rows than fit, and the end is the conversation's (as the SwiftUI stream's hold
+    /// after a scroll, `BottomPin.isPinned`).
+    private func cameToRest() {
+        guard opensAtTop, repinRun == nil else { return }
+        followsEnd = isPinned && overflows && !hasNewer
+    }
+
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        cameToRest()
     }
 
     func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset: UnsafeMutablePointer<CGPoint>) {
@@ -731,6 +1068,7 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
 
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
         lastDragEnd = CACurrentMediaTime()
+        if !decelerate { cameToRest() }
     }
 
     private func keyboardWillChange(endTop: CGFloat) {
@@ -747,6 +1085,7 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         guard dragBeganPinned else { return }
         dragBeganPinned = false
         keyboardWentWithDrag = false
+        followsEnd = true
         let distance = list.maximumContentOffset.y - list.contentOffset.y
         StreamLog.note("lvk re-pin from \(String(format: "%.1f", distance))pt")
         guard window != nil, abs(distance) >= 0.5 else {
@@ -870,11 +1209,15 @@ struct LVKChatList: UIViewRepresentable {
     let items: [LVKChatItem]
     let topInset: CGFloat
     let hasOlder: Bool
+    var hasNewer = false
     let styleKey: String
     let controller: LVKChatController
-    var landOn: String? = nil
+    var landOn: LVKLanding? = nil
+    var opensAtTop = false
+    var safeTop: CGFloat? = nil
     let render: (LVKChatItem) -> AnyView
     let onNearTop: () -> Void
+    var onNearBottom: () -> Void = {}
     let onTap: () -> Void
     let onPinned: (Bool) -> Void
     let onFarFromEnd: (Bool) -> Void
@@ -892,13 +1235,95 @@ struct LVKChatList: UIViewRepresentable {
         controller.container = container
         container.render = render
         container.onNearTop = onNearTop
+        container.onNearBottom = onNearBottom
         container.onTap = onTap
         container.onPinned = onPinned
         container.onFarFromEnd = onFarFromEnd
         container.onLanded = onLanded
-        if container.landingTarget == nil { container.landingTarget = landOn }
+        if container.landing == nil { container.landing = landOn }
+        container.opensAtTop = opensAtTop
         container.hasOlder = hasOlder
+        container.hasNewer = hasNewer
         container.topInset = topInset
+        container.safeTop = safeTop
         container.update(items: items, environment: context.environment, styleKey: styleKey)
+    }
+}
+
+/// The page's stream: the list over the page's height, its top under the bars (the status bar,
+/// a DM's header, the vertical bar's title block: `safeTop`) and the floating title
+/// (`topInset`). The list runs on up to the screen's top, under the bars' soft edge; its rows
+/// start under them. The composer is the page's bottom bar (`safeAreaBar`), outside.
+struct LVKChatStream: View {
+    let items: [LVKChatItem]
+    let topInset: CGFloat
+    let hasOlder: Bool
+    var hasNewer = false
+    let styleKey: String
+    let controller: LVKChatController
+    var landOn: LVKLanding? = nil
+    var opensAtTop = false
+    let render: (LVKChatItem) -> AnyView
+    let onNearTop: () -> Void
+    var onNearBottom: () -> Void = {}
+    let onTap: () -> Void
+    let onPinned: (Bool) -> Void
+    let onFarFromEnd: (Bool) -> Void
+    var onLanded: (String?) -> Void = { _ in }
+    /// The page's safe-area top on screen, read by a view that keeps to the safe area (the
+    /// overlay below): the list's own frame ignores it.
+    @State private var safeTop: CGFloat?
+
+    var body: some View {
+        GeometryReader { _ in
+            LVKChatList(
+                items: items,
+                topInset: topInset,
+                hasOlder: hasOlder,
+                hasNewer: hasNewer,
+                styleKey: styleKey,
+                controller: controller,
+                landOn: landOn,
+                opensAtTop: opensAtTop,
+                safeTop: safeTop,
+                render: render,
+                onNearTop: onNearTop,
+                onNearBottom: onNearBottom,
+                onTap: onTap,
+                onPinned: onPinned,
+                onFarFromEnd: onFarFromEnd,
+                onLanded: onLanded
+            )
+        }
+        .ignoresSafeArea(.container, edges: .top)
+        .overlay(alignment: .top) {
+            Color.clear
+                .frame(height: 1)
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { top in
+                    guard safeTop.map({ abs($0 - top) >= 0.5 }) ?? true else { return }
+                    StreamLog.note(String(format: "lvk safe top %.1f", top))
+                    safeTop = top
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+/// The display link's target for the landing's watch (`LVKChatContainer.placedLanding`), weak
+/// on the container.
+@MainActor private final class LandingWatchTarget: NSObject {
+    weak var container: LVKChatContainer?
+
+    init(_ container: LVKChatContainer) {
+        self.container = container
+    }
+
+    @objc func tick(_ link: CADisplayLink) {
+        guard let container else {
+            link.invalidate()
+            return
+        }
+        container.watchLanding()
     }
 }
