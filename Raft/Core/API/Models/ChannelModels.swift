@@ -534,6 +534,11 @@ struct AgentProfile: Sendable, Hashable, Decodable, Identifiable {
     /// Runtime display name (shared `runtimeCatalog.ts`).
     var runtimeName: String? {
         guard let runtime, !runtime.isEmpty else { return nil }
+        return Self.runtimeDisplayName(runtime)
+    }
+
+    /// "claude" → "Claude Code"; an unknown id as it is.
+    static func runtimeDisplayName(_ runtime: String) -> String {
         let names = [
             "claude": "Claude Code", "codex": "Codex", "grok": "Grok Build", "builtin": "Built-in Pi",
             "antigravity": "Antigravity CLI", "kimi-sdk": "Kimi Code", "kimi": "Kimi CLI", "copilot": "Copilot CLI",

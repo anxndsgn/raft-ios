@@ -343,6 +343,10 @@ struct MessageRowView: View {
                     )
                     .sendDimmed(row.state != .sent)
                 }
+                // §19.4: the tasks made from this message.
+                if row.state == .sent, let taskStore = context.taskStore {
+                    MessageTaskChips(messageId: row.id, store: taskStore, interactive: interactive)
+                }
                 if !row.attachments.isEmpty {
                     attachmentList.padding(.top, 8)
                         .sendDimmed(row.state != .sent && row.state != .deleted)

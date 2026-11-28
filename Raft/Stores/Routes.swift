@@ -61,6 +61,8 @@ enum AppRoute: Hashable, Sendable {
     case agent(String)
     /// An agent's full activity log (Full log), by agent id.
     case agentLog(String)
+    /// An agent's token usage (82, §19.3), by agent id.
+    case agentUsage(String)
     /// An agent's scheduled reminders (See all, 51g), by agent id.
     case agentReminders(String)
     /// Settings › Tab bar (53).

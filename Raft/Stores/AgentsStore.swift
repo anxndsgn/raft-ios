@@ -257,6 +257,11 @@ final class AgentsStore {
         }
     }
 
+    /// The Usage page was refused (404 / 403, §19.3.6): the Today row and its way in go.
+    func revokeUsage(_ agentId: String) {
+        usage[agentId] = .unavailable
+    }
+
     /// Scheduled reminders, next first.
     func loadReminders(_ agentId: String) async {
         #if DEBUG

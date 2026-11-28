@@ -333,7 +333,7 @@ struct AgentStatusTests {
         let summary = AgentUsageSummary.parse(Data(body.utf8), agentId: "a1", days: ["2026-11-27", "2026-11-28"])
         #expect(summary.reported)
         #expect(summary.turns == 38)
-        #expect(summary.tokens == 3760)
+        #expect(summary.tokens == 1710)
         #expect(summary.contextUsed == 124_000)
         #expect(summary.contextWindow == 200_000)
         #expect(!AgentUsageSummary.parse(Data(body.utf8), agentId: "a2", days: ["2026-11-28"]).reported)

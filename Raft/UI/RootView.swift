@@ -161,6 +161,9 @@ struct RouteView: View {
         case .agentLog(let agentId):
             AgentLogView(agentId: agentId)
                 .hidesTabBarWhenPushed()
+        case .agentUsage(let agentId):
+            AgentUsageView(agentId: agentId)
+                .hidesTabBarWhenPushed()
         case .agentReminders(let agentId):
             AgentRemindersView(agentId: agentId)
                 .hidesTabBarWhenPushed()

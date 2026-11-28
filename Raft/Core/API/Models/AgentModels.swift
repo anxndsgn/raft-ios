@@ -168,7 +168,9 @@ struct AgentUsageSummary: Sendable, Hashable {
         for row in root["rows"]?.arrayValue ?? [] where id(row) == agentId {
             if let day = field(row, "day")?.stringValue, !days.contains(String(day.prefix(10))) { continue }
             summary.turns += Int(field(row, "turns")?.int64Value ?? 0)
-            for key in [("input_new", "inputNew"), ("cache_read", "cacheRead"), ("cache_write", "cacheWrite"), ("output", "output"), ("reasoning_output", "reasoningOutput")] {
+            // Same count as the Usage page's default (§19.3.5): new input + cache write + output.
+            // Cache reads are left out; reasoning is already inside output.
+            for key in [("input_new", "inputNew"), ("cache_write", "cacheWrite"), ("output", "output")] {
                 summary.tokens += field(row, key.0, key.1)?.int64Value ?? 0
             }
         }

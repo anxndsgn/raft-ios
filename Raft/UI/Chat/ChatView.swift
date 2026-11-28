@@ -739,6 +739,11 @@ struct ChatView: View {
             .task(id: isPreview) {
                 if isPreview { await workspace.channelList.loadMemberCount(store.channelId) }
             }
+            .task(id: store.channelId) {
+                // §19.4: the channel's tasks, for the chips under their source messages.
+                guard !isTask, !isPreview, workspace.taskStore.channel[store.channelId]?.isLoaded != true else { return }
+                await workspace.taskStore.loadChannel(store.channelId)
+            }
             .animation(showsBanner ? .easeOut(duration: 0.25) : .easeIn(duration: 0.2), value: showsBanner)
             // Pinned, the keyboard and the composer's height are followed as they change (the
             // bottom size-change anchor, `holdBottom`), not re-pinned once they are done (build 6 §2).
