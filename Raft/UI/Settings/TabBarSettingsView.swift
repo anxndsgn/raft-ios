@@ -11,9 +11,19 @@ struct TabBarSettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// Settings' icon in its row: the account avatar at 22 (§16.2b).
+    private var avatar: SlotAvatar {
+        let user = model.session.user
+        let name = user?.displayName ?? user?.name ?? ""
+        let persona = model.workspace?.directory.persona(type: "user", id: user?.id ?? "", name: name, avatarURL: user?.avatarUrl)
+            ?? .human(id: user?.id ?? "", name: name, avatarURL: user?.avatarUrl)
+        return SlotAvatar(persona: persona, photo: persona.imageURL.flatMap { AvatarImageCache.shared.image(for: $0) })
+    }
+
     var body: some View {
         TabBarSettingsTable(
             layout: model.tabLayout.layout,
+            avatar: avatar,
             reduceMotion: reduceMotion,
             onChange: { next in apply(next) },
             onReset: reset
@@ -43,12 +53,14 @@ struct TabBarSettingsView: View {
 
 private struct TabBarSettingsTable: UIViewControllerRepresentable {
     let layout: TabLayout
+    let avatar: SlotAvatar
     let reduceMotion: Bool
     let onChange: (TabLayout) -> Void
     let onReset: () -> Void
 
     func makeUIViewController(context: Context) -> TabBarSettingsController {
         let controller = TabBarSettingsController(layout: layout)
+        controller.avatar = avatar
         controller.onChange = onChange
         controller.onReset = onReset
         return controller
@@ -58,6 +70,7 @@ private struct TabBarSettingsTable: UIViewControllerRepresentable {
         controller.onChange = onChange
         controller.onReset = onReset
         controller.reduceMotion = reduceMotion
+        controller.avatar = avatar
         controller.show(layout)
     }
 }
@@ -67,6 +80,7 @@ final class TabBarSettingsController: UITableViewController {
     var onChange: ((TabLayout) -> Void)?
     var onReset: (() -> Void)?
     var reduceMotion = false
+    var avatar: SlotAvatar?
 
     private static let rowId = "row"
     private static let resetId = "reset"
@@ -179,11 +193,12 @@ final class TabBarSettingsController: UITableViewController {
     private func configure(_ cell: UITableViewCell, at indexPath: IndexPath) {
         guard let tab = tab(at: indexPath) else { return }
         cell.contentConfiguration = UIHostingConfiguration {
-            TabBarSettingsRow(tab: tab)
+            TabBarSettingsRow(tab: tab, avatar: avatar)
         }
         .margins(.vertical, 0)
         .margins(.horizontal, 14)
         cell.backgroundConfiguration = Self.cardBackground()
+        cell.contentView.alpha = indexPath == displacedRow ? Self.displacedAlpha : 1
         cell.selectionStyle = .none
         cell.showsReorderControl = true
         cell.isAccessibilityElement = true
@@ -272,11 +287,57 @@ final class TabBarSettingsController: UITableViewController {
     }
 
     override func tableView(_ tableView: UITableView, targetIndexPathForMoveFromRowAt source: IndexPath, toProposedIndexPath proposed: IndexPath) -> IndexPath {
+        var target = proposed
         if proposed.section >= 2 {
             let lastMore = layout.more.count - (source.section == 1 ? 1 : 0)
-            return IndexPath(row: max(0, lastMore), section: 1)
+            target = IndexPath(row: max(0, lastMore), section: 1)
         }
-        return proposed
+        markDisplaced(dragging: source, to: target)
+        return target
+    }
+
+    /// The row a drop here would push off the bar (or pull onto it) shows at 0.55 while the drag
+    /// goes on: it is about to move (§16.2b rule 2).
+    private var displacedRow: IndexPath?
+    private static let displacedAlpha: CGFloat = 0.55
+
+    private func markDisplaced(dragging source: IndexPath, to target: IndexPath) {
+        var next: IndexPath?
+        if let from = TabLayout.Section(rawValue: source.section), let to = TabLayout.Section(rawValue: target.section) {
+            switch layout.moving(from: .init(section: from, index: source.row), to: .init(section: to, index: target.row)).displaced {
+            case .pushedToMore(let tab), .pulledToBar(let tab): next = indexPath(of: tab, in: layout)
+            case .none: next = nil
+            }
+        }
+        guard next != displacedRow else { return }
+        if let old = displacedRow { setAlpha(1, at: old, duration: 0.15) }
+        if let next { setAlpha(Self.displacedAlpha, at: next, duration: 0.15) }
+        displacedRow = next
+    }
+
+    private func setAlpha(_ alpha: CGFloat, at indexPath: IndexPath, duration: TimeInterval) {
+        guard let cell = tableView.cellForRow(at: indexPath) else { return }
+        if reduceMotion {
+            cell.contentView.alpha = alpha
+        } else {
+            UIView.animate(withDuration: duration, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+                cell.contentView.alpha = alpha
+            }
+        }
+    }
+
+    /// The finger lifted: the dimmed row (now in its new place) comes back to 1 over 0.25 s.
+    private func clearDisplaced() {
+        displacedRow = nil
+        let cells = tableView.visibleCells.filter { $0.contentView.alpha < 1 }
+        guard !cells.isEmpty else { return }
+        if reduceMotion {
+            cells.forEach { $0.contentView.alpha = 1 }
+        } else {
+            UIView.animate(withDuration: 0.25, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+                cells.forEach { $0.contentView.alpha = 1 }
+            }
+        }
     }
 
     override func tableView(_ tableView: UITableView, moveRowAt source: IndexPath, to destination: IndexPath) {
@@ -298,6 +359,7 @@ final class TabBarSettingsController: UITableViewController {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.animateRows(from: shown, to: result.layout)
+            self.clearDisplaced()
         }
     }
 
@@ -354,13 +416,13 @@ final class TabBarSettingsController: UITableViewController {
 /// A page's row: its bar icon in a 24 frame, its name, "Coming soon" on Artifacts.
 private struct TabBarSettingsRow: View {
     let tab: AppTab
+    var avatar: SlotAvatar?
     @ScaledMetric(relativeTo: .body) private var iconSize: CGFloat = 22
+    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: tab.symbol(selected: false))
-                .font(.system(size: min(iconSize, 33)))
-                .foregroundStyle(Color.raftTextSecondary)
+            icon
                 .frame(width: 24)
             HStack(spacing: 4) {
                 Text(verbatim: tab.title)
@@ -373,5 +435,17 @@ private struct TabBarSettingsRow: View {
             Spacer(minLength: 0)
         }
         .frame(minHeight: 50)
+    }
+
+    @ViewBuilder private var icon: some View {
+        if tab == .settings, let avatar {
+            Image(uiImage: avatar.image(side: 22, scale: displayScale))
+                .renderingMode(.original)
+                .accessibilityHidden(true)
+        } else {
+            Image(systemName: tab.symbol(selected: false))
+                .font(.system(size: min(iconSize, 33)))
+                .foregroundStyle(Color.raftTextSecondary)
+        }
     }
 }

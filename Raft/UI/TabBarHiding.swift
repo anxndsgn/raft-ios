@@ -477,11 +477,31 @@ enum TabBarGeometry {
         BarVisual.views(in: tbc)
     }
 
+    /// The views hidden for the open menu: shown again exactly, even if the bar is found
+    /// through other views by then.
+    private static let hiddenContent = NSHashTable<UIView>.weakObjects()
+
     /// Hides the bar's own drawing while the menu (which takes its place) is open.
+    ///
+    /// `BarVisual.views` finds the bar either as `UITabBar` or, when the bar is not in a window
+    /// or is hidden for a moment (a tab switch, a push), through its item platters. Showing it
+    /// again must undo what was hidden, not what is found now: hidden one way and shown the
+    /// other, views would stay at alpha 0 (an empty glass capsule with no tabs, nothing for
+    /// VoiceOver).
     static func setContentHidden(_ hidden: Bool, in tbc: UITabBarController) {
-        for view in BarVisual.views(in: tbc) {
-            view.alpha = hidden ? 0 : 1
-            view.accessibilityElementsHidden = hidden
+        let current = BarVisual.views(in: tbc)
+        if hidden {
+            for view in current {
+                hiddenContent.add(view)
+                view.alpha = 0
+                view.accessibilityElementsHidden = true
+            }
+        } else {
+            for view in hiddenContent.allObjects + current {
+                view.alpha = 1
+                view.accessibilityElementsHidden = false
+            }
+            hiddenContent.removeAllObjects()
         }
     }
 }

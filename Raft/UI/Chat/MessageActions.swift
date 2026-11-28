@@ -99,6 +99,13 @@ final class MessageInteractions {
     /// An emoji pick asked for while the overlay was still up.
     @ObservationIgnored var emojiPending = false
 
+    /// Closes the reaction keyboard without reacting.
+    func closeEmoji() {
+        guard emojiActive else { return }
+        emojiActive = false
+        emojiMessageId = nil
+    }
+
     func overlayDidDismiss() {
         overlayPresented = false
         guard emojiPending else { return }
@@ -151,6 +158,18 @@ private struct MessageInteractionsModifier: ViewModifier {
                 }
                 .frame(width: 1, height: 1)
                 .accessibilityHidden(true)
+            }
+            .overlay {
+                // The reaction keyboard has no field on screen to tap away from: a tap, a scroll
+                // or a swipe down on the conversation closes it (it reacts to nothing).
+                if interactions.emojiActive {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture { interactions.closeEmoji() }
+                        .gesture(DragGesture(minimumDistance: 6).onChanged { _ in interactions.closeEmoji() })
+                        .accessibilityHidden(true)
+                        .accessibilityIdentifier("emoji-dismiss-layer")
+                }
             }
             .environment(interactions)
             .fullScreenCover(item: $interactions.target, onDismiss: { interactions.overlayDidDismiss() }) { target in

@@ -26,7 +26,8 @@ struct RootView: View {
         ZStack {
             switch stage {
             case .launch:
-                LaunchView().transition(.opacity)
+                // Fading out over the main UI: touches go through to it.
+                LaunchView().transition(.opacity).allowsHitTesting(false)
             case .auth:
                 AuthFlowView().transition(.opacity)
             case .main:

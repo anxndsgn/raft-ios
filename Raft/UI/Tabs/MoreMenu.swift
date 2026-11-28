@@ -33,6 +33,8 @@ final class MoreMenuController {
     var slots: [TabSlot] = []
     /// Row height (48 at the default text size, grows with it).
     var rowHeight: CGFloat = 48
+    /// The account avatar: Settings' icon in the rows (§16.2).
+    var settingsAvatar: SlotAvatar?
 
     @ObservationIgnored var onSelect: ((AppTab) -> Void)?
     @ObservationIgnored var onSelectSlot: ((TabSlot) -> Void)?
@@ -41,6 +43,8 @@ final class MoreMenuController {
     @ObservationIgnored private let haptics = UISelectionFeedbackGenerator()
     @ObservationIgnored var reduceMotion = UIAccessibility.isReduceMotionEnabled
     @ObservationIgnored private var closing = false
+    /// Presented at the bar's shape, waiting for the panel to be drawn before it grows.
+    @ObservationIgnored private var growPending = false
 
     static let padding: CGFloat = 8
     static let sideWidth: CGFloat = 224
@@ -81,17 +85,33 @@ final class MoreMenuController {
         haptics.selectionChanged()
         TabBarGeometry.setContentHidden(true, in: tbc)
         onOpenChange?(true)
-        // Presented first at the bar's shape, then grown in the next frame.
-        DispatchQueue.main.async { [self] in
-            guard isPresented, !closing else { return }
-            withAnimation(reduceMotion ? Self.reducedAnimation : Self.openAnimation) { isOpen = true }
-        }
+        // Presented first at the bar's shape, grown once that is drawn (`panelDidAppear`). Grown
+        // any earlier, `withAnimation` flushes the pending update that inserts the panel and the
+        // panel misses `isOpen`: it stays at the bar's shape with its rows hidden (an empty
+        // capsule over a bar with no tabs). The fallback covers a panel that does not appear
+        // again (closed and opened in one update).
+        growPending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [self] in grow() }
+    }
+
+    /// The panel at the bar's shape is on screen: it grows in the next turn, outside any update.
+    func panelDidAppear() {
+        DispatchQueue.main.async { [self] in grow() }
+    }
+
+    private func grow() {
+        guard growPending else { return }
+        growPending = false
+        guard isPresented, !closing else { return }
+        withAnimation(reduceMotion ? Self.reducedAnimation : Self.openAnimation) { isOpen = true }
     }
 
     func close(animated: Bool = true) {
         guard isPresented else { return }
         let tbc = tabBarController
-        guard animated else {
+        growPending = false
+        // Not grown yet: nothing to animate (an animation with no change may not complete).
+        guard animated, isOpen || closing else {
             closing = false
             hovered = nil
             isOpen = false
@@ -200,6 +220,13 @@ struct MoreSlotHook: UIViewRepresentable {
         private var press: UILongPressGestureRecognizer?
         private var pan: UIPanGestureRecognizer?
         private var tap: UITapGestureRecognizer?
+        /// A drag of the bar's lens that began on another tab (§16.2c 5).
+        private var lens: UIPanGestureRecognizer?
+        private var dwell: DispatchWorkItem?
+        private var dwellStart: CGPoint?
+        private var lensTracking = false
+        static let dwellDuration: TimeInterval = 0.5
+        static let dwellSlop: CGFloat = 8
         private var start: CGPoint = .zero
         private var dragged = false
 
@@ -253,7 +280,7 @@ struct MoreSlotHook: UIViewRepresentable {
             guard let window, let tbc = Self.tabBarController(in: window.rootViewController) else { return }
             controller?.tabBarController = tbc
             guard let target = tbc.view, host !== target else { return }
-            for recognizer in [press, pan, tap] as [UIGestureRecognizer?] {
+            for recognizer in [press, pan, tap, lens] as [UIGestureRecognizer?] {
                 if let recognizer { host?.removeGestureRecognizer(recognizer) }
             }
             let press = UILongPressGestureRecognizer(target: self, action: #selector(handlePress(_:)))
@@ -268,9 +295,17 @@ struct MoreSlotHook: UIViewRepresentable {
                 recognizer.delegate = self
                 target.addGestureRecognizer(recognizer)
             }
+            let lens = UIPanGestureRecognizer(target: self, action: #selector(handleLens(_:)))
+            lens.maximumNumberOfTouches = 1
+            // Watches only: the bar's lens keeps the touch (a lift on the slot switches to it).
+            lens.cancelsTouchesInView = false
+            lens.delaysTouchesEnded = false
+            lens.delegate = self
+            target.addGestureRecognizer(lens)
             self.press = press
             self.pan = pan
             self.tap = tap
+            self.lens = lens
             host = target
             readOrientation()
         }
@@ -303,6 +338,16 @@ struct MoreSlotHook: UIViewRepresentable {
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            if gestureRecognizer === lens {
+                // Touches that start on another tab of the bar.
+                guard let controller, !controller.isPresented, let tbc = controller.tabBarController,
+                      !tbc.isTabBarHidden, let window = tbc.view.window,
+                      let capsule = TabBarGeometry.capsule(in: tbc),
+                      let slot = TabBarGeometry.lastSlotRect(in: tbc, slots: max(controller.slots.count, 1))
+                else { return false }
+                let point = touch.location(in: window)
+                return capsule.contains(point) && !slot.contains(point)
+            }
             guard let controller, !controller.isPresented, let tbc = controller.tabBarController,
                   !tbc.isTabBarHidden, let window = tbc.view.window,
                   let slot = TabBarGeometry.lastSlotRect(in: tbc, slots: max(controller.slots.count, 1)),
@@ -315,6 +360,7 @@ struct MoreSlotHook: UIViewRepresentable {
         }
 
         override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            if gestureRecognizer === lens { return true }
             guard gestureRecognizer === pan, let pan, let window = pan.view?.window else { return true }
             // Only a drag up (on the vertical bar: toward the content) opens the menu.
             let move = pan.translation(in: window)
@@ -324,7 +370,8 @@ struct MoreSlotHook: UIViewRepresentable {
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
             // The bar's lens follows the finger until ours takes over (`cancelBarGestures`).
-            gestureRecognizer !== tap && isBarRecognizer(other)
+            if gestureRecognizer === lens || other === lens { return true }
+            return gestureRecognizer !== tap && isBarRecognizer(other)
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
@@ -359,6 +406,70 @@ struct MoreSlotHook: UIViewRepresentable {
                 controller.release(dragged: dragged)
             case .cancelled, .failed:
                 if dragged { controller.close() }
+            default:
+                break
+            }
+        }
+
+        /// The slot's area for a lens dragged onto it: 20pt more above the bar (40pt toward the
+        /// content on the vertical bar).
+        private func dwellArea() -> CGRect? {
+            guard let controller, let tbc = controller.tabBarController,
+                  let slot = TabBarGeometry.lastSlotRect(in: tbc, slots: max(controller.slots.count, 1)) else { return nil }
+            if controller.barIsVertical { return CGRect(x: slot.minX - 40, y: slot.minY, width: slot.width + 40, height: slot.height) }
+            return CGRect(x: slot.minX, y: slot.minY - 20, width: slot.width, height: slot.height + 20)
+        }
+
+        private func cancelDwell() {
+            dwell?.cancel()
+            dwell = nil
+            dwellStart = nil
+        }
+
+        /// The lens from another tab rests on the slot for 0.5 s (8pt slop): the menu opens and
+        /// follows the finger. A lift before that is the bar's: it switches to the slot's page.
+        @objc private func handleLens(_ lens: UIPanGestureRecognizer) {
+            guard let controller, let window = lens.view?.window else { return }
+            let point = lens.location(in: window)
+            switch lens.state {
+            case .began, .changed:
+                if lensTracking {
+                    controller.hover(at: point)
+                    return
+                }
+                guard let area = dwellArea(), area.contains(point), !controller.isPresented else {
+                    cancelDwell()
+                    return
+                }
+                if let start = dwellStart, hypot(point.x - start.x, point.y - start.y) <= Self.dwellSlop { return }
+                cancelDwell()
+                dwellStart = point
+                let work = DispatchWorkItem { [weak self] in
+                    guard let self, let controller = self.controller, self.lens?.state == .changed || self.lens?.state == .began,
+                          !controller.isPresented else { return }
+                    self.dwell = nil
+                    self.lensTracking = true
+                    self.dragged = true
+                    self.openTracking(at: point)
+                }
+                dwell = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.dwellDuration, execute: work)
+            case .ended:
+                cancelDwell()
+                if lensTracking {
+                    lensTracking = false
+                    // The row under the finger, even if it lifted without moving after the open.
+                    if controller.isPresented {
+                        controller.hover(at: point)
+                        controller.release(dragged: true)
+                    }
+                }
+            case .cancelled, .failed:
+                cancelDwell()
+                if lensTracking {
+                    lensTracking = false
+                    if controller.isPresented { controller.close() }
+                }
             default:
                 break
             }
@@ -409,9 +520,14 @@ struct MoreMenuOverlay: View {
                         .contentShape(Rectangle())
                         .onTapGesture(coordinateSpace: .global) { point in controller.tap(at: point) }
                         .accessibilityHidden(true)
-                    panel(origin: origin)
+                    KeyframeAnimator(initialValue: MenuMorph.rest, trigger: controller.isOpen) { morph in
+                        panel(origin: origin, morph: reduceMotion ? .rest : morph)
+                    } keyframes: { _ in
+                        MenuMorph.keyframes(opening: controller.isOpen)
+                    }
                 }
                 .ignoresSafeArea()
+                .onAppear { controller.panelDidAppear() }
             }
         }
         .ignoresSafeArea()
@@ -426,7 +542,7 @@ struct MoreMenuOverlay: View {
         }
     }
 
-    private func panel(origin: CGPoint) -> some View {
+    private func panel(origin: CGPoint, morph: MenuMorph) -> some View {
         let open = controller.isOpen
         let rect = open ? controller.panelRect : controller.barRect
         let shape = RoundedRectangle(cornerRadius: open ? controller.cornerRadius : min(rect.width, rect.height) / 2, style: .continuous)
@@ -435,15 +551,30 @@ struct MoreMenuOverlay: View {
                 row(tab, index: index)
             }
         }
+        .blur(radius: morph.blur)
         .padding(.vertical, MoreMenuController.padding)
         .frame(width: controller.panelRect.width, height: controller.panelRect.height, alignment: .top)
         .frame(width: rect.width, height: rect.height, alignment: .bottomTrailing)
         .clipShape(shape)
         .raftGlass(shape)
+        .scaleEffect(x: controller.barIsVertical ? 1 : morph.width, y: controller.barIsVertical ? morph.width : 1)
         .offset(x: rect.minX - origin.x, y: rect.minY - origin.y)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape) { controller.close() }
+    }
+
+    @Environment(\.displayScale) private var displayScale
+
+    @ViewBuilder private func rowIcon(_ tab: AppTab, current: Bool) -> some View {
+        if tab == .settings, let avatar = controller.settingsAvatar {
+            Image(uiImage: avatar.image(side: 24, scale: displayScale))
+                .renderingMode(.original)
+                .opacity(tab.isAvailable ? 1 : 0.4)
+        } else {
+            Image(systemName: tab.symbol(selected: current))
+                .font(.system(size: 20, weight: .medium))
+        }
     }
 
     private func row(_ tab: AppTab, index: Int) -> some View {
@@ -456,8 +587,7 @@ struct MoreMenuOverlay: View {
             controller.choose(tab)
         } label: {
             HStack(spacing: 0) {
-                Image(systemName: tab.symbol(selected: current))
-                    .font(.system(size: 20, weight: .medium))
+                rowIcon(tab, current: current)
                     .frame(width: 24, height: 24)
                     .padding(.leading, 14)
                 Text(verbatim: tab.title)
@@ -509,6 +639,28 @@ struct MoreMenuOverlay: View {
         .accessibilityLabel(Text(verbatim: available ? tab.title : L10n.f("ios_tab_coming_soon_a11y", "%1$@, coming soon", tab.title)))
         .accessibilityAddTraits(current ? .isSelected : [])
         .accessibilityFocused($focused, equals: tab)
+    }
+}
+
+/// The glass narrowing and the rows' blur while the panel changes shape (§16.2 motion): on
+/// open the width dips 20% and comes back on a critically damped 0.5 s spring; on close 18%
+/// over 0.36 s; the rows blur 0 → 12 → 0 with the morph. None with Reduce Motion.
+struct MenuMorph {
+    var width: CGFloat = 1
+    var blur: CGFloat = 0
+
+    static let rest = MenuMorph()
+
+    @KeyframesBuilder<MenuMorph>
+    static func keyframes(opening: Bool) -> some Keyframes<MenuMorph> {
+        KeyframeTrack(\.width) {
+            CubicKeyframe(opening ? 0.8 : 0.82, duration: opening ? 0.12 : 0.14)
+            SpringKeyframe(1, duration: opening ? 0.5 : 0.22, spring: Spring(response: opening ? 0.5 : 0.22, dampingRatio: 1))
+        }
+        KeyframeTrack(\.blur) {
+            CubicKeyframe(12, duration: opening ? 0.12 : 0.14)
+            CubicKeyframe(0, duration: opening ? 0.23 : 0.14)
+        }
     }
 }
 

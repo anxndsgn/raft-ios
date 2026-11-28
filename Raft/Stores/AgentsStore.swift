@@ -185,7 +185,11 @@ final class AgentsStore {
     /// One agent again (its page's pull, after a control). A 404 marks it removed.
     func refreshAgent(_ id: String) async {
         #if DEBUG
-        if isSeeded { return }
+        if isSeeded {
+            // A real agent (a message's sender) the fixtures do not have: removed, not a spinner.
+            if agents[id] == nil { missing.insert(id) }
+            return
+        }
         #endif
         guard let api else { return }
         do {

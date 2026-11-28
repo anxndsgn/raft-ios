@@ -48,8 +48,18 @@ struct MainTabView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.displayScale) private var displayScale
     @State private var menu = MoreMenuController()
+    @State private var avatarPhoto: UIImage?
 
     private var layout: TabLayout { model.tabLayout.layout }
+
+    /// The signed-in account, for Settings' icon (§16.2: the account avatar, not a gear).
+    private var me: Persona {
+        let user = model.session.user
+        let name = user?.displayName ?? user?.name ?? ""
+        return workspace.directory.persona(type: "user", id: user?.id ?? "", name: name, avatarURL: user?.avatarUrl)
+    }
+
+    private var slotAvatar: SlotAvatar { SlotAvatar(persona: me, photo: avatarPhoto) }
 
     private var activityUnread: Bool {
         guard workspace.channelList.phase == .loaded else { return false }
@@ -90,6 +100,15 @@ struct MainTabView: View {
                 MoreMenuOverlay(controller: menu, attention: Set(moreAttention))
             }
             .onAppear { configureMenu() }
+            .task(id: me.imageURL) {
+                guard let url = me.imageURL else {
+                    avatarPhoto = nil
+                    return
+                }
+                avatarPhoto = AvatarImageCache.shared.image(for: url)
+                if avatarPhoto == nil { avatarPhoto = await AvatarImageCache.shared.load(url) }
+            }
+            .onChange(of: slotAvatar) { menu.settingsAvatar = slotAvatar }
             .onChange(of: layout) { configureMenu() }
             .onChange(of: model.tab) {
                 menu.syncSelected(model.tab)
@@ -164,6 +183,7 @@ struct MainTabView: View {
 
     private func configureMenu() {
         syncSlot()
+        menu.settingsAvatar = slotAvatar
         menu.rows = layout.more
         menu.selected = model.tab
         menu.onSelect = { [model] page in model.select(page) }
@@ -183,6 +203,13 @@ struct MainTabView: View {
                 Image(uiImage: ActivityTabImage.image(selected: model.tab == .activity, dark: scheme == .dark, scale: displayScale))
                     .renderingMode(.original)
             }
+        } else if page == .settings {
+            Label {
+                Text(verbatim: page.title)
+            } icon: {
+                Image(uiImage: slotAvatar.image(side: 24, scale: displayScale))
+                    .renderingMode(.original)
+            }
         } else {
             tabLabel(page.title, page.symbol(selected: model.tab == page))
         }
@@ -196,6 +223,7 @@ struct MainTabView: View {
         } icon: {
             Image(uiImage: MoreTabImage.image(
                 symbol: page.symbol(selected: selected),
+                avatar: page == .settings ? slotAvatar : nil,
                 selected: selected,
                 vertical: menu.barIsVertical,
                 dot: !moreAttention.isEmpty,
@@ -261,15 +289,17 @@ struct ArtifactsPlaceholderView: View {
 enum MoreTabImage {
     @MainActor private static var cache: [String: UIImage] = [:]
 
-    @MainActor static func image(symbol: String, selected: Bool, vertical: Bool, dot: Bool, dark: Bool, scale: CGFloat) -> UIImage {
-        let key = "\(symbol)|\(selected)|\(vertical)|\(dot)|\(dark)|\(scale)"
+    @MainActor static func image(symbol: String, avatar: SlotAvatar? = nil, selected: Bool, vertical: Bool, dot: Bool, dark: Bool, scale: CGFloat) -> UIImage {
+        let key = "\(avatar.map { "avatar:\($0.initials):\($0.photo.map { ObjectIdentifier($0).hashValue } ?? 0)" } ?? symbol)|\(selected)|\(vertical)|\(dot)|\(dark)|\(scale)"
         if let hit = cache[key] { return hit }
         let traits = UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
         let color = selected ? UIColor(Color.raftTextPrimary).resolvedColor(with: traits) : UIColor.label.resolvedColor(with: traits)
         let config = UIImage.SymbolConfiguration(textStyle: .body, scale: .large)
             .applying(UIImage.SymbolConfiguration(weight: .medium))
         let chevronName = vertical ? "chevron.left" : "chevron.up.chevron.down"
-        guard let glyph = UIImage(systemName: symbol, withConfiguration: config)?.withTintColor(color, renderingMode: .alwaysOriginal),
+        let pageGlyph = avatar.map { $0.image(side: 24, scale: scale) }
+            ?? UIImage(systemName: symbol, withConfiguration: config)?.withTintColor(color, renderingMode: .alwaysOriginal)
+        guard let glyph = pageGlyph,
               let chevron = UIImage(systemName: chevronName, withConfiguration: UIImage.SymbolConfiguration(pointSize: 9, weight: .bold))?
                 .withTintColor(color, renderingMode: .alwaysOriginal)
         else { return UIImage() }
@@ -299,5 +329,65 @@ enum MoreTabImage {
         }.withRenderingMode(.alwaysOriginal)
         cache[key] = image
         return image
+    }
+}
+
+/// The account avatar where Settings shows as a page icon (§16.2: the last slot, its menu row,
+/// Settings › Tab bar): the sticker avatar drawn as a bitmap — corner 4, 1.5 ink stroke,
+/// lavender with initials in SG Bold 10, or the photo.
+struct SlotAvatar: Equatable {
+    var initials: String
+    var photo: UIImage?
+
+    init(persona: Persona, photo: UIImage?) {
+        initials = persona.initials
+        self.photo = photo
+    }
+
+    static func == (lhs: SlotAvatar, rhs: SlotAvatar) -> Bool {
+        lhs.initials == rhs.initials && lhs.photo === rhs.photo
+    }
+
+    @MainActor private static var cache: [String: UIImage] = [:]
+
+    @MainActor func image(side: CGFloat, scale: CGFloat) -> UIImage {
+        let key = "\(initials)|\(photo.map { ObjectIdentifier($0).hashValue } ?? 0)|\(side)|\(scale)"
+        if let hit = Self.cache[key] { return hit }
+        let image = render(side: side, scale: scale)
+        if Self.cache.count > 32 { Self.cache.removeAll() }
+        Self.cache[key] = image
+        return image
+    }
+
+    @MainActor private func render(side: CGFloat, scale: CGFloat) -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = max(scale, 1)
+        let rect = CGRect(x: 0, y: 0, width: side, height: side)
+        let light = UITraitCollection(userInterfaceStyle: .light)
+        return UIGraphicsImageRenderer(size: rect.size, format: format).image { _ in
+            let shape = UIBezierPath(roundedRect: rect, cornerRadius: 4)
+            shape.addClip()
+            UIColor(Color.raftLavender).resolvedColor(with: light).setFill()
+            shape.fill()
+            let ink = UIColor(Color.raftInk).resolvedColor(with: light)
+            if let photo {
+                let inner = rect.insetBy(dx: 1.5, dy: 1.5)
+                UIGraphicsGetCurrentContext()?.saveGState()
+                UIBezierPath(roundedRect: inner, cornerRadius: 1.5).addClip()
+                let ratio = max(inner.width / max(photo.size.width, 1), inner.height / max(photo.size.height, 1))
+                let size = CGSize(width: photo.size.width * ratio, height: photo.size.height * ratio)
+                photo.draw(in: CGRect(x: inner.midX - size.width / 2, y: inner.midY - size.height / 2, width: size.width, height: size.height))
+                UIGraphicsGetCurrentContext()?.restoreGState()
+            } else if !initials.isEmpty {
+                let font = UIFont(name: RaftFont.bold, size: 10 * side / 24) ?? .systemFont(ofSize: 10 * side / 24, weight: .bold)
+                let text = NSAttributedString(string: initials, attributes: [.font: font, .foregroundColor: ink, .kern: -0.2])
+                let size = text.size()
+                text.draw(at: CGPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2))
+            }
+            let border = UIBezierPath(roundedRect: rect.insetBy(dx: 0.75, dy: 0.75), cornerRadius: 3.25)
+            border.lineWidth = 1.5
+            ink.setStroke()
+            border.stroke()
+        }.withRenderingMode(.alwaysOriginal)
     }
 }
