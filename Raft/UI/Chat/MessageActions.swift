@@ -57,6 +57,8 @@ final class MessageInteractions {
         var target = target
         if let pressed, pressed.id == target.row.id { target.continuation = pressed.continuation }
         pressed = nil
+        overlayPresented = true
+        emojiPending = false
         liftedFrame = target.frame
         var transaction = Transaction()
         transaction.disablesAnimations = true
@@ -81,6 +83,26 @@ final class MessageInteractions {
 
     func pickEmoji(for messageId: String) {
         emojiMessageId = messageId
+        // From the long-press overlay: its full-screen cover is still up while it animates
+        // closed, and UIKit's dismissal hands first responder back to whatever held it before
+        // the cover, which resigned the emoji field at once (keyboard flashed up and down,
+        // XIN 6159). Open the keyboard only once the cover is gone (`overlayDidDismiss`).
+        if target != nil || overlayPresented {
+            emojiPending = true
+        } else {
+            emojiActive = true
+        }
+    }
+
+    /// The overlay's full-screen cover was asked to show and has not finished dismissing.
+    @ObservationIgnored var overlayPresented = false
+    /// An emoji pick asked for while the overlay was still up.
+    @ObservationIgnored var emojiPending = false
+
+    func overlayDidDismiss() {
+        overlayPresented = false
+        guard emojiPending else { return }
+        emojiPending = false
         emojiActive = true
     }
 
@@ -131,7 +153,7 @@ private struct MessageInteractionsModifier: ViewModifier {
                 .accessibilityHidden(true)
             }
             .environment(interactions)
-            .fullScreenCover(item: $interactions.target) { target in
+            .fullScreenCover(item: $interactions.target, onDismiss: { interactions.overlayDidDismiss() }) { target in
                 MessageActionsOverlay(target: target, interactions: interactions) {
                     interactions.dismissOverlay()
                 }
