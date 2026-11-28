@@ -20,6 +20,8 @@ struct LitextMessageText: View {
     var currentUserId: String?
     var channelNames: Set<String> = []
     var taskRefs: TaskRefLookup?
+    /// Bare Artifact links drawn as chips (§18), by the link as written.
+    var artifactChips: ArtifactLinkChips = [:]
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.openURL) private var openURL
@@ -43,6 +45,7 @@ struct LitextMessageText: View {
                             currentUserId: currentUserId,
                             channelNames: channelNames,
                             taskRefs: taskRefs,
+                            artifactChips: artifactChips,
                             size: font.size * (font.systemScale ?? 1),
                             leading: bodyLeading,
                             dark: scheme == .dark
@@ -173,15 +176,21 @@ final class LitextChip: NSObject {
     let fill: UIColor
     let ring: Bool
     let id: Int
-    init(fill: UIColor, ring: Bool, id: Int) {
+    /// Dark mode's outer light ring (§18.2), drawn outside the ink ring.
+    let halo: UIColor?
+    init(fill: UIColor, ring: Bool, id: Int, halo: UIColor? = nil) {
         self.fill = fill
         self.ring = ring
         self.id = id
+        self.halo = halo
     }
 }
 
 extension NSAttributedString.Key {
     static let raftChip = NSAttributedString.Key("RaftLitextChip")
+    /// A no-break space widened to hold this image (a tinted `UIImage`), drawn by
+    /// `ChipLineRenderer` centred in the run (an Artifact chip's kind icon, §18.2).
+    static let raftChipIcon = NSAttributedString.Key("RaftLitextChipIcon")
 }
 
 /// `MessageTextBuilder`'s inline Markdown, mentions, channels and task refs as an
@@ -194,6 +203,7 @@ enum LitextMarkup {
         currentUserId: String?,
         channelNames: Set<String>,
         taskRefs: TaskRefLookup?,
+        artifactChips: ArtifactLinkChips = [:],
         size: CGFloat,
         leading: CGFloat,
         dark: Bool
@@ -238,6 +248,26 @@ enum LitextMarkup {
             }
             let base = run.strong ? bold : body
             if let link = run.link {
+                if let artifact = ArtifactLinkChipResolver.chip(text: run.text, link: link, in: artifactChips) {
+                    let box = LitextChip(fill: resolved(.raftArtifactChip), ring: true, id: chips, halo: dark ? UIColor(Color(hex: 0xFAFAF7, alpha: 0.35)) : nil)
+                    chips += 1
+                    add(thin, channelFont, color: ink, link: link, chip: box)
+                    let symbolConfig = UIImage.SymbolConfiguration(pointSize: channelFont.pointSize, weight: .medium)
+                    if let symbol = UIImage(systemName: artifact.symbol, withConfiguration: symbolConfig) {
+                        let tinted = symbol.withTintColor(ink.withAlphaComponent(0.68), renderingMode: .alwaysOriginal)
+                        let icon = UIGraphicsImageRenderer(size: symbol.size).image { _ in tinted.draw(at: .zero) }
+                        let space = ("\u{00A0}" as NSString).size(withAttributes: [.font: channelFont]).width
+                        var attributes: [NSAttributedString.Key: Any] = [
+                            .font: channelFont, .foregroundColor: ink, .paragraphStyle: paragraph,
+                            .link: link, .raftChip: box, .raftChipIcon: icon,
+                            .kern: icon.size.width + 4 - space,
+                        ]
+                        attributes[.underlineStyle] = nil
+                        result.append(NSAttributedString(string: "\u{00A0}", attributes: attributes))
+                    }
+                    add("\u{2060}" + artifact.unbreakableTitle + thin, channelFont, color: ink, link: link, chip: box)
+                    continue
+                }
                 add(run.text, run.strong ? bold : medium, link: link, underline: true)
                 continue
             }
@@ -311,12 +341,30 @@ final class ChipLineRenderer: TextLabel.LineRenderer {
             context.addPath(path)
             context.setFillColor(box.chip.fill.cgColor)
             context.fillPath()
+            if let halo = box.chip.halo {
+                context.addPath(UIBezierPath(roundedRect: box.rect.insetBy(dx: -0.75, dy: -0.75), cornerRadius: 4.75).cgPath)
+                context.setStrokeColor(halo.cgColor)
+                context.setLineWidth(1.5)
+                context.strokePath()
+            }
             if box.chip.ring {
                 context.addPath(UIBezierPath(roundedRect: box.rect.insetBy(dx: 0.75, dy: 0.75), cornerRadius: 3.5).cgPath)
                 context.setStrokeColor(UIColor(Color.raftInk).cgColor)
                 context.setLineWidth(1.5)
                 context.strokePath()
             }
+        }
+        for run in runs {
+            let attributes = CTRunGetAttributes(run) as NSDictionary
+            guard let icon = attributes[NSAttributedString.Key.raftChipIcon] as? UIImage, let image = icon.cgImage else { continue }
+            var ascent: CGFloat = 0, descent: CGFloat = 0
+            CTRunGetTypographicBounds(run, CFRange(location: 0, length: 0), &ascent, &descent, nil)
+            var position = CGPoint.zero
+            CTRunGetPositions(run, CFRange(location: 0, length: 1), &position)
+            let capHeight = (attributes[NSAttributedString.Key.font] as? UIFont)?.capHeight ?? (ascent - descent)
+            let centerY = origin.y + capHeight / 2
+            let rect = CGRect(x: origin.x + position.x, y: centerY - icon.size.height / 2, width: icon.size.width, height: icon.size.height)
+            context.draw(image, in: rect)
         }
         context.restoreGState()
         context.textPosition = origin

@@ -6430,6 +6430,24 @@
         }
       }
     },
+    "ios_artifact_chip_a11y" : {
+      "comment" : "§18.4 Artifact link chip in a message, read by VoiceOver; %1$@ is the full Artifact title",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Artifact, %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Artifact，%1$@"
+          }
+        }
+      }
+    },
     "ios_artifact_home_clear_filters_hint_a11y" : {
       "comment" : "artifacts-copy.md (v1)",
       "extractionState" : "manual",

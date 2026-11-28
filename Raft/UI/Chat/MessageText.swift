@@ -15,6 +15,8 @@ struct ChipAttribute: TextAttribute {
         /// A task ref (`#12`, `#ship-mobile:#12`, §15.8): the status's soft fill, ink ring; nil
         /// while the status loads.
         case task(TaskStatus?)
+        /// A bare Artifact link (§18): light blue, ink ring.
+        case artifact
     }
 
     var kind: Kind
@@ -64,6 +66,7 @@ struct ChipTextRenderer: TextRenderer {
         switch kind {
         case .me: .raftYellow
         case .channel: .raftChannelChip
+        case .artifact: .raftArtifactChip
         case .reference: .raftRefChip
         case .code: dark ? Color(hex: 0x32322F) : Color(hex: 0xF3F3F3)
         case .task(let status?): status.softFill
@@ -89,6 +92,8 @@ struct MessageText: View {
     var taskRefs: TaskRefLookup?
     /// The colour of links and task chips' text; nil: `color`.
     var linkColor: Color?
+    /// Bare Artifact links drawn as chips (§18), by the link as written.
+    var artifactChips: ArtifactLinkChips = [:]
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.displayScale) private var displayScale
@@ -115,6 +120,7 @@ struct MessageText: View {
     private func prose(_ text: String, font: RaftFont) -> some View {
         var builder = MessageTextBuilder(content: text, mentions: mentions, currentUserId: currentUserId, channelNames: channelNames, font: font, color: color)
         builder.taskRefs = taskRefs
+        builder.artifactChips = artifactChips
         builder.dark = scheme == .dark
         builder.displayScale = displayScale
         return builder
@@ -187,6 +193,8 @@ struct MessageTextBuilder {
     var pills: Bool = true
     /// Task refs become status chips linking to the task; nil: `#482` stays a stone chip.
     var taskRefs: TaskRefLookup?
+    /// Bare Artifact links drawn as chips (§18), by the link as written.
+    var artifactChips: ArtifactLinkChips = [:]
     /// For the task chips' status square bitmap.
     var dark = false
     var displayScale: CGFloat = 3
@@ -216,6 +224,11 @@ struct MessageTextBuilder {
             }
             let strong = run.strong
             if let link = run.link {
+                if pills, let chip = ArtifactLinkChipResolver.chip(text: piece, link: link, in: artifactChips) {
+                    result = result + artifactChip(chip, link: link, id: chips)
+                    chips += 1
+                    continue
+                }
                 var value = AttributedString(piece)
                 value.link = link
                 value.underlineStyle = .single
@@ -344,6 +357,24 @@ struct MessageTextBuilder {
         }
         flush()
         return result
+    }
+
+    /// `[▤ Title]` (§18.2): the kind's icon, then the title, all one link; never broken inside.
+    private func artifactChip(_ chip: ArtifactLinkChip, link: URL, id: Int) -> Text {
+        let attribute = ChipAttribute(kind: .artifact, id: id)
+        let chipFont = Font.custom(RaftFont.semibold, size: chipSize, relativeTo: font.relativeTo)
+        func linked(_ text: String) -> Text {
+            var value = AttributedString(text)
+            value.link = link
+            value.foregroundColor = .raftInk
+            return Text(value).font(chipFont).foregroundStyle(Color.raftInk).customAttribute(attribute)
+        }
+        let icon = Text(Image(systemName: chip.symbol))
+            .font(chipFont)
+            .fontWeight(.medium)
+            .foregroundStyle(Color.raftInk.opacity(0.68))
+            .customAttribute(attribute)
+        return linked(thin) + icon + linked("\u{2060}\u{202F}\u{2060}" + chip.unbreakableTitle + thin)
     }
 
     private func referenceChip(_ label: String, id: Int) -> Text {

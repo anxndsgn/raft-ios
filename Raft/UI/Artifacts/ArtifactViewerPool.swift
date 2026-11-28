@@ -369,6 +369,116 @@ enum ArtifactViewerScripts {
         """
     }
 
+    /// What the host needs from the page around the handoff (§17.8 b12): whether the web app's
+    /// own loading splash ("Starting the page", its pixel icon) is still in the document, where
+    /// the body area under the web top bar starts, and the page chrome's colour (the
+    /// top bar's computed background (the nearest painted ancestor of its back button), and
+    /// the `theme-color` meta). A JSON string.
+    static func pageLook() -> String {
+        """
+        (function(){ \
+        var d = document; \
+        var px = null; \
+        function rgb(c) { \
+        if (!c) return null; \
+        try { \
+        if (!px) { var cv = d.createElement("canvas"); cv.width = 1; cv.height = 1; px = cv.getContext("2d", { willReadFrequently: true }); } \
+        px.clearRect(0, 0, 1, 1); px.fillStyle = "rgba(0, 0, 0, 0)"; px.fillStyle = c; px.fillRect(0, 0, 1, 1); \
+        var v = px.getImageData(0, 0, 1, 1).data; \
+        return "rgba(" + v[0] + ", " + v[1] + ", " + v[2] + ", " + (v[3] / 255) + ")"; \
+        } catch (e) { return c; } \
+        } \
+        var splash = d.querySelector('[data-testid="artifact-loading-splash"],[data-splash-state]'); \
+        var head = null; \
+        var back = d.querySelector('[data-testid="artifact-page-host-back"],[data-testid="artifact-page-back"]'); \
+        for (var n = back; n && n !== d.body; n = n.parentElement) { \
+        var c = getComputedStyle(n).backgroundColor; \
+        if (c && c !== "transparent" && c !== "rgba(0, 0, 0, 0)") { head = n; break; } \
+        } \
+        if (!head) { head = d.querySelector('[data-panel-frame-header]'); } \
+        var meta = d.querySelector('meta[name="theme-color"]'); \
+        var body = d.body; \
+        var text = body ? (body.innerText || body.textContent || "").trim().length : 0; \
+        var bodyTop = null; \
+        if (splash) { bodyTop = splash.getBoundingClientRect().top; } \
+        else if (head) { bodyTop = head.getBoundingClientRect().bottom; } \
+        var canvas = splash ? getComputedStyle(splash).backgroundColor : (body ? getComputedStyle(body).backgroundColor : null); \
+        return JSON.stringify({ \
+        splash: !!splash, \
+        ready: d.readyState === "complete" && text > 0, \
+        bodyTop: bodyTop, \
+        width: window.innerWidth || 0, \
+        theme: meta ? rgb(meta.content) : null, \
+        bar: head ? rgb(getComputedStyle(head).backgroundColor) : null, \
+        canvas: rgb(canvas) \
+        }); \
+        })();
+        """
+    }
+
+    /// `pageLook()`'s answer.
+    struct PageLook: Decodable, Equatable {
+        var splash: Bool
+        var ready: Bool
+        var bodyTop: Double?
+        var width: Double
+        var theme: String?
+        var bar: String?
+        var canvas: String?
+
+        static func parse(_ result: Any?) -> PageLook? {
+            guard let json = result as? String, let data = json.data(using: .utf8) else { return nil }
+            return try? JSONDecoder().decode(PageLook.self, from: data)
+        }
+
+        /// The colour of the page's chrome: the top bar's computed background, else the
+        /// theme-color meta. The bar first: Raft's dark theme-color (#0D0D0B) is darker than
+        /// its top bar and comment bar (#1B1B19), and the strip must match the bars.
+        var chromeColor: UIColor? {
+            ArtifactViewerScripts.cssColor(bar) ?? ArtifactViewerScripts.cssColor(theme)
+        }
+    }
+
+    /// A CSS colour as the page reports it: `#rgb`, `#rrggbb`, `#rrggbbaa`, `rgb(…)` or
+    /// `rgba(…)`. Nil for anything else and for fully transparent colours.
+    static func cssColor(_ raw: String?) -> UIColor? {
+        guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !raw.isEmpty else { return nil }
+        var r: Double = 0, g: Double = 0, b: Double = 0, a: Double = 1
+        if raw.hasPrefix("#") {
+            var hex = String(raw.dropFirst())
+            if hex.count == 3 || hex.count == 4 { hex = hex.map { "\($0)\($0)" }.joined() }
+            guard hex.count == 6 || hex.count == 8, let value = UInt64(hex, radix: 16) else { return nil }
+            if hex.count == 8 {
+                r = Double((value >> 24) & 0xFF) / 255; g = Double((value >> 16) & 0xFF) / 255
+                b = Double((value >> 8) & 0xFF) / 255; a = Double(value & 0xFF) / 255
+            } else {
+                r = Double((value >> 16) & 0xFF) / 255; g = Double((value >> 8) & 0xFF) / 255
+                b = Double(value & 0xFF) / 255
+            }
+        } else if raw.hasPrefix("rgb"), let open = raw.firstIndex(of: "("), let close = raw.lastIndex(of: ")") {
+            let parts = raw[raw.index(after: open)..<close]
+                .split(whereSeparator: { $0 == "," || $0 == " " || $0 == "/" })
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }
+            guard parts.count >= 3 else { return nil }
+            func channel(_ text: String) -> Double? {
+                if text.hasSuffix("%") { return Double(text.dropLast()).map { $0 / 100 } }
+                return Double(text).map { $0 / 255 }
+            }
+            guard let red = channel(parts[0]), let green = channel(parts[1]), let blue = channel(parts[2]) else { return nil }
+            r = red; g = green; b = blue
+            if parts.count >= 4 {
+                let alpha = parts[3]
+                guard let value = alpha.hasSuffix("%") ? Double(alpha.dropLast()).map({ $0 / 100 }) : Double(alpha) else { return nil }
+                a = value
+            }
+        } else {
+            return nil
+        }
+        guard a > 0.01 else { return nil }
+        return UIColor(red: r, green: g, blue: b, alpha: a)
+    }
+
     private static func normalizeHash(_ raw: String) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "" }

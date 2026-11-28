@@ -34,6 +34,10 @@ extension Color {
     static let raftCyanSoft = Color(hex: 0xD7F2FE)
     static let raftRefChip = Color(hex: 0xDAD5CF)
     static let raftChannelChip = Color(hex: 0xFFD6E2)
+    /// §18.2 Artifact link chip: Raft's info-soft, the same in light and dark.
+    static let raftArtifactChip = Color(hex: 0xD7F2FE)
+    /// §18.3: the Artifact chip held down.
+    static let raftArtifactChipPressed = Color(hex: 0xB9E6FA)
 
     // MARK: Canvas and cards
     static let raftCanvas = Color(light: Color(hex: 0xFFFFFF), dark: Color(hex: 0x1B1B19))

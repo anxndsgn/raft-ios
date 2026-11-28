@@ -308,10 +308,16 @@ final class AppModel {
             ?? ArtifactLinks.parseOpenAddress(raw, appHosts: appHosts) else {
             return false
         }
+        // A link whose summary is in (a message chip, §18.3) opens with its card: the viewer's
+        // title and loading state show at once.
+        var card: ArtifactCard?
+        if case .ok(let known)? = workspace.artifactSummaries.answer(for: target.ref) { card = known }
         openArtifact(ArtifactViewerRequest(
             id: target.canonicalId,
             version: target.version,
-            hostConversationId: hostConversationId
+            hostConversationId: hostConversationId,
+            initialCard: card,
+            titleHint: card.map(\.title)
         ))
         return true
     }

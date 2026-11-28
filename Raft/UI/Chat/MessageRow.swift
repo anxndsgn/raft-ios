@@ -552,9 +552,11 @@ struct MessageRowView: View {
                     mentions: row.mentions,
                     currentUserId: context.currentUserId,
                     channelNames: context.channelNames,
-                    taskRefs: context.taskRefs
+                    taskRefs: context.taskRefs,
+                    artifactChips: artifactChips
                 )
                 .accessibilityLabel(Text(verbatim: a11yBody))
+                .modifier(ArtifactChipAccessibility(chips: artifactChips, open: openArtifactLink))
             } else if row.showsBody {
                 MessageText(
                     content: row.text,
@@ -562,17 +564,32 @@ struct MessageRowView: View {
                     currentUserId: context.currentUserId,
                     channelNames: context.channelNames,
                     color: .raftTextPrimary,
-                    taskRefs: context.taskRefs
+                    taskRefs: context.taskRefs,
+                    artifactChips: artifactChips
                 )
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel(Text(verbatim: a11yBody))
-                .accessibilityHint(row.isFailed ? Text(L10n.t("ios_retry_hint", "Double-tap to retry")) : Text(verbatim: ""))
+                .modifier(ArtifactChipAccessibility(chips: artifactChips, hint: false, open: openArtifactLink))
+                .accessibilityHint(row.isFailed ? Text(L10n.t("ios_retry_hint", "Double-tap to retry")) : artifactChips.isEmpty ? Text(verbatim: "") : Text(L10n.t("ios_artifact_card_open_hint_a11y", "Opens this Artifact")))
             }
         }
     }
 
+    /// §18.1: the message's bare Artifact links whose summary is in, drawn as chips; none for an
+    /// external author's message.
+    private var artifactChips: ArtifactLinkChips {
+        guard row.state != .deleted, row.message?.externalAuthor == nil else { return [:] }
+        return ArtifactLinkChipResolver.chips(for: row.text, workspace: workspace)
+    }
+
+    private func openArtifactLink(_ url: String) {
+        guard let url = URL(string: url) else { return }
+        _ = model?.handleArtifactURL(url, hostConversationId: artifactHostConversationId)
+    }
+
     private var a11yBody: String {
-        var parts = [PlainText.from(row.text).trimmingCharacters(in: .whitespacesAndNewlines)]
+        let spoken = ArtifactLinkChipResolver.spoken(row.text, chips: artifactChips)
+        var parts = [PlainText.from(spoken).trimmingCharacters(in: .whitespacesAndNewlines)]
         if row.attachments.count == 1 {
             parts.append(L10n.t("ios_attachment_one_a11y", "1 attachment"))
         } else if row.attachments.count > 1 {
@@ -1130,6 +1147,29 @@ struct FlowLayout: Layout {
             subview.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
             x += size.width + spacing
             lineHeight = max(lineHeight, size.height)
+        }
+    }
+}
+
+
+/// §18.4: each Artifact chip is a VoiceOver action, "Artifact, <full title>", that opens the
+/// viewer; the message's hint says what it does.
+private struct ArtifactChipAccessibility: ViewModifier {
+    let chips: ArtifactLinkChips
+    var hint = true
+    let open: (String) -> Void
+
+    func body(content: Content) -> some View {
+        if chips.isEmpty {
+            content
+        } else {
+            content
+                .accessibilityHint(hint ? Text(L10n.t("ios_artifact_card_open_hint_a11y", "Opens this Artifact")) : Text(verbatim: ""))
+                .accessibilityActions {
+                    ForEach(chips.sorted(by: { $0.key < $1.key }), id: \.key) { url, chip in
+                        Button(chip.accessibilityLabel) { open(url) }
+                    }
+                }
         }
     }
 }

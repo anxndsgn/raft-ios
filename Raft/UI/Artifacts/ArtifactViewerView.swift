@@ -41,6 +41,16 @@ struct ArtifactViewerView: View {
     @State private var spinnerDelayTask: Task<Void, Never>?
     @State private var didFinishFallbackTask: Task<Void, Never>?
     @State private var handoffTask: Task<Void, Never>?
+    /// b12: after the handoff our spinner keeps covering the body under the web top bar until
+    /// the page's own splash is gone (`ArtifactViewerScripts.pageLook`).
+    @State private var pageContentShown: Bool = true
+    /// Where the page's body area starts below its top bar, in points from the web view's top.
+    @State private var coverTop: CGFloat = 0
+    /// The page's body background, behind the cover.
+    @State private var coverColor: Color?
+    /// The strip beside the web view (side camera, landscape): the page's chrome colour in dark.
+    @State private var stripColor: Color?
+    @State private var coverTask: Task<Void, Never>?
 
     private var canonicalId: String {
         ArtifactLinks.canonicalizeId(request.id) ?? request.id
@@ -107,6 +117,12 @@ struct ArtifactViewerView: View {
         }
     }
 
+    /// One loading style (b12): the same spinner while loading and, after the web top bar takes
+    /// over, until the page's content is in.
+    private var showsLoadingCover: Bool {
+        (phase == .loading && showDelayedSpinner) || (phase == .ready && !pageContentShown)
+    }
+
     var body: some View {
         ZStack {
             Color.raftCanvas.ignoresSafeArea()
@@ -131,14 +147,26 @@ struct ArtifactViewerView: View {
                 .background {
                     // The web page does not inset for the side camera, so the WebView stays
                     // inside the safe area; the strip beside it takes the page's own colour.
-                    Color(uiColor: slot.webView.underPageBackgroundColor)
-                        .ignoresSafeArea()
+                    // Dark: the page's theme-color (its top bar and comment bar), not WebKit's
+                    // grey under-page colour; light stays as it was (white).
+                    (colorScheme == .dark ? stripColor : nil)
+                        .map { AnyView($0.ignoresSafeArea()) }
+                        ?? AnyView(Color(uiColor: slot.webView.underPageBackgroundColor).ignoresSafeArea())
                 }
                 .opacity(webOpacity)
             }
 
-            if phase == .loading && showDelayedSpinner {
+            if showsLoadingCover {
                 loadingOverlay
+                    .background {
+                        // Handed off: the page's body colour under its own top bar, so the web
+                        // app's splash never shows; before, the canvas is already behind.
+                        if phase == .ready {
+                            (coverColor ?? Color.raftCanvas)
+                                .padding(.top, coverTop)
+                                .ignoresSafeArea(edges: .bottom)
+                        }
+                    }
                     .transition(.opacity)
             }
 
@@ -383,6 +411,8 @@ struct ArtifactViewerView: View {
                 phase = .ready
                 webOpacity = 1
                 showDelayedSpinner = false
+                pageContentShown = true
+                refreshPageLook(in: pooled.webView)
                 if drawsHostBar {
                     nativeHeaderOpacity = 0
                     nativeHeaderRemoved = true
@@ -408,6 +438,9 @@ struct ArtifactViewerView: View {
         // Cold load or promoted warm slot awaiting page ready.
         phase = .loading
         webOpacity = 0
+        pageContentShown = false
+        coverTop = 0
+        coverColor = nil
         nativeHeaderOpacity = 1
         nativeHeaderRemoved = false
         showDelayedSpinner = false
@@ -477,6 +510,8 @@ struct ArtifactViewerView: View {
         didFinishFallbackTask = nil
         handoffTask?.cancel()
         handoffTask = nil
+        coverTask?.cancel()
+        coverTask = nil
     }
 
     // MARK: - Revalidation
@@ -558,23 +593,80 @@ struct ArtifactViewerView: View {
     }
 
     private func completeHandoffIfNeeded() {
-        guard phase == .loading else { return }
+        guard phase == .loading, coverTask == nil else { return }
 
         watchdog.succeed()
-        spinnerDelayTask?.cancel()
-        spinnerDelayTask = nil
         didFinishFallbackTask?.cancel()
         didFinishFallbackTask = nil
 
-        phase = .ready
-        showDelayedSpinner = false
+        // Read the page first, so the cover starts right under the web top bar and in the
+        // page's colour from the first frame of the handoff.
+        coverTask = Task { @MainActor in
+            let first = await pageLook()
+            guard !Task.isCancelled, phase == .loading else { return }
+            if let first { apply(first) }
+            spinnerDelayTask?.cancel()
+            spinnerDelayTask = nil
 
-        withAnimation(.easeOut(duration: 0.12)) {
-            webOpacity = 1
+            let splashUp = first.map { $0.splash || !$0.ready } ?? false
+            pageContentShown = !splashUp
+            phase = .ready
+            showDelayedSpinner = false
+
+            withAnimation(.easeOut(duration: 0.12)) {
+                webOpacity = 1
+            }
+
+            if drawsHostBar {
+                fadeOutNativeHeader()
+            }
+
+            guard splashUp else { coverTask = nil; return }
+            // Keep our spinner over the body until the page's own splash is gone (at most 10 s:
+            // the content is then whatever the page shows).
+            let deadline = Date().addingTimeInterval(10)
+            while !Task.isCancelled, phase == .ready, Date() < deadline {
+                try? await Task.sleep(for: .milliseconds(80))
+                guard !Task.isCancelled else { return }
+                guard let look = await pageLook() else { continue }
+                apply(look)
+                if !look.splash && look.ready { break }
+            }
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.2)) {
+                pageContentShown = true
+            }
+            coverTask = nil
         }
+    }
 
-        if drawsHostBar {
-            fadeOutNativeHeader()
+    private func pageLook() async -> ArtifactViewerScripts.PageLook? {
+        guard let webView = slot?.webView else { return nil }
+        return await withCheckedContinuation { continuation in
+            webView.evaluateJavaScript(ArtifactViewerScripts.pageLook()) { result, _ in
+                continuation.resume(returning: ArtifactViewerScripts.PageLook.parse(result))
+            }
+        }
+    }
+
+    /// The cover's top and colour and the side strip's colour from the page.
+    private func apply(_ look: ArtifactViewerScripts.PageLook) {
+        if let top = look.bodyTop, top >= 0, let webView = slot?.webView {
+            // CSS px to points (desktop mode lays the page out wider than the view).
+            let scale = look.width > 0 ? webView.bounds.width / look.width : 1
+            coverTop = CGFloat(top) * scale
+        }
+        if let canvas = ArtifactViewerScripts.cssColor(look.canvas), canvas.cgColor.alpha > 0.99 {
+            coverColor = Color(uiColor: canvas)
+        }
+        if let chrome = look.chromeColor {
+            stripColor = Color(uiColor: chrome)
+        }
+    }
+
+    private func refreshPageLook(in webView: WKWebView) {
+        Task { @MainActor in
+            if let look = await pageLook() { apply(look) }
         }
     }
 
