@@ -164,7 +164,7 @@ struct AgentUsageModelTests {
         for status in [404, 403] {
             let core = TestCore(session: sampleSession())
             core.server.on("GET servers/srv-1/agent-usage", .json(status, #"{"error":"no"}"#))
-            let model = AgentUsageModel(agentId: "a1", api: core.api, serverId: "srv-1")
+            let model = AgentUsageModel(agentId: "a1", range: .week, api: core.api, serverId: "srv-1")
             await model.load()
             #expect(model.isRefused)
         }
@@ -173,7 +173,7 @@ struct AgentUsageModelTests {
     @Test func aSilentRefreshKeepsTheAnswerOnFailure() async {
         let core = TestCore(session: sampleSession())
         core.server.on("GET servers/srv-1/agent-usage", replies: [.json(200, body(rows: [row("2026-11-27")])), .json(500, #"{"error":"x"}"#)])
-        let model = AgentUsageModel(agentId: "a1", api: core.api, serverId: "srv-1")
+        let model = AgentUsageModel(agentId: "a1", range: .week, api: core.api, serverId: "srv-1")
         model.now = { now }
         await model.load()
         await model.load(silent: true)

@@ -256,9 +256,11 @@ struct AgentUsageFigures: Equatable, Sendable {
             return AgentUsageDay(key: key, date: date, counts: byDay[key] ?? .zero, partial: key == todayKey, noData: noData && byDay[key] == nil)
         }
         self.range = range
-        days = (0..<range.days).reversed().map(day)
+        let days = (0..<range.days).reversed().map(day)
+        self.days = days
         let prior = (range.days..<(2 * range.days)).reversed().map(day)
-        selected = selectedKey.flatMap { key in days.first { $0.key == key } }
+        let selected = selectedKey.flatMap { key in days.first { $0.key == key } }
+        self.selected = selected
         let tokens: (AgentUsageCounts) -> Int64? = { $0.chartTokens(includeCacheReads: includeCacheReads) }
         isEmpty = days.allSatisfy { ($0.counts.chartTokens(includeCacheReads: true) ?? 0) == 0 && $0.counts.turns == 0 }
         lastActiveDay = byDay.filter { ($0.value.chartTokens(includeCacheReads: true) ?? 0) > 0 || $0.value.turns > 0 }.keys.max().flatMap(Self.date)
