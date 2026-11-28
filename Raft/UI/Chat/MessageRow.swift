@@ -264,6 +264,8 @@ struct MessageRowView: View {
     @Environment(\.openURL) private var parentOpenURL
     /// The agent's avatar or name is held down: both dim together (§16.15).
     @State private var agentPressed = false
+    /// §23: Settings › Appearance › Collapse long messages.
+    @AppStorage(MessageCollapse.storageKey) private var collapsesLong = false
 
     /// Host conversation ID for Artifact cards and links; nil in task conversations.
     private var artifactHostConversationId: String? {
@@ -423,6 +425,14 @@ struct MessageRowView: View {
         }
         #endif
         .accessibilityElement(children: .contain)
+        // §23.10: Show more / Show less first among the actions.
+        .accessibilityActions {
+            if isFolded {
+                Button(L10n.t("ios_message_show_more", "Show more")) { collapse?.toggle() }
+            } else if isOpenedLong {
+                Button(L10n.t("ios_message_show_less", "Show less")) { collapse?.toggle() }
+            }
+        }
         .accessibilityAction(named: Text(L10n.t("thread_action_reply_in_thread", "Reply in thread"))) { actions.replyInThread() }
         .accessibilityActions {
             if let toggle = actions.toggleSaved {
@@ -562,6 +572,44 @@ struct MessageRowView: View {
         return parts.joined(separator: ", ")
     }
 
+    // MARK: Collapse (§23)
+
+    /// The key the opened set keeps (the server's message id; the workspace is the server's).
+    private var collapseKey: String { row.message?.id ?? row.id }
+
+    /// The body's fold: in the conversation streams (Litext bodies), a sent message with a body,
+    /// not this device's own send this run (§23.8), the setting on.
+    private var collapse: MessageCollapseContext? {
+        guard collapsesLong, litextBody, interactive, let store = workspace?.collapse,
+              row.state == .sent, row.showsBody, !row.id.hasPrefix("p:"),
+              row.message?.questionCard.map(QuestionCardView.draws) != true else { return nil }
+        let key = collapseKey
+        let folded = !store.isExpanded(key)
+        let lift = rowLift
+        return MessageCollapseContext(id: key, folded: folded, offersLess: true, toggle: {
+            let change = { folded ? store.expand(key) : store.collapse(key) }
+            if let resize = lift?.resize { resize(folded, change) } else { change() }
+        }, store: store)
+    }
+
+    /// Folded now (its body taller than the trigger, not opened): VoiceOver says so.
+    private var isFolded: Bool {
+        guard let collapse else { return false }
+        return collapse.folded && collapse.store.foldable.contains(collapse.id)
+    }
+
+    private var isOpenedLong: Bool {
+        guard let collapse else { return false }
+        return !collapse.folded && collapse.store.foldable.contains(collapse.id)
+    }
+
+    /// The Litext body's hint: the fold's (Camo 6437), else the Artifact chips'.
+    private var litextHint: Text {
+        if isFolded { return Text(L10n.t("ios_message_expand_hint", "Expands the message")) }
+        if isOpenedLong { return Text(L10n.t("ios_message_collapse_hint", "Collapses the message")) }
+        return artifactChips.isEmpty ? Text(verbatim: "") : Text(L10n.t("ios_artifact_card_open_hint_a11y", "Opens this Artifact"))
+    }
+
     // MARK: Body
 
     @ViewBuilder private var bodyText: some View {
@@ -586,8 +634,15 @@ struct MessageRowView: View {
                     taskRefs: context.taskRefs,
                     artifactChips: artifactChips
                 )
+                .environment(\.messageCollapse, collapse)
                 .accessibilityLabel(Text(verbatim: a11yBody))
-                .modifier(ArtifactChipAccessibility(chips: artifactChips, open: openArtifactLink))
+                .modifier(ArtifactChipAccessibility(chips: artifactChips, hint: false, open: openArtifactLink))
+                // §23.10: the full text is read; folded, "Collapsed" and a double-tap opens it.
+                .accessibilityValue(isFolded ? Text(L10n.t("ios_message_collapsed_a11y", "Collapsed")) : Text(verbatim: ""))
+                .accessibilityHint(litextHint)
+                .accessibilityAction(.default) {
+                    if isFolded { collapse?.toggle() }
+                }
             } else if row.showsBody {
                 MessageText(
                     content: row.text,

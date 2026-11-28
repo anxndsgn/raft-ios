@@ -523,6 +523,8 @@ struct ChatView: View {
     @State private var lvkLandOn: LVKLanding?
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(MessageTextSize.storageKey) private var messageTextSize: MessageTextSize = defaultMessageTextSize
+    /// §23.7: turning it on or off measures every row again (the reading position kept).
+    @AppStorage(MessageCollapse.storageKey) private var collapsesLong = false
 
     init(store: ConversationStore, ref: ConversationRef, task: TaskPageContext? = nil) {
         self.store = store
@@ -841,6 +843,8 @@ struct ChatView: View {
             // around the message), then laid out once, on the message (`LVKChatContainer.land`),
             // which is then flashed.
             if !didFocus, let focus = store.focusMessageId {
+                // §23.9: the message gone to is opened first (what is looked for may be folded).
+                workspace.collapse.expand(focus)
                 lvkLandOn = LVKLanding(id: entries.entryId(forMessage: focus))
             }
             didFocus = true
@@ -1784,7 +1788,7 @@ struct ChatView: View {
             topInset: headerInset,
             hasOlder: store.phase == .loaded && store.hasOlder,
             hasNewer: store.phase == .loaded && store.hasNewer,
-            styleKey: "\(colorScheme)|\(typeSize)|\(messageTextSize.rawValue)|\(verticalBar)",
+            styleKey: "\(colorScheme)|\(typeSize)|\(messageTextSize.rawValue)|\(verticalBar)|\(collapsesLong)",
             controller: lvk,
             landOn: lvkLandOn,
             opensAtTop: opensAtTop,

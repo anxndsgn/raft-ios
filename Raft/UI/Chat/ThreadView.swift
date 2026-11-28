@@ -75,6 +75,8 @@ struct ThreadView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var typeSize
     @AppStorage(MessageTextSize.storageKey) private var messageTextSize: MessageTextSize = defaultMessageTextSize
+    /// §23.7: turning it on or off measures every row again (the reading position kept).
+    @AppStorage(MessageCollapse.storageKey) private var collapsesLong = false
 
     init(store: ThreadStore) {
         self.store = store
@@ -305,7 +307,7 @@ struct ThreadView: View {
             items: lvkItems,
             topInset: headerInset,
             hasOlder: store.phase == .loaded && replies?.phase == .loaded && replies?.hasOlder == true,
-            styleKey: "\(colorScheme)|\(typeSize)|\(messageTextSize.rawValue)",
+            styleKey: "\(colorScheme)|\(typeSize)|\(messageTextSize.rawValue)|\(collapsesLong)",
             controller: lvk,
             landOn: lvkLanding,
             opensAtTop: lvkOpensAtTop,
@@ -475,6 +477,7 @@ struct ThreadView: View {
     private func lvkOpen() {
         guard store.phase == .loaded, lvkPhase != .open else { return }
         let opening = Self.lvkOpening(replies: replies)
+        if let focus = replies?.focusMessageId { workspace.collapse.expand(focus) }
         StreamLog.note("thread lvk opening \(opening) (phase \(lvkPhase), \(replies?.messages.count ?? 0) replies)")
         switch lvkPhase {
         case .open:

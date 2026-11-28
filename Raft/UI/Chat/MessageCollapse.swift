@@ -1,0 +1,399 @@
+import Observation
+import SwiftUI
+import UIKit
+
+// MARK: Collapse long messages (spec §23)
+
+/// The setting, the numbers (§23.2) and where a long message's body is cut (§23.4).
+enum MessageCollapse {
+    /// `@AppStorage` key; this device only, off by default (§23.1).
+    static let storageKey = "collapseLongMessages"
+
+    /// Lines shown at most when folded (XIN 6435: 10).
+    static let maxLines = 10
+    /// Lines shown at least, however large the text (§23.2).
+    static let minLines = 4
+    /// A message folds only when it hides at least this many lines (fold above N + 3 lines).
+    static let hiddenLinesAtLeast = 3
+    /// The window height share the folded body may take (§23.2).
+    static let windowShare: CGFloat = 0.4
+    /// The fade at the cut, in lines (§23.3: 1.6 L, 40pt at the default size).
+    static let fadeLines: CGFloat = 1.6
+    /// The gap between body blocks (`LitextMessageText`'s stack).
+    static let blockGap: CGFloat = 8
+
+    /// N: the lines shown folded, `clamp(⌊0.4 × window ÷ L⌋, 4, 10)`.
+    static func visibleLines(windowHeight: CGFloat, lineHeight: CGFloat) -> Int {
+        guard lineHeight > 0, windowHeight > 0 else { return maxLines }
+        let fit = Int((windowShare * windowHeight / lineHeight).rounded(.down))
+        return min(max(fit, minLines), maxLines)
+    }
+
+    /// The trigger: a body taller than (N + 3) × L folds.
+    static func threshold(lines: Int, lineHeight: CGFloat) -> CGFloat {
+        CGFloat(lines + hiddenLinesAtLeast) * lineHeight
+    }
+
+    /// Whether a body `height` tall folds (before the block rules, `cut`).
+    static func exceeds(height: CGFloat, lines: Int, lineHeight: CGFloat) -> Bool {
+        height > threshold(lines: lines, lineHeight: lineHeight) + 0.5
+    }
+
+    /// Lines in a plain text body of `height` (rounded to the nearest line).
+    static func lineCount(height: CGFloat, lineHeight: CGFloat) -> Int {
+        guard lineHeight > 0 else { return 0 }
+        return Int((height / lineHeight).rounded())
+    }
+
+    /// A body block as laid out: where it starts, how tall it is, how it may be cut.
+    struct Block: Equatable {
+        enum Kind: Equatable {
+            /// Prose, quotes, lists: cut anywhere.
+            case text
+            /// A code block: cut through, as long as `minVisible` of it shows (its top padding
+            /// and three lines), else hidden whole.
+            case code(minVisible: CGFloat)
+            /// A diagram card, an image, a table: never cut through.
+            case solid
+        }
+
+        var kind: Kind
+        var y: CGFloat
+        var height: CGFloat
+
+        var maxY: CGFloat { y + height }
+    }
+
+    /// Where the body is cut (its visible height), or nil when the message does not fold.
+    /// §23.2 trigger, then §23.4: a code block keeps at least `minVisible` above the cut or is
+    /// hidden whole; a solid block is never cut through; moved up so far that under 4 lines
+    /// show, the block shows whole instead, and with under 3 lines after it nothing folds.
+    static func cut(blocks: [Block], fullHeight: CGFloat, lines: Int, lineHeight L: CGFloat) -> CGFloat? {
+        guard L > 0, exceeds(height: fullHeight, lines: lines, lineHeight: L) else { return nil }
+        var cut = CGFloat(lines) * L
+        if let block = blocks.first(where: { $0.y < cut - 0.5 && $0.maxY > cut + 0.5 }) {
+            switch block.kind {
+            case .text:
+                break
+            case .code(let minVisible):
+                if cut - block.y < minVisible {
+                    cut = block.y - blockGap
+                    if cut < CGFloat(minLines) * L { cut = min(block.y + minVisible, block.maxY) }
+                }
+            case .solid:
+                cut = block.y - blockGap
+                if cut < CGFloat(minLines) * L { cut = block.maxY }
+            }
+        }
+        cut = max(cut, 0)
+        // Folding must hide at least 3 lines, or it is not worth a tap.
+        guard fullHeight - cut >= CGFloat(hiddenLinesAtLeast) * L - 0.5, cut > 0 else { return nil }
+        return cut
+    }
+
+    /// L: the body font's line height plus the body leading (both already scaled).
+    @MainActor
+    static func lineHeight(fontSize: CGFloat, leading: CGFloat) -> CGFloat {
+        UIFont.systemFont(ofSize: fontSize).lineHeight + leading
+    }
+
+    /// The height of the window the app shows in (the foreground scene's).
+    @MainActor
+    static func windowHeight() -> CGFloat {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+        if let window = scene?.windows.first(where: \.isKeyWindow) ?? scene?.windows.first {
+            return window.bounds.height
+        }
+        return scene?.screen.bounds.height ?? 874
+    }
+}
+
+/// Long messages opened this run (§23.7): at most `limit`, the least recently opened dropped.
+/// Also which shown messages fold (`foldable`), for VoiceOver's value and actions.
+@MainActor
+@Observable
+final class MessageCollapseStore {
+    static let limit = 500
+
+    private(set) var expanded: Set<String> = []
+    @ObservationIgnored private var order: [String] = []
+    /// Messages whose body is taller than the trigger at the width shown (written by the layout).
+    private(set) var foldable: Set<String> = []
+
+    func isExpanded(_ id: String) -> Bool { expanded.contains(id) }
+
+    func expand(_ id: String) {
+        if expanded.contains(id) {
+            order.removeAll { $0 == id }
+        } else {
+            expanded.insert(id)
+        }
+        order.append(id)
+        while order.count > Self.limit {
+            expanded.remove(order.removeFirst())
+        }
+    }
+
+    func collapse(_ id: String) {
+        expanded.remove(id)
+        order.removeAll { $0 == id }
+    }
+
+    /// Recorded after the layout's pass (not during it).
+    func setFoldable(_ id: String, _ value: Bool) {
+        guard foldable.contains(id) != value else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.foldable.contains(id) != value else { return }
+            if value { self.foldable.insert(id) } else { self.foldable.remove(id) }
+        }
+    }
+}
+
+/// What a message body needs to fold (set by `MessageRowView`); none: the body never folds.
+struct MessageCollapseContext {
+    var id: String
+    /// Folded (not opened this run).
+    var folded: Bool
+    /// Show less is offered once opened (not on this device's own sends, §23.8).
+    var offersLess: Bool
+    var toggle: () -> Void
+    var store: MessageCollapseStore
+}
+
+extension EnvironmentValues {
+    @Entry var messageCollapse: MessageCollapseContext? = nil
+}
+
+// MARK: Layout
+
+/// The folded body's state for its mask (written by `CollapsibleBodyLayout`, read by
+/// `CollapseFadeMask` in the same pass).
+final class CollapseLayoutBox {
+    var fadeBottom: CGFloat?
+}
+
+private struct CollapseBlockKey: LayoutValueKey {
+    static let defaultValue = MessageCollapse.Block.Kind.text
+}
+
+/// A body block's kind for the cut, and its clip (it is shown only as tall as it is offered).
+struct CollapseBlockModifier: ViewModifier {
+    var kind: MessageCollapse.Block.Kind
+
+    func body(content: Content) -> some View {
+        TopClipLayout { content }
+            .clipShape(OpenTopClip())
+            .layoutValue(key: CollapseBlockKey.self, value: kind)
+    }
+}
+
+/// Its child at its full height, reported only as tall as offered (cut at the bottom).
+private struct TopClipLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let child = subviews.first else { return .zero }
+        let full = child.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        return CGSize(width: full.width, height: min(full.height, proposal.height ?? full.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let child = subviews.first else { return }
+        let full = child.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+        child.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: full.height))
+    }
+}
+
+/// Cuts at the bottom only: what the body draws above its first line and to the sides (emoji,
+/// chips, `LitextBodyLabel`'s overflow) is kept.
+private struct OpenTopClip: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path(CGRect(x: rect.minX - 40, y: rect.minY - 40, width: rect.width + 80, height: rect.height + 40))
+    }
+}
+
+/// The body's blocks stacked 8 apart (as the plain stack) and, when the message folds, cut at
+/// `MessageCollapse.cut`; the last subview is the Show more / Show less control, under the
+/// body. Measured once: the full height and the cut come from one `sizeThatFits` (§23.14).
+struct CollapsibleBodyLayout: Layout {
+    var id: String
+    var folded: Bool
+    var offersLess: Bool
+    var lineHeight: CGFloat
+    var lines: Int
+    var controlHeight: CGFloat
+    var box: CollapseLayoutBox
+    var store: MessageCollapseStore?
+
+    struct Plan {
+        var width: CGFloat
+        var sizes: [CGSize]
+        var ys: [CGFloat]
+        var full: CGFloat
+        var cut: CGFloat?
+    }
+
+    private func plan(width: CGFloat?, subviews: Subviews) -> Plan {
+        let blocks = subviews.dropLast()
+        var sizes: [CGSize] = []
+        var ys: [CGFloat] = []
+        var y: CGFloat = 0
+        var models: [MessageCollapse.Block] = []
+        var w: CGFloat = 0
+        for (index, block) in blocks.enumerated() {
+            let size = block.sizeThatFits(ProposedViewSize(width: width, height: nil))
+            if index > 0 { y += MessageCollapse.blockGap }
+            sizes.append(size)
+            ys.append(y)
+            models.append(.init(kind: block[CollapseBlockKey.self], y: y, height: size.height))
+            y += size.height
+            w = max(w, size.width)
+        }
+        let cut = MessageCollapse.cut(blocks: models, fullHeight: y, lines: lines, lineHeight: lineHeight)
+        return Plan(width: width ?? w, sizes: sizes, ys: ys, full: y, cut: cut)
+    }
+
+    private func shownHeight(_ plan: Plan) -> (body: CGFloat, control: Bool) {
+        guard let cut = plan.cut else { return (plan.full, false) }
+        return folded ? (cut, true) : (plan.full, offersLess)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let plan = plan(width: proposal.width, subviews: subviews)
+        let shown = shownHeight(plan)
+        return CGSize(width: plan.width, height: shown.body + (shown.control ? controlHeight : 0))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let plan = plan(width: bounds.width, subviews: subviews)
+        let shown = shownHeight(plan)
+        let isFolded = plan.cut != nil && folded
+        for (index, block) in subviews.dropLast().enumerated() {
+            let full = plan.sizes[index].height
+            let height = isFolded ? min(max(shown.body - plan.ys[index], 0), full) : full
+            block.place(
+                at: CGPoint(x: bounds.minX, y: bounds.minY + plan.ys[index]),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: bounds.width, height: height)
+            )
+        }
+        if let control = subviews.last {
+            control.place(
+                at: CGPoint(x: bounds.minX, y: bounds.minY + shown.body),
+                anchor: .topLeading,
+                proposal: shown.control ? ProposedViewSize(width: bounds.width, height: controlHeight) : .zero
+            )
+        }
+        box.fadeBottom = isFolded ? shown.body : nil
+        let id = id, foldable = plan.cut != nil, store = store
+        MainActor.assumeIsolated { store?.setFoldable(id, foldable) }
+    }
+}
+
+/// The fade at the cut (§23.3): an opacity mask, opaque down to F above the cut, clear at the
+/// cut, opaque again under it (the control). Not folded: opaque, except past the body's
+/// bounds (a hidden control's text).
+struct CollapseFadeMask: View {
+    var box: CollapseLayoutBox
+    var fade: CGFloat
+
+    var body: some View {
+        CollapseFadeMaskLayout(box: box, fade: fade) {
+            Color.black
+            LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom)
+            Color.black
+        }
+    }
+}
+
+private struct CollapseFadeMaskLayout: Layout {
+    var box: CollapseLayoutBox
+    var fade: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 3 else { return }
+        let cut = box.fadeBottom.map { min(max($0, 0), bounds.height) }
+        let top = cut.map { max($0 - fade, 0) } ?? bounds.height
+        let bottom = cut ?? bounds.height
+        // Above the band (and the whole body, unfolded): opaque.
+        subviews[0].place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: top))
+        subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY + top), anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: bottom - top))
+        subviews[2].place(at: CGPoint(x: bounds.minX, y: bounds.minY + bottom), anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: bounds.height - bottom))
+    }
+}
+
+/// Show more / Show less (§23.5): plain text, SG SemiBold 15 ink, left on the body column, its
+/// row 32 tall, its touch area reaching 12 up into the fade and 8 to the sides. No haptic.
+struct CollapseControl: View {
+    var folded: Bool
+    var toggle: () -> Void
+    @ScaledMetric(relativeTo: .subheadline) private var reach: CGFloat = 12
+
+    var body: some View {
+        Button(action: toggle) {
+            Text(folded ? L10n.t("ios_message_show_more", "Show more") : L10n.t("ios_message_show_less", "Show less"))
+                .raftFont(.buttonLabelSmall)
+                .foregroundStyle(Color.raftTextPrimary)
+                .frame(maxHeight: .infinity)
+                .contentShape(ReachShape(top: reach, side: 8))
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityHidden(true)
+        .accessibilityIdentifier(folded ? "message-show-more" : "message-show-less")
+    }
+}
+
+private struct ReachShape: Shape {
+    var top: CGFloat
+    var side: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        Path(CGRect(x: rect.minX - side, y: rect.minY - top, width: rect.width + 2 * side, height: rect.height + top))
+    }
+}
+
+/// The body blocks of `LitextMessageText` folded when the row asks (`messageCollapse`); else
+/// the plain stack, as before.
+struct CollapsibleBody<Content: View>: View {
+    var font: RaftFont
+    var leading: CGFloat
+    @ViewBuilder var content: () -> Content
+
+    @Environment(\.messageCollapse) private var collapse
+    @ScaledMetric(relativeTo: .subheadline) private var controlHeight: CGFloat = 32
+    @State private var box = CollapseLayoutBox()
+
+    var body: some View {
+        if let collapse {
+            let size = font.size * (font.systemScale ?? 1)
+            let L = MessageCollapse.lineHeight(fontSize: size, leading: leading)
+            CollapsibleBodyLayout(
+                id: collapse.id,
+                folded: collapse.folded,
+                offersLess: collapse.offersLess,
+                lineHeight: L,
+                lines: MessageCollapse.visibleLines(windowHeight: MessageCollapse.windowHeight(), lineHeight: L),
+                controlHeight: controlHeight,
+                box: box,
+                store: collapse.store
+            ) {
+                content()
+                CollapseControl(folded: collapse.folded, toggle: collapse.toggle)
+            }
+            .mask { CollapseFadeMask(box: box, fade: MessageCollapse.fadeLines * L) }
+        } else {
+            VStack(alignment: .leading, spacing: MessageCollapse.blockGap) { content() }
+        }
+    }
+}
+
+extension View {
+    /// A body block's kind for the fold's cut; only applied inside a folding body.
+    @ViewBuilder func collapseBlock(_ kind: MessageCollapse.Block.Kind, active: Bool) -> some View {
+        if active { modifier(CollapseBlockModifier(kind: kind)) } else { self }
+    }
+}

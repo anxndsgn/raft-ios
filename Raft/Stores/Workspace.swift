@@ -44,6 +44,9 @@ final class Workspace {
     let artifactImages: ArtifactImageStore
     let artifactsHome: ArtifactsHomeStore
     @ObservationIgnored let attachments: AttachmentStore
+    /// §23.7: the long messages opened this run (channels, DMs and threads share it); a new
+    /// workspace (another server, another account, a cold start) starts with all of them folded.
+    let collapse = MessageCollapseStore()
     @ObservationIgnored let ownActivityRequests = OwnActivityRequestTracker()
     private(set) var connection: RealtimeStatus = .idle {
         didSet {
