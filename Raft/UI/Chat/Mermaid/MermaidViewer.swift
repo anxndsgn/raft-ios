@@ -18,6 +18,8 @@ struct MermaidViewer: View {
     @State private var toast: String?
     @State private var toastSerial = 0
     @State private var showsDeniedAlert = false
+    @State private var drag: CGSize = .zero
+    @State private var closing = false
     @StateObject private var web = MermaidViewerWeb()
 
     init(item: MermaidViewerItem) {
@@ -37,8 +39,12 @@ struct MermaidViewer: View {
     var body: some View {
         GeometryReader { proxy in
             ZStack {
-                Color.raftCanvas.ignoresSafeArea()
+                Color.raftCanvas
+                    .ignoresSafeArea()
+                    .opacity(ImageViewerDismiss.fade(dy: drag.height, height: max(proxy.size.height, 1)))
                 diagram(proxy)
+                    .scaleEffect(ImageViewerDismiss.scale(dy: drag.height, height: proxy.size.height))
+                    .offset(drag)
                     .opacity(showsSource ? 0 : 1)
                     .accessibilityHidden(showsSource)
                 if showsSource {
@@ -46,6 +52,8 @@ struct MermaidViewer: View {
                         .transition(.opacity)
                 }
                 chrome(proxy)
+                    .opacity(dragFade(proxy) > 0.8 ? 1 : 0)
+                    .animation(.easeOut(duration: 0.15), value: dragFade(proxy) > 0.8)
                 zoomCapsule
                 toastLayer
             }
@@ -62,7 +70,9 @@ struct MermaidViewer: View {
         } message: {
             Text(L10n.t("thread_image_preview_photos_permission_denied", "Allow Photos access in Settings, then try again."))
         }
-        .presentationBackground(Color.raftCanvas)
+        // Clear so the conversation shows through while the viewer is dragged down (canvas above).
+        .presentationBackground(.clear)
+        .onChange(of: showsSource) { _, on in web.dismissEnabled = !on }
     }
 
     // MARK: Diagram
@@ -89,6 +99,7 @@ struct MermaidViewer: View {
         .accessibilityIdentifier("mermaid-viewer-diagram")
         .task(id: "\(proxy.size.width)x\(proxy.size.height)-\(scheme == .dark)") {
             web.onZoom = { scale in showZoom(scale) }
+            web.onDismissDrag = { translation, velocity, ended in dismissDrag(translation, velocity: velocity, ended: ended, height: proxy.size.height) }
             web.onTap = { withAnimation(.easeInOut(duration: 0.2)) { chromeVisible.toggle() } }
             let ok = await web.show(
                 source: item.source,
@@ -98,6 +109,30 @@ struct MermaidViewer: View {
                 insets: UIEdgeInsets(top: Self.barBottom, left: 16, bottom: proxy.safeAreaInsets.bottom + 16, right: 16)
             )
             withAnimation(.easeOut(duration: 0.15)) { vectorReady = ok }
+        }
+    }
+
+    private func dragFade(_ proxy: GeometryProxy) -> CGFloat {
+        ImageViewerDismiss.fade(dy: drag.height, height: max(proxy.size.height, 1))
+    }
+
+    /// Same rule as the image viewer: follow the finger; past 120 pt or flicked → slide out and fade,
+    /// otherwise spring back.
+    private func dismissDrag(_ translation: CGSize, velocity: CGPoint, ended: Bool, height: CGFloat) {
+        guard !closing, !showsSource else { return }
+        if !ended {
+            drag = translation
+        } else if ImageViewerDismiss.closes(dy: translation.height, velocityY: velocity.y) {
+            closing = true
+            withAnimation(.easeOut(duration: 0.2)) {
+                drag = CGSize(width: translation.width, height: max(translation.height, 0) + height)
+            } completion: {
+                var instant = Transaction()
+                instant.disablesAnimations = true
+                withTransaction(instant) { dismiss() }
+            }
+        } else {
+            withAnimation(.spring(duration: 0.3, bounce: 0.15)) { drag = .zero }
         }
     }
 
@@ -315,6 +350,10 @@ final class MermaidViewerWeb: NSObject, ObservableObject, UIScrollViewDelegate, 
     let webView: WKWebView
     var onZoom: ((CGFloat) -> Void)?
     var onTap: (() -> Void)?
+    /// Swipe down to close (same rule and feel as the image viewer, `ImageViewerDismiss`).
+    var onDismissDrag: ((CGSize, CGPoint, Bool) -> Void)?
+    var dismissEnabled = true
+    private let dismissPan = UIPanGestureRecognizer()
     private var loaded: CheckedContinuation<Void, Never>?
     private var isLoaded = false
     private var zoomObservation: NSKeyValueObservation?
@@ -344,6 +383,9 @@ final class MermaidViewerWeb: NSObject, ObservableObject, UIScrollViewDelegate, 
         tap.require(toFail: doubleTap)
         tap.delegate = self
         webView.addGestureRecognizer(tap)
+        dismissPan.addTarget(self, action: #selector(panned(_:)))
+        dismissPan.delegate = self
+        webView.addGestureRecognizer(dismissPan)
         if let url = MermaidRenderer.pageURL {
             webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
         }
@@ -365,6 +407,27 @@ final class MermaidViewerWeb: NSObject, ObservableObject, UIScrollViewDelegate, 
     }
 
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+
+    /// The swipe-down starts only at 1×, going down and at most 0.7× as far sideways.
+    func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+        guard g === dismissPan else { return true }
+        guard dismissEnabled, webView.scrollView.zoomScale <= 1.01 else { return false }
+        let velocity = dismissPan.velocity(in: webView)
+        return ImageViewerDismiss.claims(dx: velocity.x, dy: velocity.y)
+    }
+
+    @objc private func panned(_ gesture: UIPanGestureRecognizer) {
+        let translation = gesture.translation(in: webView.window)
+        let velocity = gesture.velocity(in: webView.window)
+        switch gesture.state {
+        case .changed:
+            onDismissDrag?(CGSize(width: translation.x, height: translation.y), velocity, false)
+        case .ended, .cancelled, .failed:
+            onDismissDrag?(CGSize(width: translation.x, height: translation.y), gesture.state == .ended ? velocity : .zero, true)
+        default:
+            break
+        }
+    }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         isLoaded = true

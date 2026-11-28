@@ -134,7 +134,12 @@ struct MermaidBlockView: View {
                 card
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { cardWidth = $0 }
+        // Whole points only: the width settled to sub-point jitter (305 ↔ 305.000…1) in a message with a
+        // diagram and a fallback, and every report re-laid the row out — a main-thread loop that
+        // froze the chat (Colo 6433 screenshots).
+        .onGeometryChange(for: CGFloat.self) { $0.size.width.rounded() } action: { width in
+            if abs(width - cardWidth) >= 1 { cardWidth = width }
+        }
         .task(id: taskKey) { await load() }
         .fullScreenCover(item: $viewer) { item in
             MermaidViewer(item: item)
@@ -247,11 +252,13 @@ struct MermaidBlockView: View {
         }
         .frame(height: height, alignment: .top)
         .frame(maxWidth: .infinity)
-        .overlay(alignment: .trailing) {
-            if image != nil, fit?.clipsRight == true {
-                LinearGradient(colors: [Color.raftCard.opacity(0), Color.raftCard], startPoint: .leading, endPoint: .trailing)
-                    .frame(width: 40)
-                    .allowsHitTesting(false)
+        // §21.5/§21.6: the clipped edges fade into the card (raftCard 0% → 100%). Done as a mask so
+        // the diagram itself fades out, whatever sits above it in the view tree.
+        .mask {
+            if image != nil, let fit, fit.isCapped {
+                MermaidCapMask(right: fit.clipsRight, bottom: fit.clipsBottom)
+            } else {
+                Rectangle()
             }
         }
         .overlay(alignment: .bottom) {
@@ -264,16 +271,7 @@ struct MermaidBlockView: View {
     /// §21.6: fade + "View full diagram".
     private func capOverlay(bottom: Bool) -> some View {
         ZStack(alignment: .bottom) {
-            if bottom {
-                LinearGradient(
-                    stops: [.init(color: Color.raftCard.opacity(0), location: 0), .init(color: Color.raftCard, location: 0.78)],
-                    startPoint: .top, endPoint: .bottom
-                )
-                .frame(height: 72)
-                .padding(.horizontal, -12)
-                .padding(.bottom, -12)
-                .allowsHitTesting(false)
-            }
+            Color.clear.frame(height: bottom ? 72 : 32)
             // Part of the card's button: a tap here is a tap on the card.
             Group {
                 HStack(spacing: 6) {
@@ -406,5 +404,31 @@ private struct MermaidCardPressStyle: ButtonStyle {
                         .allowsHitTesting(false)
                 }
             }
+    }
+}
+
+/// Fade mask for a capped diagram: the bottom 72 pt goes from fully visible to gone (gone from 78%
+/// on), the right 40 pt likewise when the diagram is clipped on the right.
+private struct MermaidCapMask: View {
+    let right: Bool
+    let bottom: Bool
+
+    var body: some View {
+        let fade = [Gradient.Stop(color: .black, location: 0), .init(color: .clear, location: 0.78)]
+        VStack(spacing: 0) {
+            Rectangle()
+            if bottom {
+                LinearGradient(stops: fade, startPoint: .top, endPoint: .bottom).frame(height: 72)
+            }
+        }
+        .mask {
+            HStack(spacing: 0) {
+                Rectangle()
+                if right {
+                    LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: 40)
+                }
+            }
+        }
     }
 }

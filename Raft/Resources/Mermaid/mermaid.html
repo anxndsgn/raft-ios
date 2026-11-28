@@ -13,24 +13,6 @@
   html.dark:not(.viewer) { background: #242422; }
   #stage { position: absolute; left: 0; top: 0; }
   #stage > svg { display: block; max-width: none !important; }
-  /* The spec's sticker CSS sets these tokens only under `.light .pele`; stickers keep them in
-     dark too (§21.3.2: brand fills, ink stroke, ink text), so dark gets the same values. */
-  .dark .pele {
-    --pele-fg-on-light: #141111;
-    --pele-fg-on-dark: #FAFAF7;
-    --pele-radius: 6px;
-    --pele-font: -apple-system, system-ui, sans-serif;
-    --pele-font-mono: "SpaceMono-Regular", "Space Mono", ui-monospace, monospace;
-    --pele-title-weight: 600;
-    --pele-heading-weight: 600;
-    --pele-series-1: #FFD440; --pele-series-2: #FF99C3; --pele-series-3: #27CCF3; --pele-series-4: #A9D877;
-    --pele-series-5: #BBAFE6; --pele-series-6: #F8A16F; --pele-series-7: #C0B9B1; --pele-series-8: #F97264;
-    --rs-ink: #141111;
-    --rs-text: #141111;
-    --rs-decision: #BBAFE6;
-    --rs-terminal: #FFD440;
-    --rs-note: #FFF0BD;
-  }
   /* §21.9: the viewer draws on raftCanvas. */
   .light.viewer .pele { --pele-bg: #FFFFFF; }
   .dark.viewer .pele { --pele-bg: #1B1B19; }
@@ -40,6 +22,10 @@
 <script>
 // One call does layout and draw (§21.2): returns size, type and counts; the SVG stays on the page
 // for the snapshot. Errors come back as {error:{code,line}}; the message is never shown.
+const RING_TARGETS =
+  ':is(.pele-flowchart, .pele-sequence, .pele-class, .pele-state, .pele-er) ' +
+  '.pele-node:not(.pele-shape-text):not(.pele-state-start):not(.pele-state-end) > :first-child:not(.rs-ring), ' +
+  '.pele-sequence .pele-note > rect:not(.rs-ring), .pele-sequence .pele-activation:not(.rs-ring)';
 window.raftRender = function (source, opts, theme, scale) {
   document.documentElement.className = theme;
   const stage = document.getElementById('stage');
@@ -59,6 +45,17 @@ window.raftRender = function (source, opts, theme, scale) {
     svg.style.width = (r.width * s) + 'px';
     svg.style.height = (r.height * s) + 'px';
   }
+  // §21.3.2 / CSS §5 (v2): dark die-cut ring = a stroked copy of each sticker shape placed
+  // right before it (no SVG filter: its square kernel breaks up when zoomed).
+  if (svg && /\bdark\b/.test(theme)) {
+    svg.querySelectorAll(RING_TARGETS).forEach(function (el) {
+      const r = el.cloneNode(false);
+      r.removeAttribute('id');
+      r.classList.add('rs-ring');
+      r.setAttribute('aria-hidden', 'true');
+      el.before(r);
+    });
+  }
   let count = 0;
   if (r.type === 'sequence') count = stage.querySelectorAll('.pele-actor:not(.pele-actor-footer)').length;
   else count = stage.querySelectorAll('.pele-node').length;
@@ -76,14 +73,6 @@ window.raftFrame = function () {
 </script>
 </head>
 <body>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <filter id="rafto-diecut" x="-20%" y="-20%" width="140%" height="140%">
-    <feMorphology in="SourceAlpha" operator="dilate" radius="1.5" result="grown"/>
-    <feFlood flood-color="#FAFAF7" flood-opacity="0.35"/>
-    <feComposite in2="grown" operator="in" result="ring"/>
-    <feMerge><feMergeNode in="ring"/><feMergeNode in="SourceGraphic"/></feMerge>
-  </filter>
-</svg>
 <div id="stage"></div>
 </body>
 </html>

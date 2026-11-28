@@ -37,7 +37,7 @@ final class MermaidRenderer: NSObject {
     private var failures: [String: MermaidFailure] = [:]
     private let directory: URL = {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        let dir = base.appendingPathComponent("Mermaid-v3", isDirectory: true)
+        let dir = base.appendingPathComponent("Mermaid-v4", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }()
