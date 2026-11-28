@@ -173,7 +173,30 @@ struct MermaidBlockView: View {
                 diagramArea
                     .padding(.top, 2)
                     .padding(.horizontal, 12)
-                    .padding(.bottom, 12)
+                    .padding(.bottom, wideBand ? 0 : 12)
+                    // §21.6: bottom 72 pt of the card fades to the card fill (solid from 78%), drawn
+                    // above the diagram so node strokes and dark rings are covered too.
+                    .overlay(alignment: .bottom) {
+                        if image != nil, fit?.clipsBottom == true {
+                            ZStack(alignment: .bottom) {
+                                VStack(spacing: 0) {
+                                    LinearGradient(stops: Self.capFadeStops, startPoint: .top, endPoint: .bottom)
+                                        .frame(height: 56)
+                                    Color.raftCard.frame(height: 46)
+                                }
+                                .allowsHitTesting(false)
+                                capsule.padding(.bottom, 6)
+                            }
+                        }
+                    }
+                if wideBand {
+                    // §21.5: wide but not tall: a 44 pt band under the diagram holds the capsule.
+                    ZStack {
+                        if image != nil { capsule }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 44)
+                }
             }
             .frame(maxWidth: .infinity)
             .background(Color.raftCard)
@@ -252,26 +275,44 @@ struct MermaidBlockView: View {
         }
         .frame(height: height, alignment: .top)
         .frame(maxWidth: .infinity)
-        // §21.5/§21.6: the clipped edges fade into the card (raftCard 0% → 100%). Done as a mask so
-        // the diagram itself fades out, whatever sits above it in the view tree.
-        .mask {
-            if image != nil, let fit, fit.isCapped {
-                MermaidCapMask(right: fit.clipsRight, bottom: fit.clipsBottom)
-            } else {
-                Rectangle()
-            }
-        }
-        .overlay(alignment: .bottom) {
-            if image != nil, fit?.isCapped == true {
-                capOverlay(bottom: fit?.clipsBottom == true)
+        // Nothing of the image may spill past the diagram area (an overflowing stroke left a 1 px
+        // seam just past the right fade).
+        .clipped()
+        // §21.5: right 40 pt fades into the card fill, above the diagram. The solid tail runs 2 pt
+        // past the edge so pixel rounding can't leave an unfaded column.
+        .overlay(alignment: .trailing) {
+            if image != nil, fit?.clipsRight == true {
+                HStack(spacing: 0) {
+                    // Solid for the last 6 pt: a node stroke 1 pt from the edge showed through the
+                    // ~97% end of a plain linear ramp as a faint 1 px line.
+                    LinearGradient(stops: [.init(color: Color.raftCard.opacity(0), location: 0),
+                                           .init(color: Color.raftCard, location: 0.85),
+                                           .init(color: Color.raftCard, location: 1)],
+                                   startPoint: .leading, endPoint: .trailing)
+                        .frame(width: 40)
+                    Color.raftCard.frame(width: 2)
+                }
+                .padding(.trailing, -2)
+                .allowsHitTesting(false)
             }
         }
     }
 
+    /// §21.6: top 56 pt of the cap fade, card fill 0% → 100% top to bottom, ease-in going up
+    /// from the solid 46 pt base (opacity = 1 − (1 − t)²).
+    private static let capFadeStops: [Gradient.Stop] = (0...8).map { i in
+        let t = Double(i) / 8
+        return .init(color: Color.raftCard.opacity(1 - (1 - t) * (1 - t)), location: t)
+    }
+
+    private var wideBand: Bool {
+        guard let fit else { return false }
+        return fit.clipsRight && !fit.clipsBottom
+    }
+
     /// §21.6: fade + "View full diagram".
-    private func capOverlay(bottom: Bool) -> some View {
-        ZStack(alignment: .bottom) {
-            Color.clear.frame(height: bottom ? 72 : 32)
+    private var capsule: some View {
+        ZStack {
             // Part of the card's button: a tap here is a tap on the card.
             Group {
                 HStack(spacing: 6) {
@@ -404,31 +445,5 @@ private struct MermaidCardPressStyle: ButtonStyle {
                         .allowsHitTesting(false)
                 }
             }
-    }
-}
-
-/// Fade mask for a capped diagram: the bottom 72 pt goes from fully visible to gone (gone from 78%
-/// on), the right 40 pt likewise when the diagram is clipped on the right.
-private struct MermaidCapMask: View {
-    let right: Bool
-    let bottom: Bool
-
-    var body: some View {
-        let fade = [Gradient.Stop(color: .black, location: 0), .init(color: .clear, location: 0.78)]
-        VStack(spacing: 0) {
-            Rectangle()
-            if bottom {
-                LinearGradient(stops: fade, startPoint: .top, endPoint: .bottom).frame(height: 72)
-            }
-        }
-        .mask {
-            HStack(spacing: 0) {
-                Rectangle()
-                if right {
-                    LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing)
-                        .frame(width: 40)
-                }
-            }
-        }
     }
 }
