@@ -283,7 +283,12 @@ struct MermaidBlockView: View {
         .overlay(alignment: .trailing) {
             if image != nil, fit?.clipsRight == true {
                 HStack(spacing: 0) {
-                    LinearGradient(colors: [Color.raftCard.opacity(0), Color.raftCard], startPoint: .leading, endPoint: .trailing)
+                    // Solid for the last 6 pt: a node stroke 1 pt from the edge showed through the
+                    // ~97% end of a plain linear ramp as a faint 1 px line.
+                    LinearGradient(stops: [.init(color: Color.raftCard.opacity(0), location: 0),
+                                           .init(color: Color.raftCard, location: 0.85),
+                                           .init(color: Color.raftCard, location: 1)],
+                                   startPoint: .leading, endPoint: .trailing)
                         .frame(width: 40)
                     Color.raftCard.frame(width: 2)
                 }
