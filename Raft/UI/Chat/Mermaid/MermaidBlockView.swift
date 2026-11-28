@@ -173,7 +173,31 @@ struct MermaidBlockView: View {
                 diagramArea
                     .padding(.top, 2)
                     .padding(.horizontal, 12)
-                    .padding(.bottom, 12)
+                    .padding(.bottom, wideBand ? 0 : 12)
+                    // §21.6: bottom 72 pt of the card fades to the card fill (solid from 78%), drawn
+                    // above the diagram so node strokes and dark rings are covered too.
+                    .overlay(alignment: .bottom) {
+                        if image != nil, fit?.clipsBottom == true {
+                            ZStack(alignment: .bottom) {
+                                LinearGradient(
+                                    stops: [.init(color: Color.raftCard.opacity(0), location: 0),
+                                            .init(color: Color.raftCard, location: 0.78),
+                                            .init(color: Color.raftCard, location: 1)],
+                                    startPoint: .top, endPoint: .bottom)
+                                    .frame(height: 72)
+                                    .allowsHitTesting(false)
+                                capsule.padding(.bottom, 12)
+                            }
+                        }
+                    }
+                if wideBand {
+                    // §21.5: wide but not tall: a 44 pt band under the diagram holds the capsule.
+                    ZStack {
+                        if image != nil { capsule }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 44)
+                }
             }
             .frame(maxWidth: .infinity)
             .background(Color.raftCard)
@@ -252,26 +276,24 @@ struct MermaidBlockView: View {
         }
         .frame(height: height, alignment: .top)
         .frame(maxWidth: .infinity)
-        // §21.5/§21.6: the clipped edges fade into the card (raftCard 0% → 100%). Done as a mask so
-        // the diagram itself fades out, whatever sits above it in the view tree.
-        .mask {
-            if image != nil, let fit, fit.isCapped {
-                MermaidCapMask(right: fit.clipsRight, bottom: fit.clipsBottom)
-            } else {
-                Rectangle()
-            }
-        }
-        .overlay(alignment: .bottom) {
-            if image != nil, fit?.isCapped == true {
-                capOverlay(bottom: fit?.clipsBottom == true)
+        // §21.5: right 40 pt fades into the card fill, above the diagram.
+        .overlay(alignment: .trailing) {
+            if image != nil, fit?.clipsRight == true {
+                LinearGradient(colors: [Color.raftCard.opacity(0), Color.raftCard], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: 40)
+                    .allowsHitTesting(false)
             }
         }
     }
 
+    private var wideBand: Bool {
+        guard let fit else { return false }
+        return fit.clipsRight && !fit.clipsBottom
+    }
+
     /// §21.6: fade + "View full diagram".
-    private func capOverlay(bottom: Bool) -> some View {
-        ZStack(alignment: .bottom) {
-            Color.clear.frame(height: bottom ? 72 : 32)
+    private var capsule: some View {
+        ZStack {
             // Part of the card's button: a tap here is a tap on the card.
             Group {
                 HStack(spacing: 6) {
@@ -404,31 +426,5 @@ private struct MermaidCardPressStyle: ButtonStyle {
                         .allowsHitTesting(false)
                 }
             }
-    }
-}
-
-/// Fade mask for a capped diagram: the bottom 72 pt goes from fully visible to gone (gone from 78%
-/// on), the right 40 pt likewise when the diagram is clipped on the right.
-private struct MermaidCapMask: View {
-    let right: Bool
-    let bottom: Bool
-
-    var body: some View {
-        let fade = [Gradient.Stop(color: .black, location: 0), .init(color: .clear, location: 0.78)]
-        VStack(spacing: 0) {
-            Rectangle()
-            if bottom {
-                LinearGradient(stops: fade, startPoint: .top, endPoint: .bottom).frame(height: 72)
-            }
-        }
-        .mask {
-            HStack(spacing: 0) {
-                Rectangle()
-                if right {
-                    LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing)
-                        .frame(width: 40)
-                }
-            }
-        }
     }
 }
