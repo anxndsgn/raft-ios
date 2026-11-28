@@ -775,6 +775,24 @@
         }
       }
     },
+    "activity_action_unfollow_artifact" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unfollow"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消关注"
+          }
+        }
+      }
+    },
     "activity_filter_all" : {
       "comment" : "gen-strings: Raft/UI/Activity/ActivityView.swift:133",
       "extractionState" : "manual",
@@ -789,6 +807,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "全部"
+          }
+        }
+      }
+    },
+    "activity_filter_artifacts" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Artifacts"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Artifacts"
           }
         }
       }
@@ -951,6 +987,2457 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未读"
+          }
+        }
+      }
+    },
+    "activity_unfollowed_artifact" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unfollowed %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已取消关注 %1$@"
+          }
+        }
+      }
+    },
+    "artifacts_activity_comment_reopened" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ reopened a comment"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 重新打开了一条评论"
+          }
+        }
+      }
+    },
+    "artifacts_activity_comment_resolved" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ resolved a comment"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 解决了一条评论"
+          }
+        }
+      }
+    },
+    "artifacts_activity_commented" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ commented"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 发表了评论"
+          }
+        }
+      }
+    },
+    "artifacts_activity_deleted" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ deleted it"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 删除了它"
+          }
+        }
+      }
+    },
+    "artifacts_activity_deleted_comment" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ deleted a comment"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 删除了评论"
+          }
+        }
+      }
+    },
+    "artifacts_activity_edited_comment" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ edited a comment"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 编辑了评论"
+          }
+        }
+      }
+    },
+    "artifacts_activity_mentioned_you" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ mentioned you"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 提到了你"
+          }
+        }
+      }
+    },
+    "artifacts_activity_moved" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ moved it"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 移动了它"
+          }
+        }
+      }
+    },
+    "artifacts_activity_published" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ published a new version"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 发布了新版本"
+          }
+        }
+      }
+    },
+    "artifacts_activity_published_version" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ published v%2$d"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 发布了 v%2$d"
+          }
+        }
+      }
+    },
+    "artifacts_activity_published_version_since_settled" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ published v%2$d, a new version since it was settled"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 发布了 v%2$d，定稿后又有新版本"
+          }
+        }
+      }
+    },
+    "artifacts_activity_renamed" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ renamed it"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 重命名了它"
+          }
+        }
+      }
+    },
+    "artifacts_activity_reviewed" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ submitted a review"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 提交了审阅"
+          }
+        }
+      }
+    },
+    "artifacts_activity_settled" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ settled it"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 标为定稿"
+          }
+        }
+      }
+    },
+    "artifacts_activity_someone" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Someone"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有人"
+          }
+        }
+      }
+    },
+    "artifacts_activity_unsettled" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ unsettled it"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 取消定稿"
+          }
+        }
+      }
+    },
+    "artifacts_activity_untitled" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Untitled Artifact"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未命名的 Artifact"
+          }
+        }
+      }
+    },
+    "artifacts_activity_updated" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ updated it"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 更新了它"
+          }
+        }
+      }
+    },
+    "artifacts_app_name" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Artifacts"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Artifacts"
+          }
+        }
+      }
+    },
+    "artifacts_card_comments" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 comment"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$d comments"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$d 条评论"
+          }
+        }
+      }
+    },
+    "artifacts_card_deleted" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deleted"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已删除"
+          }
+        }
+      }
+    },
+    "artifacts_card_deleted_at" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deleted %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除于 %1$@"
+          }
+        }
+      }
+    },
+    "artifacts_card_deleted_by" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deleted by %1$@ %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 删除于 %2$@"
+          }
+        }
+      }
+    },
+    "artifacts_card_deleted_by_name" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deleted by %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 删除"
+          }
+        }
+      }
+    },
+    "artifacts_card_excerpt_diagram" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diagram"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "图表"
+          }
+        }
+      }
+    },
+    "artifacts_card_excerpt_image" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Image"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "图片"
+          }
+        }
+      }
+    },
+    "artifacts_card_excerpt_image_named" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Image: %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "图片：%1$@"
+          }
+        }
+      }
+    },
+    "artifacts_card_excerpt_images" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 image"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$d images"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$d 张图片"
+          }
+        }
+      }
+    },
+    "artifacts_card_latest_is" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Latest is v%1$d"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最新是 v%1$d"
+          }
+        }
+      }
+    },
+    "artifacts_card_loading" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading Artifact"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在加载 Artifact"
+          }
+        }
+      }
+    },
+    "artifacts_card_new_comments" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$d new comment since you last looked"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$d new comments since you last looked"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次查看后有 %1$d 条新评论"
+          }
+        }
+      }
+    },
+    "artifacts_card_new_version_label" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New version since you last looked"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次查看后有新版本"
+          }
+        }
+      }
+    },
+    "artifacts_card_version" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "v%1$d"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "v%1$d"
+          }
+        }
+      }
+    },
+    "artifacts_card_version_behind" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "v%1$d · latest v%2$d"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "v%1$d · 最新 v%2$d"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_agent_tag" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_author_applied" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Author: %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "作者：%1$@"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_author_assistant_of" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@’s assistant"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 的助理"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_author_clear" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear author"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除作者筛选"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_author_failed" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load authors."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法加载作者。"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_author_for_person" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "for %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "替 %1$@ 做的"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_author_for_you" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "for you"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "替你做的"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_author_label" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Author"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "作者"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_author_no_match" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No one found"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有找到"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_author_search_placeholder" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search people or agents"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索成员或 Agent"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_author_unknown" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Someone"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有人"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_author_you" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_author_your_assistant" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your assistant"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的助理"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_clear_all" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear search and filter"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除搜索和筛选"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_clear_filters" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear all"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除全部"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_clear_search" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear search"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除搜索"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_comment_badge_new" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$d · %2$d new"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$d · %2$d 新"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_comment_badge_new_label" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@, %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@，%2$@"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_conversation_applied" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conversation: %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对话：%1$@"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_conversation_clear" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear conversation"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除对话筛选"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_conversation_failed" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load conversations."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法加载对话。"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_conversation_group" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Channels & DMs"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "频道和私信"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_conversation_label" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "By conversation"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按对话"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_conversation_no_match" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No conversations found"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有找到对话"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_conversation_search_placeholder" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search channels and DMs"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索频道和私信"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_count" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$d Artifact"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$d Artifacts"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$d 个 Artifact"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_count_filtered" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$d of %#@artifacts@"
+          },
+          "substitutions" : {
+            "artifacts" : {
+              "argNum" : 2,
+              "formatSpecifier" : "d",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg Artifact"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg Artifacts"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$d / 共 %2$d 个 Artifact"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_empty_filtered_title" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Artifacts here"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这里没有 Artifact"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_empty_relevant_title" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing here involves you yet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还没有与你相关的 Artifact"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_empty_settled_title" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No settled Artifacts"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有已定稿的 Artifact"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_empty_title" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Artifacts yet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还没有 Artifact"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_empty_unsettled_title" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No unsettled Artifacts"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有未定稿的 Artifact"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_failed_title" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load Artifacts"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法加载 Artifacts"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_group_earlier" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Earlier"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更早"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_group_for_you" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "For you"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找你的"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_group_last_week" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last week"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上周"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_group_this_week" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This week"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本周"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_group_today" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Today"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_group_weekday_date" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@, %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@ %1$@"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_group_yesterday" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yesterday"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "昨天"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_layout_a11y" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Layout"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "视图"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_mentioned" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mentions you"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提到你"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_more_failed" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load more. Try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法加载更多，请重试。"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_new_comments" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$d new comment"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$d new comments"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$d 条新评论"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_new_version" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updated"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有更新"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_no_results" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Artifacts match your search"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有符合搜索的 Artifact"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_off_title" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Artifacts aren’t on for this server"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个服务器没有开启 Artifacts"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_public_badge" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Public"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "公开"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_public_from_another_server" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Public · from another server"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "公开 · 来自其他服务器"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_relevant" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Relevant to me"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "与我相关"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_scope_server_named" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Everyone in %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 的所有人"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_search_label" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search Artifacts by title"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按标题搜索 Artifact"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_search_placeholder" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search titles"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索标题"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_search_results_count" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$d result"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$d results"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$d 个结果"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_see_all" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See all"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看全部"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_settled_dimmed_action" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_settled_dimmed_note" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$d settled shown dimmed · %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已灰显 %1$d 个已定稿 · %2$@"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_settled_hidden_action" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_settled_hidden_note" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$d settled hidden · %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已隐藏 %1$d 个已定稿 · %2$@"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_show_more" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Load more"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加载更多"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_show_settled" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show settled"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示已定稿"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_sort_label" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sort: %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "排序：%1$@"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_sort_opened" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recently opened"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近打开"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_sort_updated" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recently updated"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近更新"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_status_all" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_status_label" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Status: %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "状态：%1$@"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_status_settled" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Settled"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已定稿"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_status_unsettled" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unsettled"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未定稿"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_tile_opened" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opened %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开于 %1$@"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_tile_updated" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updated %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新于 %1$@"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_view_grid" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grid"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网格"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_view_label" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Layout"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "视图"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_view_list" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "List"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "列表"
+          }
+        }
+      }
+    },
+    "artifacts_dashboard_who_title" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Who can see it"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "谁能看"
+          }
+        }
+      }
+    },
+    "artifacts_follow_failed" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t change whether you follow this Artifact. Try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法更改关注状态，请重试。"
+          }
+        }
+      }
+    },
+    "artifacts_follow_undo" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undo"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "撤销"
+          }
+        }
+      }
+    },
+    "artifacts_follow_unfollowed" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unfollowed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已取消关注"
+          }
+        }
+      }
+    },
+    "artifacts_home_dm" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Direct message with %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "与 %1$@ 的私信"
+          }
+        }
+      }
+    },
+    "artifacts_menu_copy_link" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy link"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制链接"
+          }
+        }
+      }
+    },
+    "artifacts_menu_follow" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Follow"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关注"
+          }
+        }
+      }
+    },
+    "artifacts_menu_link_copied" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link copied."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "链接已复制。"
+          }
+        }
+      }
+    },
+    "artifacts_menu_unfollow" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unfollow"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消关注"
+          }
+        }
+      }
+    },
+    "artifacts_scope_public" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anyone with the link"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "知道链接的任何人"
+          }
+        }
+      }
+    },
+    "artifacts_scope_server" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Whole server"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "整个服务器"
+          }
+        }
+      }
+    },
+    "artifacts_scope_shared_channel" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shared channel"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共享频道"
+          }
+        }
+      }
+    },
+    "artifacts_settled_failed" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t change whether it’s settled. Try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法更改定稿状态，请重试。"
+          }
+        }
+      }
+    },
+    "artifacts_settled_forbidden" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only people who can comment on it can settle or unsettle it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只有能评论的人才能标为定稿或取消定稿。"
+          }
+        }
+      }
+    },
+    "artifacts_settled_line" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ settled it on %2$@ (v%3$d)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 在 %2$@ 标为定稿（v%3$d）"
+          }
+        }
+      }
+    },
+    "artifacts_settled_settle" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Settle"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标为定稿"
+          }
+        }
+      }
+    },
+    "artifacts_settled_tag" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Settled"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已定稿"
+          }
+        }
+      }
+    },
+    "artifacts_settled_tag_detail" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ": %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "：%1$@"
+          }
+        }
+      }
+    },
+    "artifacts_settled_unsettle" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unsettle"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消定稿"
+          }
+        }
+      }
+    },
+    "artifacts_viewer_getting_page" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Getting the page"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在获取页面"
+          }
+        }
+      }
+    },
+    "artifacts_viewer_more" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "More actions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更多操作"
+          }
+        }
+      }
+    },
+    "artifacts_viewer_unavailable_body" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It doesn’t exist, or you don’t have access to it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它不存在，或者你没有权限查看。"
+          }
+        }
+      }
+    },
+    "artifacts_viewer_unavailable_title" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can’t open this Artifact"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法打开这个 Artifact"
           }
         }
       }
@@ -1333,6 +3820,24 @@
         }
       }
     },
+    "common_open" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开"
+          }
+        }
+      }
+    },
     "common_open_settings" : {
       "comment" : "gen-strings: Raft/UI/ImageViewer/ImageViewerView.swift:139",
       "extractionState" : "manual",
@@ -1455,6 +3960,186 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "复制文本"
+          }
+        }
+      }
+    },
+    "file_preview_action_open" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开"
+          }
+        }
+      }
+    },
+    "file_preview_desktop_mode_off" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desktop mode"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "桌面模式"
+          }
+        }
+      }
+    },
+    "file_preview_download_already_saved" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Already downloaded"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已下载过"
+          }
+        }
+      }
+    },
+    "file_preview_download_failed" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t download file. Try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法下载文件，请重试。"
+          }
+        }
+      }
+    },
+    "file_preview_download_stopped" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download stopped"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载已停止"
+          }
+        }
+      }
+    },
+    "file_preview_error_no_app" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No app can open this file."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有应用可以打开此文件。"
+          }
+        }
+      }
+    },
+    "file_preview_error_open_attachment" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t open file."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法打开文件。"
+          }
+        }
+      }
+    },
+    "file_preview_error_storage_unavailable" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Storage unavailable."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "存储空间不可用。"
+          }
+        }
+      }
+    },
+    "file_preview_export_saved" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved to Files"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保存到「文件」"
+          }
+        }
+      }
+    },
+    "file_preview_private_download_saved" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloaded"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载完成"
           }
         }
       }
@@ -1657,6 +4342,24 @@
         }
       }
     },
+    "inbox_empty_artifacts_detail" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comment on an Artifact or follow it, and its new comments and versions show up here."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "评论或关注一个 Artifact 后，它的新评论和新版本会显示在这里。"
+          }
+        }
+      }
+    },
     "inbox_empty_mentions_detail" : {
       "comment" : "gen-strings: Raft/UI/Activity/ActivityView.swift:191",
       "extractionState" : "manual",
@@ -1707,6 +4410,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法加载动态"
+          }
+        }
+      }
+    },
+    "inbox_state_no_artifacts" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Artifacts here"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这里没有 Artifact"
           }
         }
       }
@@ -3655,6 +6376,257 @@
         }
       }
     },
+    "ios_artifact_card_open_comments_hint_a11y" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens comments"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开评论"
+          }
+        }
+      }
+    },
+    "ios_artifact_card_open_hint_a11y" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens this Artifact"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开此 Artifact"
+          }
+        }
+      }
+    },
+    "ios_artifact_card_unfollowed_a11y" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not following"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未关注"
+          }
+        }
+      }
+    },
+    "ios_artifact_home_clear_filters_hint_a11y" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clears all filters"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除全部筛选"
+          }
+        }
+      }
+    },
+    "ios_artifact_home_filter_hint_a11y" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens filter options"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开筛选选项"
+          }
+        }
+      }
+    },
+    "ios_artifact_home_for_you_collapse_a11y" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collapse %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收起 %1$@"
+          }
+        }
+      }
+    },
+    "ios_artifact_home_for_you_expand_a11y" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expand %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "展开 %1$@"
+          }
+        }
+      }
+    },
+    "ios_artifact_home_layout_switch_hint_a11y" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens layout options"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开视图选项"
+          }
+        }
+      }
+    },
+    "ios_artifact_home_relevant_hint_a11y" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows only Artifacts involving you"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅显示与你相关的 Artifact"
+          }
+        }
+      }
+    },
+    "ios_artifact_settled_bar_hide_hint_a11y" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hides settled Artifacts"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏已定稿的 Artifact"
+          }
+        }
+      }
+    },
+    "ios_artifact_settled_bar_show_hint_a11y" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows settled Artifacts"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示已定稿的 Artifact"
+          }
+        }
+      }
+    },
+    "ios_artifact_viewer_desktop_mode_on" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mobile mode"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手机模式"
+          }
+        }
+      }
+    },
+    "ios_artifact_viewer_loading_a11y" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading Artifact"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在加载 Artifact"
+          }
+        }
+      }
+    },
+    "ios_artifact_viewer_more_hint_a11y" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens more actions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开更多操作"
+          }
+        }
+      }
+    },
     "ios_attach_camera" : {
       "comment" : "gen-strings: Raft/UI/Chat/Composer.swift:658",
       "extractionState" : "manual",
@@ -4243,6 +7215,24 @@
         }
       }
     },
+    "ios_chat_more_artifacts" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Artifacts"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Artifacts"
+          }
+        }
+      }
+    },
     "ios_chat_more_profile" : {
       "comment" : "gen-strings: Raft/UI/Chat/ChatMoreMenu.swift:40",
       "extractionState" : "manual",
@@ -4347,6 +7337,78 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "上传失败"
+          }
+        }
+      }
+    },
+    "ios_conv_artifacts_empty_detail" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Artifacts created or shared here will show up in this list."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在这里创建或分享的 Artifact 会显示在这个列表里。"
+          }
+        }
+      }
+    },
+    "ios_conv_artifacts_empty_title" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Artifacts in this conversation"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个对话里还没有 Artifact"
+          }
+        }
+      }
+    },
+    "ios_conv_artifacts_load_failed" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load Artifacts."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法加载 Artifacts。"
+          }
+        }
+      }
+    },
+    "ios_conv_artifacts_title" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Artifacts"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Artifacts"
           }
         }
       }
@@ -6499,24 +9561,6 @@
         }
       }
     },
-    "ios_tab_more" : {
-      "comment" : "gen-strings: Raft/UI/Tabs/MainTabView.swift:147",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "More"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "更多"
-          }
-        }
-      }
-    },
     "ios_tab_last_slot_hint_selected_a11y" : {
       "comment" : "gen-strings: Raft/UI/Tabs/MainTabView.swift:156",
       "extractionState" : "manual",
@@ -6567,6 +9611,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "切换页面"
+          }
+        }
+      }
+    },
+    "ios_tab_more" : {
+      "comment" : "gen-strings: Raft/UI/Tabs/MainTabView.swift:147",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "More"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更多"
           }
         }
       }
@@ -11121,6 +14183,42 @@
         }
       }
     },
+    "settings_webview_error_body" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check your connection and try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请检查网络连接后重试。"
+          }
+        }
+      }
+    },
+    "settings_webview_error_title" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load this page"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法加载此页面"
+          }
+        }
+      }
+    },
     "tab_activity" : {
       "comment" : "gen-strings: Raft/UI/Activity/ActivityView.swift:30, Raft/UI/Activity/ActivityView.swift:101, Raft/UI/Activity/ActivityView.swift:125",
       "extractionState" : "manual",
@@ -11693,6 +14791,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法收藏消息"
+          }
+        }
+      }
+    },
+    "thread_files_artifacts_show_more" : {
+      "comment" : "artifacts-copy.md (v1)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show more Artifacts"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示更多 Artifact"
           }
         }
       }

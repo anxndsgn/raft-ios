@@ -221,7 +221,12 @@ struct ActivityView: View {
         // button: no press highlight, nothing that looks tappable.
         return Group {
             if let route {
-                Button { model.push(route) } label: { label }
+                Button {
+                    if item.isArtifactObject {
+                        Task { try? await workspace.markArtifactActivityRead(item: item) }
+                    }
+                    model.push(route)
+                } label: { label }
                     .buttonStyle(RowButtonStyle())
             } else {
                 label
@@ -242,12 +247,23 @@ struct ActivityView: View {
             .tint(Color(hex: 0x2F7FD8))
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            Button {
-                Task { await mute(item) }
-            } label: {
-                Label(L10n.t("activity_action_mute_activity", "Mute Activity"), systemImage: "bell.slash")
+            if item.isArtifactObject {
+                if item.isFollowing != false {
+                    Button {
+                        Task { await unfollowArtifact(item) }
+                    } label: {
+                        Label(L10n.t("activity_action_unfollow_artifact", "Unfollow"), systemImage: "bell.slash")
+                    }
+                    .tint(Color(hex: 0x6E6A66))
+                }
+            } else {
+                Button {
+                    Task { await mute(item) }
+                } label: {
+                    Label(L10n.t("activity_action_mute_activity", "Mute Activity"), systemImage: "bell.slash")
+                }
+                .tint(Color(hex: 0x6E6A66))
             }
-            .tint(Color(hex: 0x6E6A66))
         }
         .accessibilityIdentifier("activity-row-\(item.id)")
     }
@@ -268,6 +284,21 @@ struct ActivityView: View {
     }
 
     private func persona(for item: InboxItem) -> Persona {
+        if item.isArtifactObject {
+            let actorType = item.latestEvent?.actorType ?? item.senderType
+            let actorId = item.latestEvent?.actorId ?? item.senderId
+            let actorAvatar = item.latestEvent?.actorAvatarUrl ?? item.senderAvatarUrl
+            if actorType == "system" || actorId == "system" {
+                return .system(name: ActivityRow.senderName(item))
+            }
+            let type = actorType == "agent" ? "agent" : "user"
+            return workspace.directory.persona(
+                type: type,
+                id: actorId ?? item.id,
+                name: ActivityRow.senderName(item),
+                avatarURL: actorAvatar
+            )
+        }
         if ActivityRow.isSystemSender(item) { return .system(name: ActivityRow.senderName(item)) }
         let type = item.senderType == "agent" ? "agent" : "user"
         return workspace.directory.persona(type: type, id: item.senderId ?? item.id, name: ActivityRow.senderName(item), avatarURL: item.senderAvatarUrl)
@@ -277,7 +308,16 @@ struct ActivityView: View {
     private var avatarNeeds: AvatarNeeds {
         var needs = AvatarNeeds()
         for item in store.items where !ActivityRow.isSystemSender(item) {
-            needs.add(type: item.senderType ?? "user", id: item.senderId, avatarURL: item.senderAvatarUrl)
+            if item.isArtifactObject {
+                let actorType = item.latestEvent?.actorType ?? item.senderType ?? "user"
+                let actorId = item.latestEvent?.actorId ?? item.senderId
+                let actorAvatar = item.latestEvent?.actorAvatarUrl ?? item.senderAvatarUrl
+                if actorType != "system" && actorId != "system" {
+                    needs.add(type: actorType, id: actorId, avatarURL: actorAvatar)
+                }
+            } else {
+                needs.add(type: item.senderType ?? "user", id: item.senderId, avatarURL: item.senderAvatarUrl)
+            }
         }
         return needs
     }
@@ -294,9 +334,25 @@ struct ActivityView: View {
 
     private func setRead(_ item: InboxItem, read: Bool) async {
         do {
-            try await workspace.setActivityRow(item, read: read) { change in withAnimation(.smooth(duration: 0.25)) { change() } }
+            if item.isArtifactObject {
+                if read {
+                    try await workspace.markArtifactActivityDone(item: item)
+                } else {
+                    try await workspace.markArtifactActivityUndone(item: item)
+                }
+            } else {
+                try await workspace.setActivityRow(item, read: read) { change in withAnimation(.smooth(duration: 0.25)) { change() } }
+            }
         } catch {
             model.showToast(ErrorText.describe(error))
+        }
+    }
+
+    private func unfollowArtifact(_ item: InboxItem) async {
+        let ok = await workspace.unfollowArtifactFromActivity(item: item)
+        if ok {
+            let title = ActivityRow.artifactDisplayTitle(for: item)
+            model.showToast(L10n.f("activity_unfollowed_artifact", "Unfollowed %1$@", title))
         }
     }
 
@@ -337,6 +393,7 @@ enum ActivityBadge {
     case mention
     case thread
     case directMessage
+    case artifact
 }
 
 /// The Activity row layout (§3-17), shared with Saved.
@@ -417,6 +474,7 @@ struct ActivityRowLayout<Title: View>: View {
         case .mention: (.raftYellow, "at")
         case .thread: (.raftCyanSoft, "bubble.left.and.bubble.right")
         case .directMessage: (.raftPink, "text.bubble.fill")
+        case .artifact: (.raftOrange, "doc.richtext")
         }
         let shape = RoundedRectangle(cornerRadius: 4, style: .continuous)
         return shape.fill(fill)
@@ -446,6 +504,12 @@ struct ActivityRow: View {
     private var unread: Bool { item.unreadCount > 0 }
 
     private var badge: ActivityBadge? {
+        if item.isArtifactObject {
+            if item.hasMention || item.latestEvent?.kind.lowercased().contains("mention") == true {
+                return .mention
+            }
+            return .artifact
+        }
         if item.hasMention { return .mention }
         if item.isSubConversation { return .thread }
         if item.kind == "dm" { return .directMessage }
@@ -453,6 +517,9 @@ struct ActivityRow: View {
     }
 
     private var titleFormat: String {
+        if item.isArtifactObject {
+            return Self.artifactTitleFormat(for: item)
+        }
         if item.hasMention { return L10n.t("push_preview_sender_only_mention", "%1$@ mentioned you") }
         if item.isSubConversation { return L10n.t("ios_activity_replied_thread", "%1$@ replied to a thread") }
         if item.kind == "dm" {
@@ -465,14 +532,21 @@ struct ActivityRow: View {
     }
 
     private var isMine: Bool {
-        guard let sender = item.senderId, !sender.isEmpty, !Self.isSystemSender(item) else { return false }
-        return sender == currentUserId && item.senderType != "agent"
+        let sender = item.isArtifactObject ? (item.latestEvent?.actorId ?? item.senderId) : item.senderId
+        let senderType = item.isArtifactObject ? (item.latestEvent?.actorType ?? item.senderType) : item.senderType
+        guard let sender, !sender.isEmpty, !Self.isSystemSender(item) else { return false }
+        return sender == currentUserId && senderType != "agent"
     }
 
     /// Server notices: `senderType` "system", or (channel, DM and task broadcasts) a "user"
     /// sender whose id is "system". The web client reads both the same way.
     static func isSystemSender(_ item: InboxItem) -> Bool {
-        item.senderType == "system" || item.senderId == "system"
+        if item.isArtifactObject {
+            let type = item.latestEvent?.actorType ?? item.senderType
+            let id = item.latestEvent?.actorId ?? item.senderId
+            return type == "system" || id == "system"
+        }
+        return item.senderType == "system" || item.senderId == "system"
     }
 
     private var name: String {
@@ -485,13 +559,129 @@ struct ActivityRow: View {
     /// any, is English), an unnamed sender is "Someone".
     static func senderName(_ item: InboxItem) -> String {
         if isSystemSender(item) { return L10n.t("ios_activity_system_sender", "System") }
+        if item.isArtifactObject {
+            if let display = item.latestEvent?.actorDisplayName, !display.isEmpty { return display }
+            if let raw = item.latestEvent?.actorName, !raw.isEmpty { return raw }
+            if let name = item.senderName, !name.isEmpty { return name }
+            return L10n.t("artifacts_activity_someone", "Someone")
+        }
         if let name = item.senderName, !name.isEmpty { return name }
         return L10n.t("ios_activity_someone", "Someone")
+    }
+
+    static func artifactDisplayTitle(for item: InboxItem) -> String {
+        let raw = item.artifactSummary?.title ?? item.objectPreview?.title ?? item.title
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? L10n.t("artifacts_activity_untitled", "Untitled Artifact") : trimmed
+    }
+
+    private static func artifactTitleFormat(for item: InboxItem) -> String {
+        let rawKind = item.latestEvent?.kind.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        if item.hasMention || rawKind == "mention" || rawKind == "mentioned" {
+            return L10n.t("artifacts_activity_mentioned_you", "%1$@ mentioned you")
+        }
+        switch item.latestEvent?.verb ?? .updated {
+        case .comment:
+            return L10n.t("artifacts_activity_commented", "%1$@ commented")
+        case .commentEdited:
+            return L10n.t("artifacts_activity_edited_comment", "%1$@ edited a comment")
+        case .commentDeleted:
+            return L10n.t("artifacts_activity_deleted_comment", "%1$@ deleted a comment")
+        case .commentResolved:
+            return L10n.t("artifacts_activity_comment_resolved", "%1$@ resolved a comment")
+        case .commentReopened:
+            return L10n.t("artifacts_activity_comment_reopened", "%1$@ reopened a comment")
+        case .review:
+            return L10n.t("artifacts_activity_reviewed", "%1$@ submitted a review")
+        case .version:
+            let version = item.latestEvent?.version
+                ?? item.objectTarget?.version
+                ?? item.artifactSummary?.latestVersion
+                ?? item.artifactSummary?.version
+            let wasSettled = item.artifactSummary?.reopened != nil
+            if let version {
+                if wasSettled {
+                    return L10n.t(
+                        "artifacts_activity_published_version_since_settled",
+                        "%1$@ published v%2$d, a new version since it was settled"
+                    ).replacingOccurrences(of: "%2$d", with: "\(version)")
+                }
+                return L10n.t(
+                    "artifacts_activity_published_version",
+                    "%1$@ published v%2$d"
+                ).replacingOccurrences(of: "%2$d", with: "\(version)")
+            }
+            return L10n.t("artifacts_activity_published", "%1$@ published a new version")
+        case .renamed:
+            return L10n.t("artifacts_activity_renamed", "%1$@ renamed it")
+        case .moved:
+            return L10n.t("artifacts_activity_moved", "%1$@ moved it")
+        case .deleted:
+            return L10n.t("artifacts_activity_deleted", "%1$@ deleted it")
+        case .settled:
+            return L10n.t("artifacts_activity_settled", "%1$@ settled it")
+        case .unsettled:
+            return L10n.t("artifacts_activity_unsettled", "%1$@ unsettled it")
+        case .updated:
+            return L10n.t("artifacts_activity_updated", "%1$@ updated it")
+        }
+    }
+
+    private static func artifactLocation(for item: InboxItem) -> String {
+        let title = artifactDisplayTitle(for: item)
+        let homeLabel: String? = {
+            if let home = item.objectHome {
+                switch home.kind.lowercased() {
+                case "conversation":
+                    if home.conversationType == "dm" {
+                        if let peer = home.peerDisplayName, !peer.isEmpty {
+                            return L10n.f("artifacts_home_dm", "Direct message with %1$@", peer)
+                        }
+                        return L10n.t("thread_direct_message_title", "Direct message")
+                    }
+                    if let name = home.conversationName, !name.isEmpty {
+                        return "#\(name)"
+                    }
+                    return nil
+                case "public":
+                    return L10n.t("artifacts_scope_public", "Anyone with the link")
+                case "server":
+                    return L10n.t("artifacts_scope_server", "Whole server")
+                default:
+                    return nil
+                }
+            }
+            if let home = item.artifactSummary?.home {
+                switch home.kind {
+                case .conversation:
+                    if let conv = home.conversation {
+                        if conv.type == "dm" {
+                            if let peer = conv.peerDisplayName, !peer.isEmpty {
+                                return L10n.f("artifacts_home_dm", "Direct message with %1$@", peer)
+                            }
+                            return L10n.t("thread_direct_message_title", "Direct message")
+                        }
+                        if !conv.name.isEmpty { return "#\(conv.name)" }
+                    }
+                    return nil
+                case .public:
+                    return L10n.t("artifacts_scope_public", "Anyone with the link")
+                case .server:
+                    return L10n.t("artifacts_scope_server", "Whole server")
+                }
+            }
+            return nil
+        }()
+        guard let homeLabel, !homeLabel.isEmpty else { return title }
+        return "\(title) · \(homeLabel)"
     }
 
     /// Where it happened: the channel or DM, and for a thread or task its root, unless the
     /// preview line already says the same (a task notice's preview is the task's title).
     private var location: String {
+        if item.isArtifactObject {
+            return Self.artifactLocation(for: item)
+        }
         let dm = selfDMTitle ?? L10n.t("thread_direct_message_title", "Direct message")
         if item.isSubConversation {
             let parent = item.parentChannelType == "dm" ? dm : "#\(item.parentChannelName ?? "")"
@@ -524,12 +714,20 @@ struct ActivityRow: View {
 
     /// Set for a server notice: its own title and preview, read from the notice text.
     private var notice: SystemNotice? {
-        Self.isSystemSender(item) ? SystemNotice.parse(item.preview) : nil
+        guard !item.isArtifactObject else { return nil }
+        return Self.isSystemSender(item) ? SystemNotice.parse(item.preview) : nil
     }
 
     /// A task notice's preview is the task's title: the row's own field when the server sent it
     /// (never cut short), else the title read from the notice.
     private var previewText: String {
+        if item.isArtifactObject {
+            if let text = item.objectPreview?.text {
+                let cleaned = PlainText.preview(text)
+                if !cleaned.isEmpty { return cleaned }
+            }
+            return PlainText.preview(item.preview)
+        }
         if let notice {
             if case .taskStatus = notice, let title = item.taskTitle.map({ PlainText.preview($0) }), !title.isEmpty { return title }
             return notice.preview

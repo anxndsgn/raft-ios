@@ -38,7 +38,13 @@ final class Workspace {
     let taskStore: TaskStore
     /// The Agents page and agent pages (§16).
     let agents: AgentsStore
+    /// Artifacts feature flags, batch summary cache, image cache, and Home dashboard (§17).
+    let artifactFlags: ArtifactFeatureFlagStore
+    let artifactSummaries: ArtifactSummaryStore
+    let artifactImages: ArtifactImageStore
+    let artifactsHome: ArtifactsHomeStore
     @ObservationIgnored let attachments: AttachmentStore
+    @ObservationIgnored let ownActivityRequests = OwnActivityRequestTracker()
     private(set) var connection: RealtimeStatus = .idle {
         didSet {
             if case .connected = connection { lastConnectedAt = Date() }
@@ -83,6 +89,22 @@ final class Workspace {
         attachments = AttachmentStore(api: api)
         taskStore = TaskStore(api: api, serverId: serverId, currentUserId: currentUserId, preferences: preferences, channelList: channelList)
         agents = AgentsStore(api: api, serverId: serverId, currentUserId: currentUserId, preferences: preferences)
+        artifactFlags = ArtifactFeatureFlagStore(api: api, accountId: currentUserId, serverId: serverId)
+        artifactSummaries = ArtifactSummaryStore(api: api, serverId: serverId, flags: artifactFlags)
+        artifactImages = ArtifactImageStore(api: api, serverId: serverId)
+        artifactsHome = ArtifactsHomeStore(
+            api: api,
+            accountId: currentUserId,
+            serverId: serverId,
+            preferences: preferences,
+            flags: artifactFlags,
+            summaries: artifactSummaries
+        )
+        let activityStore = activity
+        artifactFlags.onArtifactsEnabledChange = { enabled in
+            activityStore.isArtifactsEnabled = enabled
+        }
+        activity.isArtifactsEnabled = artifactFlags.isArtifactsEnabled
     }
 
     var isConnected: Bool {
@@ -121,6 +143,9 @@ final class Workspace {
             })
             await realtime.start()
         }
+        tasks.append(Task { [weak self] in
+            await self?.artifactFlags.load()
+        })
         await channelList.load()
     }
 
@@ -129,6 +154,11 @@ final class Workspace {
         tasks = []
         started = false
         for store in conversations.values { store.isVisible = false }
+        artifactFlags.clear()
+        artifactSummaries.clear()
+        artifactImages.clear()
+        artifactsHome.clear()
+        ownActivityRequests.clear()
         await realtime?.stop(reason: "workspace closed")
     }
 
@@ -254,6 +284,11 @@ final class Workspace {
         conversationOrder.removeAll { dropped.contains($0) }
     }
 
+    /// A channel or DM's Artifacts list store (§17.6).
+    func conversationArtifacts(channelId: String) -> ConversationArtifactsStore {
+        ConversationArtifactsStore(api: api, serverId: serverId, channelId: channelId, flags: artifactFlags)
+    }
+
     /// Joins and leaves this socket's room for a channel (after a REST join or leave).
     func joinRoom(_ channelId: String) async { await realtime?.joinChannel(channelId) }
     func leaveRoom(_ channelId: String) async { await realtime?.leaveChannel(channelId) }
@@ -344,8 +379,16 @@ final class Workspace {
             // Not in the DM's room yet (rooms are joined at connect): join, then re-read DMs.
             await realtime?.joinChannel(channelId)
             channelList.scheduleDirectMessageRefresh()
-        case .activityChanged(let eventServerId, _):
-            if eventServerId == nil || eventServerId == serverId { activity.scheduleRefresh() }
+        case .activityChanged(let eventServerId, let source, _, _, _, let requestId):
+            if eventServerId.isEmpty || eventServerId == serverId {
+                if let requestId, ownActivityRequests.contains(requestId) {
+                    break
+                }
+                activity.scheduleRefresh()
+                if source == "object" {
+                    artifactsHome.scheduleRefresh()
+                }
+            }
         case .agentTyping(let typing):
             guard typing.serverId == serverId else { return }
             for store in conversations.values { store.applyTyping(typing) }

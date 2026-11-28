@@ -117,12 +117,13 @@ struct RouteView: View {
     @Environment(Workspace.self) private var workspace
 
     var body: some View {
-        if case .messageSearch = route {
-            // No navigation bar (its own header and ×): nothing to label, and the labeler's walk
-            // over the window's views and accessibility elements was ~10ms of the search open's
+        switch route {
+        case .messageSearch, .artifactViewer:
+            // No navigation bar (its own header): nothing to label, and the labeler's walk
+            // over the window's views and accessibility elements was ~10ms of the open's
             // first frame (send-flow b6 #15).
             page
-        } else {
+        default:
             page.backButtonAccessibility()
         }
     }
@@ -165,6 +166,12 @@ struct RouteView: View {
                 .hidesTabBarWhenPushed()
         case .tabBarSettings:
             TabBarSettingsView()
+        case .artifactViewer(let request):
+            ArtifactViewerView(request: request)
+                .hidesTabBarWhenPushed()
+        case .channelArtifacts(let channelId, let title):
+            ConversationArtifactsView(channelId: channelId, title: title)
+                .hidesTabBarWhenPushed()
         }
     }
 }

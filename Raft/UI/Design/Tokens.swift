@@ -69,6 +69,11 @@ extension Color {
     static let raftInsetRing = Color(light: Color(hex: 0x141111, alpha: 0.08), dark: Color(hex: 0xFFFFFF, alpha: 0.10))
     static let raftFieldRing = Color(light: Color(hex: 0x141111, alpha: 0.20), dark: Color(hex: 0xFFFFFF, alpha: 0.20))
     static let raftFieldFill = Color(light: Color(hex: 0xFFFFFF), dark: Color(hex: 0x242422))
+
+    // MARK: Artifacts (§17.0)
+    static let artifactSettledSoft = Color(light: Color(hex: 0xDCFAC1), dark: Color(hex: 0x167641, alpha: 0.30))
+    static let artifactPublicSoft = Color(light: Color(hex: 0xFDE6DE), dark: Color(hex: 0x9E511E, alpha: 0.30))
+    static let artifactHairline = Color(light: Color(hex: 0x141111, alpha: 0.14), dark: Color(hex: 0xFAFAF7, alpha: 0.12))
 }
 
 // MARK: Typography (§1.2)

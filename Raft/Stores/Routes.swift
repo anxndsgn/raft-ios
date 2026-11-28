@@ -65,4 +65,8 @@ enum AppRoute: Hashable, Sendable {
     case agentReminders(String)
     /// Settings › Tab bar (53).
     case tabBarSettings
+    /// An Artifact viewer page (§17.8).
+    case artifactViewer(ArtifactViewerRequest)
+    /// A channel or DM's Artifacts list (§17.6).
+    case channelArtifacts(channelId: String, title: String)
 }

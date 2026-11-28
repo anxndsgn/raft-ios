@@ -181,8 +181,8 @@ struct TabLayoutStoreTests {
         #expect(store.slotPage == .activity)
         suite.set("nonsense", forKey: TabLayoutStore.slotKey)
         #expect(TabLayoutStore(defaults: suite).slotPage == .activity)
-        // Artifacts is skipped.
-        #expect(TabLayout(bar: [.home, .activity, .tasks], more: [.artifacts, .saved, .agents, .settings]).slotPage(remembered: "artifacts") == .saved)
+        // Artifacts is now available and remembered when selected.
+        #expect(TabLayout(bar: [.home, .activity, .tasks], more: [.artifacts, .saved, .agents, .settings]).slotPage(remembered: "artifacts") == .artifacts)
     }
 
     @Test func pickingTheSlotsPageFromTheMenuGoesToItsRoot() {
@@ -204,8 +204,8 @@ struct TabLayoutStoreTests {
         model.select(.saved)
         #expect(model.overflowTab == .saved)
         model.select(.artifacts)
-        #expect(model.tab == .saved)
-        #expect(model.overflowTab == .saved)
+        #expect(model.tab == .artifacts)
+        #expect(model.overflowTab == .artifacts)
     }
 }
 

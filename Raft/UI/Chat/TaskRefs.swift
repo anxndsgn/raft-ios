@@ -187,13 +187,20 @@ private struct TaskChatModifier: ViewModifier {
     let channelId: String
     let taskStore: TaskStore
     let model: AppModel
+    @Environment(\.questionCardChannelId) private var questionCardChannelId
 
     func body(content: Content) -> some View {
         content
             .environment(\.openURL, OpenURLAction { url in
-                guard let target = TaskRefLink.parse(url) else { return .systemAction }
-                MainActor.assumeIsolated { model.openTaskRef(target, store: taskStore) }
-                return .handled
+                if let target = TaskRefLink.parse(url) {
+                    MainActor.assumeIsolated { model.openTaskRef(target, store: taskStore) }
+                    return .handled
+                }
+                let hostConversationId = questionCardChannelId == nil ? channelId : nil
+                let handled = MainActor.assumeIsolated {
+                    model.handleArtifactURL(url, hostConversationId: hostConversationId)
+                }
+                return handled ? .handled : .systemAction
             })
             .sheet(item: $newTaskFrom) { message in
                 NewTaskSheet(origin: .message(message, channelId: channelId)) { task in

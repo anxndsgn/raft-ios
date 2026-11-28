@@ -114,6 +114,7 @@ final class AppModel {
             environmentStore.useOfficial()
         }
         guard next != core.environment, !isPreview else { return }
+        ArtifactViewerKeepAlivePool.shared.clearAll()
         await workspace?.stop()
         workspace = nil
         workspaceKey = nil
@@ -191,6 +192,7 @@ final class AppModel {
         let serverId = servers.selectedServerId
         let key = user.flatMap { user in serverId.map { "\(user.id)|\($0)" } }
         guard key != workspaceKey else { return }
+        ArtifactViewerKeepAlivePool.shared.clearAll()
         workspaceKey = key
         let old = workspace
         if let old { Task { await old.stop() } }
@@ -198,6 +200,7 @@ final class AppModel {
         activityPath = []
         tasksPath = []
         agentsPath = []
+        artifactsPath = []
         savedPath = []
         guard let user, let serverId else {
             workspace = nil
@@ -289,6 +292,30 @@ final class AppModel {
         setPath([], for: tab)
     }
 
+    /// Pushes an Artifact viewer onto the current tab's navigation stack.
+    func openArtifact(_ request: ArtifactViewerRequest) {
+        push(.artifactViewer(request))
+    }
+
+    /// Parses an Artifact URL (canonical, public, content origin, or open-address) and opens the
+    /// viewer if Artifacts are enabled on the active workspace.
+    @discardableResult
+    func handleArtifactURL(_ url: URL, hostConversationId: String? = nil) -> Bool {
+        guard let workspace, workspace.artifactFlags.isArtifactsEnabled else { return false }
+        let raw = url.absoluteString
+        let appHosts = workspace.artifactFlags.appHosts
+        guard let target = ArtifactLinks.parseTarget(raw, appHosts: appHosts)
+            ?? ArtifactLinks.parseOpenAddress(raw, appHosts: appHosts) else {
+            return false
+        }
+        openArtifact(ArtifactViewerRequest(
+            id: target.canonicalId,
+            version: target.version,
+            hostConversationId: hostConversationId
+        ))
+        return true
+    }
+
     // MARK: Tabs (§16.1, §16.2)
 
     /// The page the last slot stands for (§16.2c): the selected page when it is under More, else
@@ -325,6 +352,7 @@ final class AppModel {
             servers.sessionStore.acknowledgeServerChoice()
             return
         }
+        ArtifactViewerKeepAlivePool.shared.clearAll()
         await servers.select(id)
         syncWorkspace()
     }
@@ -337,6 +365,7 @@ final class AppModel {
         defer { signingOut = false }
         // Let the swap reach the screen before the main screens' state changes.
         await Task.yield()
+        ArtifactViewerKeepAlivePool.shared.clearAll()
         await workspace?.stop()
         workspace = nil
         workspaceKey = nil

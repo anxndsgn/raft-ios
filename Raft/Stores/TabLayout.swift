@@ -12,8 +12,8 @@ enum AppTab: String, Hashable, CaseIterable, Codable, Sendable {
     case saved
     case settings
 
-    /// Artifacts is a placeholder (Coming soon): listed, never opened from the menu.
-    var isAvailable: Bool { self != .artifacts }
+    /// All tabs are available.
+    var isAvailable: Bool { true }
 
     /// The accessibility identifier of its bar slot or menu row.
     var identifier: String { "tab-\(rawValue)" }

@@ -260,8 +260,22 @@ struct MessageRowView: View {
     @Environment(\.lvkRowSideOutset) private var rowSideOutset
     @Environment(AppModel.self) private var model: AppModel?
     @Environment(Workspace.self) private var workspace: Workspace?
+    @Environment(\.questionCardChannelId) private var questionCardChannelId
+    @Environment(\.openURL) private var parentOpenURL
     /// The agent's avatar or name is held down: both dim together (§16.15).
     @State private var agentPressed = false
+
+    /// Host conversation ID for Artifact cards and links; nil in task conversations.
+    private var artifactHostConversationId: String? {
+        if questionCardChannelId != nil { return nil }
+        if row.message?.conversationContext?.channelType == "task"
+            || row.message?.conversationContext?.taskId != nil {
+            return nil
+        }
+        return row.message?.conversationContext?.parentChannelId
+            ?? row.message?.channelId
+            ?? context.taskScopeChannelId
+    }
 
     /// The agent page this row's avatar and name open (§16.15): agents only, not when the agent
     /// is deleted or gone, not on the lifted copy.
@@ -309,7 +323,26 @@ struct MessageRowView: View {
                 if !continuation { header }
                 // Not confirmed yet: the text and files at 0.55, back to 1 with S once sent; the
                 // row's height never changes for it (send-flow b6 #1).
-                bodyText.sendDimmed(row.state != .sent && row.state != .deleted)
+                bodyText
+                    .environment(\.openURL, OpenURLAction { url in
+                        if let model, MainActor.assumeIsolated({
+                            model.handleArtifactURL(url, hostConversationId: artifactHostConversationId)
+                        }) {
+                            return .handled
+                        }
+                        parentOpenURL(url)
+                        return .handled
+                    })
+                    .sendDimmed(row.state != .sent && row.state != .deleted)
+                if row.state != .deleted,
+                   row.showsBody,
+                   !(row.message?.questionCard.map(QuestionCardView.draws) ?? false) {
+                    MessageArtifactCardsStack(
+                        messageText: row.text,
+                        hostConversationId: artifactHostConversationId
+                    )
+                    .sendDimmed(row.state != .sent)
+                }
                 if !row.attachments.isEmpty {
                     attachmentList.padding(.top, 8)
                         .sendDimmed(row.state != .sent && row.state != .deleted)

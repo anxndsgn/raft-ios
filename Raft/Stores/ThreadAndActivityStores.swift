@@ -318,6 +318,15 @@ final class ActivityStore {
     private(set) var filter: Filter = .all
     private(set) var phase: Phase = .idle
     private(set) var items: [InboxItem] = []
+    /// Visible rows respecting `isArtifactsEnabled`.
+    var visibleItems: [InboxItem] { items }
+    var isArtifactsEnabled: Bool = false {
+        didSet {
+            if isArtifactsEnabled != oldValue {
+                syncVisibleItems()
+            }
+        }
+    }
     private(set) var hasMore = false
     private(set) var isLoadingMore = false
     private(set) var totalUnreadCount: Int?
@@ -325,6 +334,7 @@ final class ActivityStore {
 
     @ObservationIgnored let currentUserId: String
     @ObservationIgnored private let api: RaftAPI
+    @ObservationIgnored private var rawItems: [InboxItem] = []
     @ObservationIgnored var pageSize = 30
     @ObservationIgnored let refreshCoalescer = Coalescer(delay: .seconds(3))
     @ObservationIgnored private var loadGeneration = 0
@@ -362,6 +372,7 @@ final class ActivityStore {
     func setFilter(_ value: Filter) async {
         guard value != filter else { return }
         filter = value
+        rawItems = []
         items = []
         hasMore = false
         await load()
@@ -370,18 +381,19 @@ final class ActivityStore {
     func load() async {
         loadGeneration += 1
         let generation = loadGeneration
-        if items.isEmpty { phase = .loading }
+        if rawItems.isEmpty { phase = .loading }
         do {
             let page = try await api.inbox(filter: filter.rawValue, limit: pageSize, offset: 0)
             guard generation == loadGeneration else { return }
-            items = reconciled(page.items)
+            rawItems = reconciled(page.items)
+            syncVisibleItems()
             hasMore = page.hasMore
             totalUnreadCount = page.totalUnreadCount
             phase = .loaded
             errorMessage = nil
         } catch {
             guard generation == loadGeneration else { return }
-            if items.isEmpty {
+            if rawItems.isEmpty {
                 phase = .failed(ErrorText.describe(error))
             } else {
                 errorMessage = ErrorText.describe(error)
@@ -395,10 +407,11 @@ final class ActivityStore {
         defer { isLoadingMore = false }
         let generation = loadGeneration
         do {
-            let page = try await api.inbox(filter: filter.rawValue, limit: pageSize, offset: items.count)
+            let page = try await api.inbox(filter: filter.rawValue, limit: pageSize, offset: rawItems.count)
             guard generation == loadGeneration else { return }
-            let known = Set(items.map(\.id))
-            items += reconciled(page.items.filter { !known.contains($0.id) })
+            let known = Set(rawItems.map(\.id))
+            rawItems += reconciled(page.items.filter { !known.contains($0.id) })
+            syncVisibleItems()
             hasMore = page.hasMore
         } catch {
             errorMessage = ErrorText.describe(error)
@@ -414,15 +427,29 @@ final class ActivityStore {
         var undo = Undo(rows: [], states: [:], totalUnreadCount: totalUnreadCount)
         undo.states[item.id] = .some(localStates[item.id])
         localStates[item.id] = LocalState(read: read, activitySeq: item.latestActivitySeq, activityAt: item.activityAt, since: now())
-        if let index = items.firstIndex(where: { $0.id == item.id }) {
-            let held = items[index]
+        if let index = rawItems.firstIndex(where: { $0.id == item.id }) {
+            let held = rawItems[index]
             undo.rows.append((index, held))
             if read, let total = totalUnreadCount { totalUnreadCount = max(total - held.unreadCount, 0) }
             if let changed = Self.applying(read: read, to: held, filter: filter) {
-                items[index] = changed
+                rawItems[index] = changed
             } else {
-                items.remove(at: index)
+                rawItems.remove(at: index)
             }
+            syncVisibleItems()
+        }
+        return undo
+    }
+
+    /// Removes one row locally (e.g. unfollowing an Artifact from Activity); `undo(_:)` puts it back.
+    @discardableResult
+    func removeLocally(_ item: InboxItem) -> Undo {
+        var undo = Undo(rows: [], states: [:], totalUnreadCount: totalUnreadCount)
+        if let index = rawItems.firstIndex(where: { $0.id == item.id }) {
+            let held = rawItems.remove(at: index)
+            undo.rows.append((index, held))
+            if let total = totalUnreadCount { totalUnreadCount = max(total - held.unreadCount, 0) }
+            syncVisibleItems()
         }
         return undo
     }
@@ -432,12 +459,13 @@ final class ActivityStore {
     func markAllLocally() -> Undo {
         var undo = Undo(rows: [], states: [:], totalUnreadCount: totalUnreadCount)
         let stamp = now()
-        for (index, item) in items.enumerated() where item.unreadCount > 0 || item.hasMention {
+        for (index, item) in rawItems.enumerated() where item.unreadCount > 0 || item.hasMention {
             undo.rows.append((index, item))
             undo.states[item.id] = .some(localStates[item.id])
             localStates[item.id] = LocalState(read: true, activitySeq: item.latestActivitySeq, activityAt: item.activityAt, since: stamp)
         }
-        items = items.compactMap { Self.applying(read: true, to: $0, filter: filter) }
+        rawItems = rawItems.compactMap { Self.applying(read: true, to: $0, filter: filter) }
+        syncVisibleItems()
         totalUnreadCount = 0
         return undo
     }
@@ -448,13 +476,22 @@ final class ActivityStore {
             localStates[id] = state
         }
         for (index, original) in undo.rows {
-            if let current = items.firstIndex(where: { $0.id == original.id }) {
-                items[current] = original
+            if let current = rawItems.firstIndex(where: { $0.id == original.id }) {
+                rawItems[current] = original
             } else {
-                items.insert(original, at: min(index, items.count))
+                rawItems.insert(original, at: min(index, rawItems.count))
             }
         }
+        syncVisibleItems()
         totalUnreadCount = undo.totalUnreadCount
+    }
+
+    private func syncVisibleItems() {
+        if isArtifactsEnabled {
+            items = rawItems
+        } else {
+            items = rawItems.filter { !$0.isArtifactObject }
+        }
     }
 
     /// `item` read or unread; nil when it leaves the list (read, under Unread).
@@ -504,26 +541,55 @@ final class ActivityStore {
 
     /// `read_state:updated`: rows about that scope take the new count.
     func applyReadState(_ update: ReadStateUpdate) {
-        for index in items.indices where items[index].scopeChannelId == update.scopeId {
-            if let incoming = update.readStateVersion, let held = items[index].readStateVersion, incoming <= held { continue }
-            items[index].readStateVersion = update.readStateVersion ?? items[index].readStateVersion
-            let count = update.unreadCount ?? (update.markedUnread == true ? max(1, items[index].unreadCount) : 0)
-            items[index].unreadCount = count
-            if count == 0 { items[index].hasMention = false }
+        var changed = false
+        for index in rawItems.indices where rawItems[index].scopeChannelId == update.scopeId {
+            if let incoming = update.readStateVersion, let held = rawItems[index].readStateVersion, incoming <= held { continue }
+            rawItems[index].readStateVersion = update.readStateVersion ?? rawItems[index].readStateVersion
+            let count = update.unreadCount ?? (update.markedUnread == true ? max(1, rawItems[index].unreadCount) : 0)
+            rawItems[index].unreadCount = count
+            if count == 0 { rawItems[index].hasMention = false }
+            changed = true
         }
+        if changed { syncVisibleItems() }
     }
 
     #if DEBUG
     func debugSeed(phase: Phase, items: [InboxItem], filter: Filter = .all) {
         self.phase = phase
-        self.items = items
+        self.rawItems = items
         self.filter = filter
+        syncVisibleItems()
     }
     #endif
 
-    /// Where a row leads: the conversation at its first mention / unread / latest message, or the
-    /// thread, or a task's page. Object rows (apps) are not part of v1.
+    /// Where a row leads: the conversation at its first mention / unread / latest message, the
+    /// thread, a task's page, or an Artifact viewer (when Artifacts are enabled).
     func route(for item: InboxItem) -> AppRoute? {
+        if item.isArtifactObject {
+            guard isArtifactsEnabled, let objectId = item.artifactObjectId else { return nil }
+            let verb = item.latestEvent?.kind.lowercased() ?? ""
+            let opensComments = item.objectTarget?.panel?.lowercased() == "comments"
+                || verb.contains("comment")
+                || verb.contains("mention")
+                || verb.contains("review")
+                || verb.contains("resolved")
+                || verb.contains("reopened")
+            let panel: ArtifactViewerPanel? = opensComments
+                ? .comments
+                : item.objectTarget?.panel.flatMap(ArtifactViewerPanel.init(rawValue:))
+            let commentId = opensComments ? (item.objectTarget?.commentId ?? item.latestEvent?.commentId) : nil
+            let version = item.objectTarget?.version ?? item.latestEvent?.version
+            let titleHint = item.artifactSummary?.title ?? (item.title.isEmpty ? nil : item.title)
+            return .artifactViewer(ArtifactViewerRequest(
+                id: objectId,
+                version: version,
+                panel: panel,
+                commentId: commentId,
+                initialCard: item.artifactSummary,
+                titleHint: titleHint
+            ))
+        }
+
         let focus = item.firstMentionMessageId ?? item.firstUnreadMessageId ?? item.latestMessageId
         switch item.kind {
         case "channel", "dm":
@@ -569,6 +635,14 @@ final class ActivityStore {
 }
 
 extension InboxItem {
+    /// Canonical artifact object ID for an Artifact Activity row.
+    var artifactObjectId: String? {
+        guard isArtifactObject else { return nil }
+        let raw = objectTarget?.id ?? objectId ?? artifactSummary?.id
+        guard let raw, !raw.isEmpty else { return nil }
+        return ArtifactLinks.canonicalizeId(raw) ?? raw
+    }
+
     /// "#1 Fix the login" for a task row.
     var taskSubtitle: String? {
         guard kind == "task" else { return nil }

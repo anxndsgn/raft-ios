@@ -159,4 +159,73 @@ extension Workspace {
         directory.learn(roster: members)
         return ChannelMember.ordered(members, creatorId: channelList.channel(id: channelId)?.createdById)
     }
+
+    // MARK: Artifact Activity (§17.4)
+
+    func markArtifactActivityRead(item: InboxItem) async throws {
+        guard !preferences.readOnly else { throw StoreError.readOnly }
+        guard let objectId = item.artifactObjectId else { return }
+        let requestId = ownActivityRequests.mint()
+        let undo = activity.markLocally(item, read: true)
+        do {
+            try await api.markObjectActivityRead(serverId: serverId, objectId: objectId, requestId: requestId)
+        } catch {
+            activity.undo(undo)
+            throw error
+        }
+    }
+
+    func markArtifactActivityDone(item: InboxItem) async throws {
+        guard !preferences.readOnly else { throw StoreError.readOnly }
+        guard let objectId = item.artifactObjectId else { return }
+        let requestId = ownActivityRequests.mint()
+        let undo = activity.markLocally(item, read: true)
+        let throughSeq = item.doneFrontierSeq ?? item.latestActivitySeq.map(String.init)
+        do {
+            try await api.markObjectActivityDone(
+                serverId: serverId,
+                objectId: objectId,
+                throughSeq: throughSeq,
+                requestId: requestId
+            )
+        } catch {
+            activity.undo(undo)
+            throw error
+        }
+    }
+
+    func markArtifactActivityUndone(item: InboxItem) async throws {
+        guard !preferences.readOnly else { throw StoreError.readOnly }
+        guard let objectId = item.artifactObjectId else { return }
+        let requestId = ownActivityRequests.mint()
+        let undo = activity.markLocally(item, read: false)
+        do {
+            try await api.markObjectActivityUndone(serverId: serverId, objectId: objectId, requestId: requestId)
+        } catch {
+            activity.undo(undo)
+            throw error
+        }
+    }
+
+    @discardableResult
+    func unfollowArtifactFromActivity(item: InboxItem) async -> Bool {
+        guard !preferences.readOnly else { return false }
+        guard let objectId = item.artifactObjectId else { return false }
+        let undo = activity.removeLocally(item)
+        do {
+            let response = try await api.setArtifactSubscription(serverId: serverId, id: objectId, following: false)
+            if var card = item.artifactSummary {
+                card.following = response.following
+                artifactSummaries.updateCard(card)
+            }
+            artifactsHome.scheduleRefresh()
+            return true
+        } catch {
+            activity.undo(undo)
+            if let apiError = error as? APIError, apiError.isArtifactsNotEnabled {
+                artifactFlags.markArtifactsDisabled()
+            }
+            return false
+        }
+    }
 }

@@ -425,15 +425,21 @@ struct CreateThreadResult: Sendable, Hashable, Decodable {
 
 /// `GET channels/inbox?filter=all|unread|mentions|unread_mentions&limit&offset` (server
 /// `routes/channels.ts`, `channelService.InboxItemsResult`): `{ items, groups, hasMore, totalCount,
-/// totalUnreadCount, activeUnreadCount }`.
+/// totalUnreadCount, activeUnreadCount, objectUnreadCount?, objectMentionUnreadCount?, objectCount? }`.
 struct InboxPage: Sendable, Hashable, Decodable {
     var items: [InboxItem]
     var hasMore: Bool
     var totalCount: Int?
     var totalUnreadCount: Int?
     var activeUnreadCount: Int?
+    var objectUnreadCount: Int?
+    var objectMentionUnreadCount: Int?
+    var objectCount: Int?
 
-    private enum CodingKeys: String, CodingKey { case items, hasMore, totalCount, totalUnreadCount, activeUnreadCount }
+    private enum CodingKeys: String, CodingKey {
+        case items, hasMore, totalCount, totalUnreadCount, activeUnreadCount
+        case objectUnreadCount, objectMentionUnreadCount, objectCount
+    }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -442,6 +448,220 @@ struct InboxPage: Sendable, Hashable, Decodable {
         totalCount = c.flexibleInt(.totalCount)
         totalUnreadCount = c.flexibleInt(.totalUnreadCount)
         activeUnreadCount = c.flexibleInt(.activeUnreadCount)
+        objectUnreadCount = c.flexibleInt(.objectUnreadCount)
+        objectMentionUnreadCount = c.flexibleInt(.objectMentionUnreadCount)
+        objectCount = c.flexibleInt(.objectCount)
+    }
+}
+
+/// Home metadata on an object activity row (e.g. an Artifact in Activity).
+struct InboxObjectHome: Sendable, Hashable, Codable {
+    var kind: String
+    var conversationId: String?
+    var conversationName: String?
+    var conversationType: String?
+    var peerDisplayName: String?
+    var archived: Bool?
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, conversationId, conversationName, conversationType, peerDisplayName, archived, conversation
+    }
+
+    init(
+        kind: String,
+        conversationId: String? = nil,
+        conversationName: String? = nil,
+        conversationType: String? = nil,
+        peerDisplayName: String? = nil,
+        archived: Bool? = nil
+    ) {
+        self.kind = kind
+        self.conversationId = conversationId
+        self.conversationName = conversationName
+        self.conversationType = conversationType
+        self.peerDisplayName = peerDisplayName
+        self.archived = archived
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = c.lenient(.kind) ?? "server"
+        let nested: ArtifactHomeConversation? = c.lenient(.conversation)
+        conversationId = c.lenient(.conversationId) ?? nested?.id
+        conversationName = c.lenient(.conversationName) ?? nested?.name
+        conversationType = c.lenient(.conversationType) ?? nested?.type
+        peerDisplayName = c.lenient(.peerDisplayName) ?? nested?.peerDisplayName
+        archived = c.lenient(.archived) ?? nested?.archived
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(kind, forKey: .kind)
+        try c.encodeIfPresent(conversationId, forKey: .conversationId)
+        try c.encodeIfPresent(conversationName, forKey: .conversationName)
+        try c.encodeIfPresent(conversationType, forKey: .conversationType)
+        try c.encodeIfPresent(peerDisplayName, forKey: .peerDisplayName)
+        try c.encodeIfPresent(archived, forKey: .archived)
+    }
+}
+
+/// Resolved verb for an Artifact object activity event (all 12 upstream kinds + `.updated` fallback).
+enum InboxObjectEventVerb: String, Sendable, Hashable, CaseIterable {
+    case version
+    case comment
+    case commentEdited = "comment_edited"
+    case commentDeleted = "comment_deleted"
+    case renamed
+    case moved
+    case deleted
+    case review
+    case commentResolved = "comment_resolved"
+    case commentReopened = "comment_reopened"
+    case settled
+    case unsettled
+    case updated
+
+    init(wireKind: String?) {
+        let normalized = wireKind?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        switch normalized {
+        case "version": self = .version
+        case "comment": self = .comment
+        case "comment_edited": self = .commentEdited
+        case "comment_deleted": self = .commentDeleted
+        case "renamed": self = .renamed
+        case "moved": self = .moved
+        case "deleted": self = .deleted
+        case "review": self = .review
+        case "comment_resolved": self = .commentResolved
+        case "comment_reopened": self = .commentReopened
+        case "settled": self = .settled
+        case "unsettled": self = .unsettled
+        default: self = .updated
+        }
+    }
+}
+
+/// Latest event carried by an object activity row.
+struct InboxObjectEvent: Sendable, Hashable, Codable {
+    var kind: String
+    var seq: Int64?
+    var actorType: String?
+    var actorId: String?
+    var actorName: String?
+    var actorDisplayName: String?
+    var actorAvatarUrl: String?
+    var at: String?
+    var version: Int?
+    var commentId: String?
+
+    var verb: InboxObjectEventVerb { InboxObjectEventVerb(wireKind: kind) }
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, seq, actorType, actorId, actorName, actorDisplayName, actorAvatarUrl
+        case at, createdAt, version, commentId, actor
+    }
+
+    init(
+        kind: String,
+        seq: Int64? = nil,
+        actorType: String? = nil,
+        actorId: String? = nil,
+        actorName: String? = nil,
+        actorDisplayName: String? = nil,
+        actorAvatarUrl: String? = nil,
+        at: String? = nil,
+        version: Int? = nil,
+        commentId: String? = nil
+    ) {
+        self.kind = kind
+        self.seq = seq
+        self.actorType = actorType
+        self.actorId = actorId
+        self.actorName = actorName
+        self.actorDisplayName = actorDisplayName
+        self.actorAvatarUrl = actorAvatarUrl
+        self.at = at
+        self.version = version
+        self.commentId = commentId
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = c.lenient(.kind) ?? ""
+        seq = c.flexibleInt64(.seq)
+        let actor: ArtifactActor? = c.lenient(.actor)
+        actorType = c.lenient(.actorType) ?? actor?.type
+        actorId = c.lenient(.actorId) ?? actor?.id
+        actorName = c.lenient(.actorName) ?? actor?.name
+        actorDisplayName = c.lenient(.actorDisplayName) ?? actor?.displayName
+        actorAvatarUrl = c.lenient(.actorAvatarUrl) ?? actor?.avatarUrl
+        at = c.timestamp(.at) ?? c.timestamp(.createdAt)
+        version = c.flexibleInt(.version)
+        commentId = c.lenient(.commentId)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(kind, forKey: .kind)
+        try c.encodeIfPresent(seq, forKey: .seq)
+        try c.encodeIfPresent(actorType, forKey: .actorType)
+        try c.encodeIfPresent(actorId, forKey: .actorId)
+        try c.encodeIfPresent(actorName, forKey: .actorName)
+        try c.encodeIfPresent(actorDisplayName, forKey: .actorDisplayName)
+        try c.encodeIfPresent(actorAvatarUrl, forKey: .actorAvatarUrl)
+        try c.encodeIfPresent(at, forKey: .at)
+        try c.encodeIfPresent(version, forKey: .version)
+        try c.encodeIfPresent(commentId, forKey: .commentId)
+    }
+}
+
+/// Preview metadata carried by an object activity row.
+struct InboxObjectPreview: Sendable, Hashable, Codable {
+    var text: String?
+    var title: String?
+    var kind: String?
+
+    private enum CodingKeys: String, CodingKey { case text, title, kind }
+
+    init(text: String? = nil, title: String? = nil, kind: String? = nil) {
+        self.text = text
+        self.title = title
+        self.kind = kind
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        text = c.lenient(.text)
+        title = c.lenient(.title)
+        kind = c.lenient(.kind)
+    }
+}
+
+/// Deep-link target carried by an object activity row.
+struct InboxObjectTarget: Sendable, Hashable, Codable {
+    var id: String?
+    var version: Int?
+    var panel: String?
+    var commentId: String?
+    var url: String?
+
+    private enum CodingKeys: String, CodingKey { case id, version, panel, commentId, url }
+
+    init(id: String? = nil, version: Int? = nil, panel: String? = nil, commentId: String? = nil, url: String? = nil) {
+        self.id = id
+        self.version = version
+        self.panel = panel
+        self.commentId = commentId
+        self.url = url
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = c.lenient(.id)
+        version = c.flexibleInt(.version)
+        panel = c.lenient(.panel)
+        commentId = c.lenient(.commentId)
+        url = c.lenient(.url)
     }
 }
 
@@ -490,6 +710,15 @@ struct InboxItem: Sendable, Hashable, Decodable, Identifiable {
     var taskNumber: Int?
     var taskTitle: String?
     var taskStatus: String?
+    /// Object rows (e.g. Artifacts).
+    var objectKind: String?
+    var artifactSummary: ArtifactCard?
+    var objectHome: InboxObjectHome?
+    var latestEvent: InboxObjectEvent?
+    var objectPreview: InboxObjectPreview?
+    var objectTarget: InboxObjectTarget?
+    var doneFrontierSeq: String?
+    var objectId: String?
 
     private enum CodingKeys: String, CodingKey {
         case kind, channelId, channelName, channelType, threadChannelId, parentMessageId, parentChannelId
@@ -499,7 +728,7 @@ struct InboxItem: Sendable, Hashable, Decodable, Identifiable {
         case lastMessageId, latestActivityMessageId, lastMessageAt, lastActivityAt, latestActivityAt, lastReplyAt, updatedAt, latestActivitySeq
         case firstUnreadMessageId, firstMentionMessageId, unreadCount, hasMention, replyCount, readStateVersion
         case taskNumber, taskTitle, taskStatus
-        case id
+        case id, objectId, objectKind, summary, home, objectHome, latestEvent, preview, objectPreview, target, objectTarget, doneFrontierSeq
     }
 
     init(from decoder: Decoder) throws {
@@ -533,13 +762,26 @@ struct InboxItem: Sendable, Hashable, Decodable, Identifiable {
         taskNumber = c.flexibleInt(.taskNumber)
         taskTitle = c.lenient(.taskTitle)
         taskStatus = c.lenient(.taskStatus)
-        objectId = c.lenient(.id)
+        objectKind = c.lenient(.objectKind)
+        artifactSummary = c.lenient(.summary)
+        objectHome = c.lenient(.objectHome) ?? c.lenient(.home)
+        latestEvent = c.lenient(.latestEvent)
+        objectPreview = c.lenient(.objectPreview) ?? c.lenient(.preview)
+        objectTarget = c.lenient(.objectTarget) ?? c.lenient(.target)
+        if let seqStr = c.lenient(.doneFrontierSeq, as: String.self) {
+            doneFrontierSeq = seqStr
+        } else if let seqInt = c.flexibleInt64(.doneFrontierSeq) {
+            doneFrontierSeq = String(seqInt)
+        } else {
+            doneFrontierSeq = nil
+        }
+        objectId = c.lenient(.objectId) ?? c.lenient(.id) ?? artifactSummary?.id
         guard scopeChannelId != nil || objectId != nil else {
             throw DecodingError.keyNotFound(CodingKeys.channelId, .init(codingPath: c.codingPath, debugDescription: "row without an id"))
         }
     }
 
-    private var objectId: String?
+    var isArtifactObject: Bool { kind == "object" && objectKind == "artifact" }
 
     /// Thread and task rows are about their own conversation channel.
     var isSubConversation: Bool { kind == "thread" || kind == "task" }

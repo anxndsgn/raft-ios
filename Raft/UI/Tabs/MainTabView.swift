@@ -119,6 +119,30 @@ struct MainTabView: View {
             .onChange(of: model.moreMenuOpen) { _, open in
                 if !open, menu.isOpen { menu.close() }
             }
+            .task(id: artifactPrewarmKey) {
+                guard workspace.artifactFlags.isArtifactsEnabled,
+                      let accessToken = model.session.session?.tokens.accessToken,
+                      !accessToken.isEmpty else { return }
+                let scope = ArtifactViewerScope(
+                    webBaseURL: model.core.environment.webURL,
+                    environmentId: model.core.environment.id,
+                    accountId: workspace.currentUserId,
+                    serverId: workspace.serverId,
+                    isDark: scheme == .dark
+                )
+                ArtifactViewerKeepAlivePool.shared.prewarmIfNeeded(
+                    scope: scope,
+                    webBaseURL: model.core.environment.webURL,
+                    lang: Locale.current.identifier,
+                    accessToken: accessToken,
+                    serverSlug: model.servers.selectedServer?.slug
+                )
+            }
+    }
+
+    private var artifactPrewarmKey: String {
+        let tokenHash = (model.session.session?.tokens.accessToken).map(ArtifactViewerKeepAlivePool.tokenHash) ?? 0
+        return "\(workspace.serverId)|\(workspace.currentUserId)|\(workspace.artifactFlags.isArtifactsEnabled)|\(scheme == .dark)|\(model.core.environment.id)|\(tokenHash)"
     }
 
     private var slotAtRoot: Bool { model.path(for: model.overflowTab).isEmpty }
@@ -262,23 +286,10 @@ private struct PageStack: View {
         case .activity: ActivityView()
         case .tasks: TasksView()
         case .agents: AgentsView()
-        case .artifacts: ArtifactsPlaceholderView()
+        case .artifacts: ArtifactsHomeView()
         case .saved: SavedView()
         case .settings: SettingsView()
         }
-    }
-}
-
-/// Artifacts is not built yet (§16.0): the page says so if it is put on the bar.
-struct ArtifactsPlaceholderView: View {
-    var body: some View {
-        ScrollView {
-            EmptyStateView(title: L10n.t("ios_tab_artifacts", "Artifacts"), detail: L10n.t("ios_tab_coming_soon", "Coming soon"), top: 160) {
-                IllustrationSticker(systemImage: "doc.richtext", color: .raftStone, side: 64, symbolSize: 28)
-            }
-        }
-        .background(Color.raftCanvasWarm.ignoresSafeArea())
-        .raftNavigationTitle(L10n.t("ios_tab_artifacts", "Artifacts"))
     }
 }
 

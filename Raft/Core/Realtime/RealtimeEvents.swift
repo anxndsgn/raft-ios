@@ -290,7 +290,14 @@ enum RealtimeEvent: Sendable, Hashable {
     case threadFollowersUpdated(threadChannelId: String)
     case channelUpdated(channelId: String?, raw: JSONValue)
     case channelMembersUpdated(channelId: String?)
-    case activityChanged(serverId: String?, source: String?)
+    case activityChanged(
+        serverId: String,
+        source: String,
+        cause: String?,
+        objectKind: String?,
+        objectId: String?,
+        requestId: String?
+    )
     case serverMembership(name: String, serverId: String?, userId: String?)
     /// `task:created` / `task:updated`: `{ task }` or the bare task.
     case taskCreated(TaskItem)
@@ -382,7 +389,14 @@ enum RealtimeEvent: Sendable, Hashable {
         case SocketEventName.channelMembersUpdated:
             return .channelMembersUpdated(channelId: payload["channelId"]?.stringValue ?? payload["id"]?.stringValue)
         case SocketEventName.activityChanged:
-            return .activityChanged(serverId: payload["serverId"]?.stringValue, source: payload["source"]?.stringValue)
+            return .activityChanged(
+                serverId: payload["serverId"]?.stringValue ?? "",
+                source: payload["source"]?.stringValue ?? "",
+                cause: payload["cause"]?.stringValue,
+                objectKind: payload["objectKind"]?.stringValue,
+                objectId: payload["objectId"]?.stringValue,
+                requestId: payload["requestId"]?.stringValue
+            )
         case SocketEventName.taskCreated:
             if let task = task() { return .taskCreated(task) }
         case SocketEventName.taskUpdated:

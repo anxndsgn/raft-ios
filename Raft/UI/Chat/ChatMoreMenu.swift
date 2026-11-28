@@ -20,6 +20,19 @@ struct ChatMoreMenu: View {
 
     private var label: String { L10n.t("ios_task_more", "More options") }
 
+    private var artifactsTitle: String {
+        if isDirectMessage {
+            if let dm = workspace.channelList.directMessages.first(where: { $0.id == channelId }) {
+                return dm.displayTitle(currentUserId: workspace.currentUserId)
+            }
+            return L10n.t("thread_direct_message_title", "Direct message")
+        }
+        if let channel = workspace.channelList.channel(id: channelId), !channel.name.isEmpty {
+            return "#\(channel.name)"
+        }
+        return ""
+    }
+
     var body: some View {
         let count = workspace.taskStore.cachedOpenCount(channelId: channelId) ?? 0
         Menu {
@@ -32,6 +45,15 @@ struct ChatMoreMenu: View {
                 .badge(count)
                 .accessibilityLabel(Text(verbatim: Self.tasksAccessibilityLabel(openCount: count)))
                 .accessibilityIdentifier("chat-more-tasks")
+
+                if workspace.artifactFlags.isArtifactsEnabled {
+                    Button {
+                        model.push(.channelArtifacts(channelId: channelId, title: artifactsTitle))
+                    } label: {
+                        Label(L10n.t("ios_chat_more_artifacts", "Artifacts"), systemImage: "doc.richtext")
+                    }
+                    .accessibilityIdentifier("chat-more-artifacts")
+                }
             }
             Section {
                 if isDirectMessage {
