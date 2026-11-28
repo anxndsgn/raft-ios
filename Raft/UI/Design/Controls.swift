@@ -202,18 +202,16 @@ extension EnvironmentValues {
 }
 
 extension View {
-    /// A row's long-press menu, its lifted preview shaped like the row (square, with the card's
-    /// outer corners on a first / last row) — not the system's own rounded platter (§2.13).
+    /// A row's long-press menu, its lifted preview a full r16 card (Colo).
     func raftRowContextMenu<MenuItems: View>(@ViewBuilder menuItems: () -> MenuItems) -> some View {
         modifier(RaftRowMenuShape()).contextMenu(menuItems: menuItems)
     }
 }
 
+/// The lifted preview is always a full r16 card (Colo), whatever the row's place in its card.
 private struct RaftRowMenuShape: ViewModifier {
-    @Environment(\.raftCardRowEdges) private var edges
-
     func body(content: Content) -> some View {
-        content.contentShape(.contextMenuPreview, edges.shape)
+        content.contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 
