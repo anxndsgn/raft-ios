@@ -112,7 +112,7 @@ struct ChannelInfoView: View {
             }
         }
         .background(Color.raftCanvasWarm.ignoresSafeArea())
-        .raftNavigationTitle(L10n.t("ios_channel_info_title", "Channel info"))
+        .raftNavigationTitle(L10n.t("ios_channel_info_title", "Channel info"), barButtons: true)
         .toolbar {
             // §19.5.1: only with `editChannelMetadata` (hidden otherwise, never greyed).
             if permissions.canEditMetadata, !isPreview {

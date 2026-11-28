@@ -80,7 +80,7 @@ struct EditChannelSheet: View {
                     .accessibilityIdentifier("edit-channel-save")
                 }
             }
-            .raftNavigationTitle(L10n.t("ios_chedit_title", "Edit channel"))
+            .raftNavigationTitle(L10n.t("ios_chedit_title", "Edit channel"), barButtons: true)
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)

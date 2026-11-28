@@ -33,15 +33,17 @@ extension View {
     /// content scrolls under it and fades rather than running through the title.
     /// `glass`: a page whose content scrolls under the title (thread) shows it in the glass
     /// capsule (`GlassTitle`, XIN 5662 / Colo 5665) and its content has no top scroll edge.
-    func raftNavigationTitle(_ title: String, hashPrefix: Bool = false, subtitle: String? = nil, glass: Bool = false) -> some View {
-        modifier(RaftNavigationTitle(title: title, hashPrefix: hashPrefix, subtitle: subtitle, glass: glass, topInset: .constant(0), trailing: { EmptyView() }))
+    /// `barButtons`: the page (or sheet) has text buttons the vertical bar leaves in the top band
+    /// (Edit, Cancel / Save): the band then keeps its touches (`NavigationBarPassThrough` off).
+    func raftNavigationTitle(_ title: String, hashPrefix: Bool = false, subtitle: String? = nil, glass: Bool = false, barButtons: Bool = false) -> some View {
+        modifier(RaftNavigationTitle(title: title, hashPrefix: hashPrefix, subtitle: subtitle, glass: glass, barButtons: barButtons, topInset: .constant(0), trailing: { EmptyView() }))
     }
 
     /// The glass title with a trailing button (thread: Follow). With horizontal bars the button
     /// floats beside the capsule (`floatingGlassHeader`, which sets `topInset` for the page's
     /// scroll view); with the vertical bar the page keeps it in its own `.toolbar`.
     func raftNavigationTitle<Trailing: View>(_ title: String, subtitle: String? = nil, topInset: Binding<CGFloat>, @ViewBuilder glassTrailing: @escaping () -> Trailing) -> some View {
-        modifier(RaftNavigationTitle(title: title, hashPrefix: false, subtitle: subtitle, glass: true, topInset: topInset, trailing: glassTrailing))
+        modifier(RaftNavigationTitle(title: title, hashPrefix: false, subtitle: subtitle, glass: true, barButtons: false, topInset: topInset, trailing: glassTrailing))
     }
 }
 
@@ -50,6 +52,7 @@ private struct RaftNavigationTitle<Trailing: View>: ViewModifier {
     let hashPrefix: Bool
     let subtitle: String?
     let glass: Bool
+    let barButtons: Bool
     @Binding var topInset: CGFloat
     let trailing: () -> Trailing
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -78,7 +81,7 @@ private struct RaftNavigationTitle<Trailing: View>: ViewModifier {
                 }
                 .safeAreaBar(edge: .top, spacing: 0) {
                     if vertical {
-                        TopTitleBlock(bottom: glass ? 8 : 6) { navTitle }
+                        TopTitleBlock(bottom: glass ? 8 : 6, passesBarTouches: !barButtons) { navTitle }
                     }
                 }
                 .topTitleOverlay(vertical) { navTitle }
@@ -557,6 +560,9 @@ struct TopTitleBlock<Title: View>: View {
     /// glass capsule, as the floating capsule's content inset with horizontal bars (Colo: the
     /// band is 8 + 44 + 8 on the Duo folded).
     var bottom: CGFloat = 6
+    /// Lets the navigation bar's empty band pass touches to the block (`NavigationBarPassThrough`).
+    /// Off where the band still holds text buttons, which would otherwise be dead.
+    var passesBarTouches: Bool = true
     @ViewBuilder var title: () -> Title
     /// Kept clear on both sides of the title (Colo 5682): the back button's 44 + 16 + 8.
     static var sideReserve: CGFloat { 68 }
@@ -615,10 +621,12 @@ struct TopTitleBlock<Title: View>: View {
                     .accessibilityHidden(true)
             }
             .background {
-                NavigationBarPassThrough()
-                    .frame(width: 0, height: 0)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
+                if passesBarTouches {
+                    NavigationBarPassThrough()
+                        .frame(width: 0, height: 0)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
             }
     }
 

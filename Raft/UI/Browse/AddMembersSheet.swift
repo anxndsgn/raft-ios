@@ -110,7 +110,7 @@ struct AddMembersSheet: View {
                         .accessibilityIdentifier("add-members-cancel")
                 }
             }
-            .raftNavigationTitle(L10n.t("ios_chmem_add_title", "Add members"))
+            .raftNavigationTitle(L10n.t("ios_chmem_add_title", "Add members"), barButtons: true)
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
