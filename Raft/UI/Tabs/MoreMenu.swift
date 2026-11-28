@@ -21,8 +21,14 @@ final class MoreMenuController {
     private(set) var hovered: AppTab?
     /// Pages under More, top to bottom.
     var rows: [AppTab] = []
-    /// The page on screen (its row shows the filled icon and is selected).
+    /// The page on screen.
     var selected: AppTab?
+    /// The page in the last slot: its row shows the filled icon and a checkmark (§16.2c).
+    var slotPage: AppTab?
+    /// The last slot is the selected tab: a tap on it opens the menu (§16.2c 3).
+    var slotSelected = false
+    /// The slot's page shows its root (no pushed page): only then does a tap open the menu.
+    var slotAtRoot = true
     /// The bar's slots in order (for a tap on another slot while the menu is open).
     var slots: [TabSlot] = []
     /// Row height (48 at the default text size, grows with it).
@@ -166,8 +172,10 @@ final class MoreMenuController {
 
 // MARK: Hook on the bar
 
-/// Finds the tab bar controller and takes touches on the More slot before the bar does: a
-/// press opens the menu at once (not on release), a drag from it selects rows (§16.2 操作 1, 2).
+/// Finds the tab bar controller and adds the last slot's gestures (§16.2c): a tap on the slot
+/// while it is not selected, or selected in a pushed page, is left to the bar (it switches, or
+/// goes back to the root, like any tab); a tap at the root of its page opens the menu; a 0.35 s press, or a drag up of more than 12pt, opens the menu and
+/// tracks the finger over its rows.
 struct MoreSlotHook: UIViewRepresentable {
     let controller: MoreMenuController
 
@@ -183,9 +191,15 @@ struct MoreSlotHook: UIViewRepresentable {
     }
 
     final class HookView: UIView, UIGestureRecognizerDelegate {
+        static let pressDuration: TimeInterval = 0.35
+        static let pressSlop: CGFloat = 10
+        static let dragToOpen: CGFloat = 12
+
         weak var controller: MoreMenuController?
         private weak var host: UIView?
-        private var recognizer: UILongPressGestureRecognizer?
+        private var press: UILongPressGestureRecognizer?
+        private var pan: UIPanGestureRecognizer?
+        private var tap: UITapGestureRecognizer?
         private var start: CGPoint = .zero
         private var dragged = false
 
@@ -209,7 +223,26 @@ struct MoreSlotHook: UIViewRepresentable {
             DispatchQueue.main.async { [weak self] in self?.readOrientation() }
         }
 
+        /// VoiceOver's "Switch page" on the last slot (§16.2c a11y): SwiftUI's `Tab` has no custom
+        /// actions, so they go on the bar's element for it (identifier `tab-more`).
+        private func installSwitchAction() {
+            guard let controller, let tbc = controller.tabBarController else { return }
+            func find(_ view: UIView) -> UIView? {
+                if view.accessibilityIdentifier == "tab-more" { return view }
+                for sub in view.subviews { if let hit = find(sub) { return hit } }
+                return nil
+            }
+            guard let element = TabBarGeometry.barViews(in: tbc).lazy.compactMap(find).first else { return }
+            let name = L10n.t("ios_tab_last_slot_switch_action_a11y", "Switch page")
+            guard element.accessibilityCustomActions?.first?.name != name else { return }
+            element.accessibilityCustomActions = [UIAccessibilityCustomAction(name: name) { [weak controller] _ in
+                controller?.open()
+                return true
+            }]
+        }
+
         private func readOrientation() {
+            installSwitchAction()
             guard let controller, let tbc = controller.tabBarController, !controller.isPresented,
                   let capsule = TabBarGeometry.capsule(in: tbc) else { return }
             let vertical = capsule.height > capsule.width
@@ -220,14 +253,24 @@ struct MoreSlotHook: UIViewRepresentable {
             guard let window, let tbc = Self.tabBarController(in: window.rootViewController) else { return }
             controller?.tabBarController = tbc
             guard let target = tbc.view, host !== target else { return }
-            if let recognizer { host?.removeGestureRecognizer(recognizer) }
-            let press = UILongPressGestureRecognizer(target: self, action: #selector(handle(_:)))
-            press.minimumPressDuration = 0
-            press.allowableMovement = .greatestFiniteMagnitude
-            press.cancelsTouchesInView = true
-            press.delegate = self
-            target.addGestureRecognizer(press)
-            recognizer = press
+            for recognizer in [press, pan, tap] as [UIGestureRecognizer?] {
+                if let recognizer { host?.removeGestureRecognizer(recognizer) }
+            }
+            let press = UILongPressGestureRecognizer(target: self, action: #selector(handlePress(_:)))
+            press.minimumPressDuration = Self.pressDuration
+            press.allowableMovement = Self.pressSlop
+            let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+            pan.maximumNumberOfTouches = 1
+            let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
+            tap.require(toFail: press)
+            for recognizer in [press, pan, tap] as [UIGestureRecognizer] {
+                recognizer.cancelsTouchesInView = true
+                recognizer.delegate = self
+                target.addGestureRecognizer(recognizer)
+            }
+            self.press = press
+            self.pan = pan
+            self.tap = tap
             host = target
             readOrientation()
         }
@@ -241,33 +284,74 @@ struct MoreSlotHook: UIViewRepresentable {
             return nil
         }
 
-        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-            guard let controller, !controller.isPresented, let tbc = controller.tabBarController,
-                  !tbc.isTabBarHidden, let window = tbc.view.window,
-                  let slot = TabBarGeometry.lastSlotRect(in: tbc, slots: max(controller.slots.count, 1))
-            else { return false }
-            return slot.contains(touch.location(in: window))
-        }
-
-        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-            false
-        }
-
-        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-            // The bar's own press and drag wait for this one (which wins at touch-down); the
-            // pages' gestures do not.
+        private func isBarRecognizer(_ other: UIGestureRecognizer) -> Bool {
             guard let view = other.view, let tbc = controller?.tabBarController else { return false }
             return TabBarGeometry.barViews(in: tbc).contains { view.isDescendant(of: $0) }
         }
 
-        @objc private func handle(_ press: UILongPressGestureRecognizer) {
+        /// The bar's own press (its lens) lets go, so lifting the finger does not also switch tabs.
+        private func cancelBarGestures() {
+            guard let tbc = controller?.tabBarController else { return }
+            func walk(_ view: UIView) {
+                for recognizer in view.gestureRecognizers ?? [] where recognizer.isEnabled && recognizer.state != .possible {
+                    recognizer.isEnabled = false
+                    recognizer.isEnabled = true
+                }
+                view.subviews.forEach(walk)
+            }
+            TabBarGeometry.barViews(in: tbc).forEach(walk)
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard let controller, !controller.isPresented, let tbc = controller.tabBarController,
+                  !tbc.isTabBarHidden, let window = tbc.view.window,
+                  let slot = TabBarGeometry.lastSlotRect(in: tbc, slots: max(controller.slots.count, 1)),
+                  slot.contains(touch.location(in: window))
+            else { return false }
+            // Not selected: a tap is the bar's (it switches to the slot's page).
+            // Selected but in a pushed page: the bar's re-select goes back to the root.
+            if gestureRecognizer === tap { return controller.slotSelected && controller.slotAtRoot }
+            return true
+        }
+
+        override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard gestureRecognizer === pan, let pan, let window = pan.view?.window else { return true }
+            // Only a drag up (on the vertical bar: toward the content) opens the menu.
+            let move = pan.translation(in: window)
+            if controller?.barIsVertical == true { return move.x < 0 && abs(move.x) > abs(move.y) }
+            return move.y < 0 && abs(move.y) > abs(move.x)
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            // The bar's lens follows the finger until ours takes over (`cancelBarGestures`).
+            gestureRecognizer !== tap && isBarRecognizer(other)
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            // On the selected slot a tap opens the menu instead of the bar's re-select.
+            gestureRecognizer === tap && isBarRecognizer(other)
+        }
+
+        private func openTracking(at point: CGPoint) {
+            guard let controller, !controller.isPresented else { return }
+            cancelBarGestures()
+            start = point
+            // Next turn: the bar's lens lets go first, or the panel is drawn under it at the bar's shape.
+            DispatchQueue.main.async { controller.open() }
+        }
+
+        @objc private func handleTap(_ tap: UITapGestureRecognizer) {
+            guard tap.state == .ended, let controller, !controller.isPresented else { return }
+            controller.open()
+        }
+
+        @objc private func handlePress(_ press: UILongPressGestureRecognizer) {
             guard let controller, let window = press.view?.window else { return }
             let point = press.location(in: window)
             switch press.state {
             case .began:
-                start = point
                 dragged = false
-                controller.open()
+                openTracking(at: point)
             case .changed:
                 if !dragged, hypot(point.x - start.x, point.y - start.y) > 8 { dragged = true }
                 if dragged { controller.hover(at: point) }
@@ -275,6 +359,28 @@ struct MoreSlotHook: UIViewRepresentable {
                 controller.release(dragged: dragged)
             case .cancelled, .failed:
                 if dragged { controller.close() }
+            default:
+                break
+            }
+        }
+
+        @objc private func handlePan(_ pan: UIPanGestureRecognizer) {
+            guard let controller, let window = pan.view?.window else { return }
+            let point = pan.location(in: window)
+            let move = pan.translation(in: window)
+            switch pan.state {
+            case .began, .changed:
+                if !controller.isPresented {
+                    let distance = controller.barIsVertical ? -move.x : -move.y
+                    guard distance > Self.dragToOpen else { return }
+                    dragged = true
+                    openTracking(at: point)
+                }
+                controller.hover(at: point)
+            case .ended:
+                if controller.isPresented { controller.release(dragged: true) }
+            case .cancelled, .failed:
+                if controller.isPresented { controller.close() }
             default:
                 break
             }
@@ -342,7 +448,7 @@ struct MoreMenuOverlay: View {
 
     private func row(_ tab: AppTab, index: Int) -> some View {
         let open = controller.isOpen
-        let current = controller.selected == tab
+        let current = controller.slotPage == tab
         let available = tab.isAvailable
         // Rows rise bottom-up: the last one first.
         let delay = reduceMotion ? 0 : 0.045 + Double(controller.rows.count - 1 - index) * 0.032
@@ -362,6 +468,12 @@ struct MoreMenuOverlay: View {
                 if !available {
                     ComingSoonTag()
                         .padding(.trailing, 16)
+                } else if current {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(Color.raftTextSecondary)
+                        .padding(.trailing, 16)
+                        .accessibilityHidden(true)
                 } else if attention.contains(tab) {
                     RoundedRectangle(cornerRadius: 2, style: .continuous)
                         .fill(Color.raftPink)

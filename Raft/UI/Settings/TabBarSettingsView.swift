@@ -191,7 +191,7 @@ final class TabBarSettingsController: UITableViewController {
         let count = onBar ? layout.bar.count : layout.more.count
         cell.accessibilityLabel = onBar
             ? L10n.f("ios_tabbar_row_bar_a11y", "%1$@, on the tab bar, %2$d of %3$d", tab.title, indexPath.row + 1, count)
-            : L10n.f("ios_tabbar_row_more_a11y", "%1$@, in More, %2$d of %3$d", tab.title, indexPath.row + 1, count)
+            : L10n.f("ios_tabbar_row_more_a11y", "%1$@, in other pages, %2$d of %3$d", tab.title, indexPath.row + 1, count)
         cell.accessibilityCustomActions = accessibilityActions(for: tab)
         cell.accessibilityIdentifier = "tab-bar-row-\(tab.rawValue)"
     }
@@ -209,7 +209,7 @@ final class TabBarSettingsController: UITableViewController {
         let view = tableView.dequeueReusableHeaderFooterView(withIdentifier: Self.headerId)
         let title = section == 0
             ? L10n.t("ios_tabbar_section_bar", "On the tab bar")
-            : L10n.t("ios_tabbar_section_more", "In More")
+            : L10n.t("ios_tabbar_section_more", "Other pages")
         view?.contentConfiguration = UIHostingConfiguration {
             Text(verbatim: title)
                 .raftFont(.footnoteStrong)
@@ -218,7 +218,7 @@ final class TabBarSettingsController: UITableViewController {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, 14)
                 .padding(.bottom, 8)
-                .padding(.top, section == 0 ? 18 : 0)
+                .padding(.top, section == 0 ? 18 : 26)
                 .accessibilityAddTraits(.isHeader)
         }
         .margins(.all, 0)
@@ -229,7 +229,7 @@ final class TabBarSettingsController: UITableViewController {
         guard section == 0 else { return nil }
         let view = UITableViewHeaderFooterView(reuseIdentifier: nil)
         view.contentConfiguration = UIHostingConfiguration {
-            Text(verbatim: L10n.t("ios_tabbar_footer", "Up to 3. Everything else is under More."))
+            Text(verbatim: L10n.t("ios_tabbar_footer", "Up to 3. Switch between the rest from the last tab."))
                 .raftFont(.footnote)
                 .foregroundStyle(Color.raftTextTertiary)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -249,7 +249,7 @@ final class TabBarSettingsController: UITableViewController {
     }
 
     override func tableView(_ tableView: UITableView, estimatedHeightForHeaderInSection section: Int) -> CGFloat {
-        section == 0 ? 44 : (section == 1 ? 26 : 0.01)
+        section == 0 ? 44 : (section == 1 ? 52 : 0.01)
     }
 
     override func tableView(_ tableView: UITableView, estimatedHeightForFooterInSection section: Int) -> CGFloat {
@@ -321,15 +321,15 @@ final class TabBarSettingsController: UITableViewController {
             actions.append(UIAccessibilityCustomAction(name: L10n.t("ios_tabbar_move_to_bar", "Move to tab bar")) { [weak self] _ in
                 var text = L10n.f("ios_tabbar_moved_to_bar_a11y", "%1$@ moved to the tab bar", tab.title)
                 if case .pushedToMore(let out) = toBar.displaced {
-                    text += " " + L10n.f("ios_tabbar_moved_to_more_a11y", "%1$@ moved to More", out.title)
+                    text += " " + L10n.f("ios_tabbar_moved_to_more_a11y", "%1$@ removed from the tab bar", out.title)
                 }
                 self?.applyAction(toBar.layout, announce: text)
                 return true
             })
         }
         if let toMore = layout.movingToMore(tab) {
-            actions.append(UIAccessibilityCustomAction(name: L10n.t("ios_tabbar_move_to_more", "Move to More")) { [weak self] _ in
-                var text = L10n.f("ios_tabbar_moved_to_more_a11y", "%1$@ moved to More", tab.title)
+            actions.append(UIAccessibilityCustomAction(name: L10n.t("ios_tabbar_move_to_more", "Remove from tab bar")) { [weak self] _ in
+                var text = L10n.f("ios_tabbar_moved_to_more_a11y", "%1$@ removed from the tab bar", tab.title)
                 if case .pulledToBar(let pulled) = toMore.displaced {
                     text += " " + L10n.f("ios_tabbar_moved_to_bar_a11y", "%1$@ moved to the tab bar", pulled.title)
                 }

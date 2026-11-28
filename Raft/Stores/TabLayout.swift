@@ -46,6 +46,18 @@ struct TabLayout: Equatable, Sendable {
 
     var isDefault: Bool { self == .default }
 
+    /// The page in the last slot (§16.2c): the remembered one while it is under More and can be
+    /// opened; nothing remembered → Settings (the default) when it is under More; otherwise (moved
+    /// onto the bar, unreadable) the first page under More that can be opened.
+    func slotPage(remembered raw: String?) -> AppTab {
+        if let raw {
+            if let page = AppTab(rawValue: raw), more.contains(page), page.isAvailable { return page }
+        } else if more.contains(.settings) {
+            return .settings
+        }
+        return more.first(where: \.isAvailable) ?? more.first ?? .settings
+    }
+
     func contains(onBar tab: AppTab) -> Bool { bar.contains(tab) }
 
     // MARK: Moves (Settings › Tab bar, §16.2b)
@@ -172,12 +184,27 @@ extension TabLayout: Codable {
 final class TabLayoutStore {
     static let key = "tabLayout"
 
+    /// The last slot's page, saved on this device (§16.2c).
+    static let slotKey = "lastSlotTab"
+
     private(set) var layout: TabLayout
+    private var rememberedSlot: String?
     @ObservationIgnored private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         layout = TabLayout.decode(defaults.string(forKey: Self.key))
+        rememberedSlot = defaults.string(forKey: Self.slotKey)
+    }
+
+    /// The page the last slot stands for (survives a cold start).
+    var slotPage: AppTab { layout.slotPage(remembered: rememberedSlot) }
+
+    /// `page` was opened from the menu (or otherwise shown under More): the slot keeps it.
+    func rememberSlot(_ page: AppTab) {
+        guard layout.more.contains(page), page.isAvailable, rememberedSlot != page.rawValue else { return }
+        rememberedSlot = page.rawValue
+        defaults.set(page.rawValue, forKey: Self.slotKey)
     }
 
     func set(_ next: TabLayout) {

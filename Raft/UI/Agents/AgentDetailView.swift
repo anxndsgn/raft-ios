@@ -499,13 +499,21 @@ private struct ComputerOfflineCard: View {
 
     private var stepTwo: Text {
         let sentence = L10n.t("ios_agent_computer_offline_step2", "On it, open Raft Desktop, or run `raft-computer restart`.")
-        let parts = sentence.components(separatedBy: "`")
-        var text = Text(verbatim: "")
-        for (index, part) in parts.enumerated() {
-            let piece = Text(verbatim: part)
-            text = text + (index % 2 == 1 ? piece.font(RaftFont.monoCode.font) : piece)
+        // The command is inline code (monoCode on raftFill) that never breaks inside: its
+        // spaces are no-break and a word joiner follows each hyphen.
+        var attributed = AttributedString()
+        for (index, part) in sentence.components(separatedBy: "`").enumerated() {
+            if index % 2 == 1 {
+                let unbroken = part.replacingOccurrences(of: " ", with: "\u{00A0}").replacingOccurrences(of: "-", with: "-\u{2060}")
+                var code = AttributedString("\u{00A0}" + unbroken + "\u{00A0}")
+                code.font = RaftFont.monoCode.font
+                code.backgroundColor = .raftFill
+                attributed += code
+            } else {
+                attributed += AttributedString(part)
+            }
         }
-        return text
+        return Text(attributed)
     }
 
     private func step(_ number: Int, _ text: Text) -> some View {

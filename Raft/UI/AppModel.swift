@@ -20,11 +20,10 @@ final class AppModel {
     let preferences: AppPreferences
     private(set) var workspace: Workspace?
 
-    /// The page on screen (§16.1): on the bar, or under More. Not saved (a cold start shows Home).
+    /// The page on screen (§16.1): on the bar, or in the last slot. Not saved (a cold start shows
+    /// Home); a page under More that is shown becomes the slot's page (§16.2c).
     var tab: AppTab = .home {
-        didSet {
-            if tabLayout.layout.more.contains(tab) { lastOverflowTab = tab }
-        }
+        didSet { tabLayout.rememberSlot(tab) }
     }
     var homePath: [AppRoute] = []
     var activityPath: [AppRoute] = []
@@ -35,9 +34,7 @@ final class AppModel {
     var settingsPath: [AppRoute] = []
     /// Which pages are on the bar and which under More (Settings › Tab bar).
     let tabLayout: TabLayoutStore
-    /// The More page opened last (not saved): the page the More slot stands for.
-    private(set) var lastOverflowTab: AppTab?
-    /// The More menu is open (§16.2).
+    /// The page menu is open (§16.2, §16.2c).
     var moreMenuOpen = false
     var authPath: [AuthRoute] = []
     /// The person picked "Switch server" from Home: the picker shows over the main UI.
@@ -294,25 +291,25 @@ final class AppModel {
 
     // MARK: Tabs (§16.1, §16.2)
 
-    /// The page the More slot stands for: the selected page when it is under More, else the
-    /// More page opened last, else the first page under More.
+    /// The page the last slot stands for (§16.2c): the selected page when it is under More, else
+    /// the remembered one (Settings by default).
     var overflowTab: AppTab {
-        let more = tabLayout.layout.more
-        if more.contains(tab) { return tab }
-        if let last = lastOverflowTab, more.contains(last) { return last }
-        return more.first(where: \.isAvailable) ?? more.first ?? .settings
+        if tabLayout.layout.more.contains(tab) { return tab }
+        return tabLayout.slotPage
     }
 
-    /// The selected page is under More (the More slot is selected).
+    /// The selected page is under More (the last slot is selected).
     var isMoreSelected: Bool { !tabLayout.layout.bar.contains(tab) }
 
-    /// Shows `page` (a bar slot or a More row); the same page again goes back to its root.
+    /// Shows `page` (a bar slot or a menu row); the page on screen again goes back to its root,
+    /// and so does the slot's own page picked from the menu.
     func select(_ page: AppTab) {
         moreMenuOpen = false
         guard page.isAvailable || tabLayout.layout.bar.contains(page) else { return }
         if page == tab {
             popToRoot()
         } else {
+            if tabLayout.layout.more.contains(page), page == tabLayout.slotPage { setPath([], for: page) }
             tab = page
         }
     }
@@ -320,7 +317,7 @@ final class AppModel {
     /// Settings › Tab bar changed the layout: saved at once; the selection follows its page.
     func applyTabLayout(_ layout: TabLayout) {
         tabLayout.set(layout)
-        if tabLayout.layout.more.contains(tab) { lastOverflowTab = tab }
+        tabLayout.rememberSlot(tab)
     }
 
     func selectServer(_ id: String) async {
@@ -346,7 +343,6 @@ final class AppModel {
         resetPaths()
         authPath = []
         tab = .home
-        lastOverflowTab = nil
         moreMenuOpen = false
         await session.signOut()
     }

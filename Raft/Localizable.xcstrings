@@ -2216,7 +2216,7 @@
       }
     },
     "ios_agent_context_a11y" : {
-      "comment" : "gen-strings: Raft/UI/Agents/AgentDetailView.swift:557",
+      "comment" : "gen-strings: Raft/UI/Agents/AgentDetailView.swift:565",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -2378,7 +2378,7 @@
       }
     },
     "ios_agent_info_computer" : {
-      "comment" : "gen-strings: Raft/UI/Agents/AgentDetailView.swift:493, Raft/UI/Agents/AgentDetailView.swift:565",
+      "comment" : "gen-strings: Raft/UI/Agents/AgentDetailView.swift:493, Raft/UI/Agents/AgentDetailView.swift:573",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -2396,7 +2396,7 @@
       }
     },
     "ios_agent_info_context" : {
-      "comment" : "gen-strings: Raft/UI/Agents/AgentDetailView.swift:555",
+      "comment" : "gen-strings: Raft/UI/Agents/AgentDetailView.swift:563",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -2414,7 +2414,7 @@
       }
     },
     "ios_agent_info_runtime" : {
-      "comment" : "gen-strings: Raft/UI/Agents/AgentDetailView.swift:535",
+      "comment" : "gen-strings: Raft/UI/Agents/AgentDetailView.swift:543",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -2432,7 +2432,7 @@
       }
     },
     "ios_agent_info_today" : {
-      "comment" : "gen-strings: Raft/UI/Agents/AgentDetailView.swift:551",
+      "comment" : "gen-strings: Raft/UI/Agents/AgentDetailView.swift:559",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -2504,7 +2504,7 @@
       }
     },
     "ios_agent_last_seen" : {
-      "comment" : "gen-strings: Raft/UI/Agents/AgentDetailView.swift:568",
+      "comment" : "gen-strings: Raft/UI/Agents/AgentDetailView.swift:576",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -3272,7 +3272,7 @@
       }
     },
     "ios_agent_usage_none_today" : {
-      "comment" : "gen-strings: Raft/UI/Agents/AgentDetailView.swift:612",
+      "comment" : "gen-strings: Raft/UI/Agents/AgentDetailView.swift:620",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -3290,7 +3290,7 @@
       }
     },
     "ios_agent_usage_not_reported" : {
-      "comment" : "gen-strings: Raft/UI/Agents/AgentDetailView.swift:608",
+      "comment" : "gen-strings: Raft/UI/Agents/AgentDetailView.swift:616",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -3308,7 +3308,7 @@
       }
     },
     "ios_agent_usage_tokens" : {
-      "comment" : "gen-strings: Raft/UI/Agents/AgentDetailView.swift:625",
+      "comment" : "gen-strings: Raft/UI/Agents/AgentDetailView.swift:633",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -3326,7 +3326,7 @@
       }
     },
     "ios_agent_usage_turns" : {
-      "comment" : "gen-strings: Raft/UI/Agents/AgentDetailView.swift:624",
+      "comment" : "gen-strings: Raft/UI/Agents/AgentDetailView.swift:632",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -3428,7 +3428,7 @@
       }
     },
     "ios_agents_external" : {
-      "comment" : "gen-strings: Raft/UI/Agents/AgentDetailView.swift:569, Raft/UI/Agents/AgentsView.swift:199, Raft/UI/Agents/AgentsView.swift:309",
+      "comment" : "gen-strings: Raft/UI/Agents/AgentDetailView.swift:577, Raft/UI/Agents/AgentsView.swift:199, Raft/UI/Agents/AgentsView.swift:309",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -6428,7 +6428,7 @@
       }
     },
     "ios_tab_artifacts" : {
-      "comment" : "gen-strings: Raft/UI/Tabs/MainTabView.swift:13, Raft/UI/Tabs/MainTabView.swift:200, Raft/UI/Tabs/MainTabView.swift:205",
+      "comment" : "gen-strings: Raft/UI/Tabs/MainTabView.swift:13, Raft/UI/Tabs/MainTabView.swift:230, Raft/UI/Tabs/MainTabView.swift:235",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -6446,7 +6446,7 @@
       }
     },
     "ios_tab_coming_soon" : {
-      "comment" : "gen-strings: Raft/UI/Tabs/MainTabView.swift:200, Raft/UI/Tabs/MoreMenu.swift:432",
+      "comment" : "gen-strings: Raft/UI/Tabs/MainTabView.swift:230, Raft/UI/Tabs/MoreMenu.swift:524",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -6464,7 +6464,7 @@
       }
     },
     "ios_tab_coming_soon_a11y" : {
-      "comment" : "gen-strings: Raft/UI/Tabs/MoreMenu.swift:397",
+      "comment" : "gen-strings: Raft/UI/Tabs/MoreMenu.swift:489",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -6499,26 +6499,62 @@
         }
       }
     },
-    "ios_tab_more_a11y" : {
-      "comment" : "gen-strings: Raft/UI/Tabs/MainTabView.swift:98",
+    "ios_tab_last_slot_hint_selected_a11y" : {
+      "comment" : "gen-strings: Raft/UI/Tabs/MainTabView.swift:101",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "More, %1$@"
+            "value" : "Switches pages"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "更多，%1$@"
+            "value" : "切换页面"
+          }
+        }
+      }
+    },
+    "ios_tab_last_slot_hint_unselected_a11y" : {
+      "comment" : "gen-strings: Raft/UI/Tabs/MainTabView.swift:102",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens this page. Touch and hold to switch pages."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开此页面，长按可切换页面"
+          }
+        }
+      }
+    },
+    "ios_tab_last_slot_switch_action_a11y" : {
+      "comment" : "gen-strings: Raft/UI/Tabs/MainTabView.swift:103",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch page"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切换页面"
           }
         }
       }
     },
     "ios_tab_more_unread_a11y" : {
-      "comment" : "gen-strings: Raft/UI/Tabs/MainTabView.swift:99",
+      "comment" : "gen-strings: Raft/UI/Tabs/MainTabView.swift:104",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -6560,13 +6596,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Up to 3. Everything else is under More."
+            "value" : "Up to 3. Switch between the rest from the last tab."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "最多 3 个，其余收进“更多”。"
+            "value" : "最多 3 个，其余可在最后一格切换。"
           }
         }
       }
@@ -6614,13 +6650,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Move to More"
+            "value" : "Remove from tab bar"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "移到“更多”"
+            "value" : "从标签栏移出"
           }
         }
       }
@@ -6668,13 +6704,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ moved to More"
+            "value" : "%1$@ removed from the tab bar"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已将 %1$@ 移到“更多”"
+            "value" : "已将 %1$@ 移出标签栏"
           }
         }
       }
@@ -6740,13 +6776,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@, in More, %2$d of %3$d"
+            "value" : "%1$@, in other pages, %2$d of %3$d"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@，在“更多”中，第 %2$d 项，共 %3$d 项"
+            "value" : "%1$@，在其他页面中，第 %2$d 项，共 %3$d 项"
           }
         }
       }
@@ -6776,13 +6812,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "In More"
+            "value" : "Other pages"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在“更多”中"
+            "value" : "其他页面"
           }
         }
       }
@@ -11086,7 +11122,7 @@
       }
     },
     "tab_activity_unread_dot" : {
-      "comment" : "gen-strings: Raft/UI/Tabs/MainTabView.swift:89",
+      "comment" : "gen-strings: Raft/UI/Tabs/MainTabView.swift:90",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {

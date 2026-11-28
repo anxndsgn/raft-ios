@@ -541,6 +541,13 @@ final class AgentsStore {
         lastLoadedAt = date
     }
 
+    /// Seeded agents keep signalling, so busy lines stay up as they would with a live socket.
+    func debugTouchSignals() {
+        guard isSeeded else { return }
+        let date = now()
+        for id in agents.keys { lastSignal[id] = date }
+    }
+
     func debugSetPhase(_ phase: Phase) {
         self.phase = phase
     }

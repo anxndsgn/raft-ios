@@ -137,15 +137,75 @@ struct TabLayoutStoreTests {
         #expect(TabLayoutStore(defaults: suite).layout == .default)
     }
 
-    @Test func appModelFollowsTheSelectedPageIntoMore() {
+    private func model(_ store: TabLayoutStore = .inMemory()) -> AppModel {
         let core = CoreServices.make(environment: .production, appInfo: .current, secure: InMemorySecureStore(), urlSession: URLSession(configuration: .ephemeral))
-        let model = AppModel(core: core, preferences: .inMemory(readOnly: true), tabLayout: .inMemory(), isPreview: true)
+        return AppModel(core: core, preferences: .inMemory(readOnly: true), tabLayout: store, isPreview: true)
+    }
+
+    @Test func appModelFollowsTheSelectedPageIntoMore() {
+        let model = model()
         model.select(.tasks)
         #expect(!model.isMoreSelected)
         model.applyTabLayout(TabLayout.default.movingToMore(.tasks)!.layout)
         #expect(model.isMoreSelected)
         #expect(model.overflowTab == .tasks)
         #expect(model.tab == .tasks)
+        #expect(model.tabLayout.slotPage == .tasks)
+    }
+
+    // §16.2c: the last slot remembers its page.
+
+    @Test func lastSlotDefaultsToSettings() {
+        let store = TabLayoutStore(defaults: defaults())
+        #expect(store.slotPage == .settings)
+        #expect(model(store).overflowTab == .settings)
+    }
+
+    @Test func lastSlotSurvivesAColdStart() {
+        let suite = defaults()
+        let first = model(TabLayoutStore(defaults: suite))
+        first.select(.agents)
+        first.select(.home)
+        #expect(first.overflowTab == .agents)
+        #expect(suite.string(forKey: TabLayoutStore.slotKey) == "agents")
+        let cold = model(TabLayoutStore(defaults: suite))
+        #expect(cold.tab == .home)
+        #expect(cold.overflowTab == .agents)
+    }
+
+    @Test func lastSlotFallsBackWhenItsPageIsOnTheBarOrUnreadable() {
+        let suite = defaults()
+        suite.set("agents", forKey: TabLayoutStore.slotKey)
+        let store = TabLayoutStore(defaults: suite)
+        store.set(TabLayout(bar: [.home, .agents, .tasks], more: [.activity, .artifacts, .saved, .settings]))
+        #expect(store.slotPage == .activity)
+        suite.set("nonsense", forKey: TabLayoutStore.slotKey)
+        #expect(TabLayoutStore(defaults: suite).slotPage == .activity)
+        // Artifacts is skipped.
+        #expect(TabLayout(bar: [.home, .activity, .tasks], more: [.artifacts, .saved, .agents, .settings]).slotPage(remembered: "artifacts") == .saved)
+    }
+
+    @Test func pickingTheSlotsPageFromTheMenuGoesToItsRoot() {
+        let model = model()
+        model.select(.agents)
+        model.setPath([.servers], for: .agents)
+        model.select(.home)
+        model.select(.agents)
+        #expect(model.tab == .agents)
+        #expect(model.path(for: .agents).isEmpty)
+        model.setPath([.servers], for: .agents)
+        model.select(.agents)
+        #expect(model.path(for: .agents).isEmpty)
+    }
+
+    @Test func pickingAnotherPageSwapsTheSlot() {
+        let model = model()
+        #expect(model.overflowTab == .settings)
+        model.select(.saved)
+        #expect(model.overflowTab == .saved)
+        model.select(.artifacts)
+        #expect(model.tab == .saved)
+        #expect(model.overflowTab == .saved)
     }
 }
 

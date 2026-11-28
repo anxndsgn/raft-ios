@@ -8,9 +8,22 @@ import Foundation
 enum AgentFixtures {
     static var enabled: Bool { ProcessInfo.processInfo.environment["RAFT_AGENT_FIXTURES"] == "1" }
 
+    private static var signalling: Set<ObjectIdentifier> = []
+
     static func seedIfEnabled(_ store: AgentsStore, currentUserId: String) {
         guard enabled else { return }
         seed(store, currentUserId: currentUserId)
+        // Seeded agents keep signalling, so the busy lines stay up past 90s.
+        let key = ObjectIdentifier(store)
+        if !signalling.contains(key) {
+            signalling.insert(key)
+            Task { @MainActor [weak store] in
+                while let store, store.isSeeded {
+                    try? await Task.sleep(for: .seconds(30))
+                    store.debugTouchSignals()
+                }
+            }
+        }
     }
 
     static func seed(_ store: AgentsStore, currentUserId: String, now: Date = .now) {
@@ -75,6 +88,7 @@ enum AgentFixtures {
                 AgentReminder(id: "rem4", title: "Ping the release channel", fireAt: ahead(5 * 86400), recurrence: "every 2 hours"),
                 AgentReminder(id: "rem5", title: "Monthly usage report", fireAt: ahead(12 * 86400), recurrence: "monthly on day 1 at 09:00 Asia/Shanghai"),
             ],
+            "a-ruby": [], "a-atlas": [], "a-cindy": [], "a-rune": [],
         ]
         store.debugSeed(
             agents: agents,

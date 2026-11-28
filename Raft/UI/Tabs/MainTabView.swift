@@ -31,7 +31,8 @@ extension AppTab {
     }
 }
 
-/// A slot of the bar: one of the three pages on it, or More (always last).
+/// A slot of the bar: one of the three pages on it, or the last slot (§16.2c), which stands
+/// for one page under More and switches pages through the menu.
 enum TabSlot: Hashable {
     case page(AppTab)
     case more
@@ -70,14 +71,40 @@ struct MainTabView: View {
                     menu.close(animated: false)
                     model.select(page)
                 case .more:
-                    // VoiceOver and keyboard: a touch on the More slot is taken by the hook first.
-                    menu.open()
+                    menu.close(animated: false)
+                    selectLastSlot()
                 }
             }
         )
     }
 
     var body: some View {
+        tabs
+            .tint(.raftTextPrimary)
+            .background {
+                MoreSlotHook(controller: menu)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            .overlay {
+                MoreMenuOverlay(controller: menu, attention: Set(moreAttention))
+            }
+            .onAppear { configureMenu() }
+            .onChange(of: layout) { configureMenu() }
+            .onChange(of: model.tab) {
+                menu.syncSelected(model.tab)
+                syncSlot()
+            }
+            .onChange(of: model.overflowTab) { syncSlot() }
+            .onChange(of: slotAtRoot) { syncSlot() }
+            .onChange(of: model.moreMenuOpen) { _, open in
+                if !open, menu.isOpen { menu.close() }
+            }
+    }
+
+    private var slotAtRoot: Bool { model.path(for: model.overflowTab).isEmpty }
+
+    private var tabs: some View {
         TabView(selection: selection) {
             ForEach(layout.bar, id: \.self) { page in
                 Tab(value: TabSlot.page(page)) {
@@ -88,34 +115,55 @@ struct MainTabView: View {
                 .accessibilityIdentifier(page.identifier)
                 .accessibilityValue(page == .activity && activityUnread ? Text(L10n.t("tab_activity_unread_dot", "Unread activity")) : Text(verbatim: ""))
             }
-            Tab(value: TabSlot.more) {
-                PageStack(page: model.overflowTab)
-                    .id(model.overflowTab)
-            } label: {
-                moreLabel
-            }
-            .accessibilityIdentifier("tab-more")
-            .accessibilityLabel(Text(verbatim: L10n.f("ios_tab_more_a11y", "More, %1$@", model.overflowTab.title)))
-            .accessibilityValue(moreAttention.isEmpty ? Text(verbatim: "") : Text(verbatim: L10n.f("ios_tab_more_unread_a11y", "New items in %1$@", ListFormatter.localizedString(byJoining: moreAttention.map(\.title)))))
-        }
-        .tint(.raftTextPrimary)
-        .background {
-            MoreSlotHook(controller: menu)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
-        .overlay {
-            MoreMenuOverlay(controller: menu, attention: Set(moreAttention))
-        }
-        .onAppear { configureMenu() }
-        .onChange(of: layout) { configureMenu() }
-        .onChange(of: model.tab) { menu.syncSelected(model.tab) }
-        .onChange(of: model.moreMenuOpen) { _, open in
-            if !open, menu.isOpen { menu.close() }
+            lastSlot
         }
     }
 
+    private var lastSlot: some TabContent<TabSlot> {
+        Tab(value: TabSlot.more) {
+            PageStack(page: model.overflowTab)
+                .id(model.overflowTab)
+        } label: {
+            moreLabel
+        }
+        .accessibilityIdentifier("tab-more")
+        .accessibilityLabel(Text(verbatim: model.overflowTab.title))
+        .accessibilityHint(Text(verbatim: slotHint))
+        .accessibilityValue(Text(verbatim: slotValue))
+    }
+
+    /// The last slot, tapped (or activated) while showing: another tab is on screen → its page;
+    /// its page is on screen in a pushed page → back to the root; at the root → the menu (§16.2c 3).
+    private func selectLastSlot() {
+        let page = model.overflowTab
+        if !model.isMoreSelected {
+            model.select(page)
+        } else if !model.path(for: page).isEmpty {
+            model.popToRoot()
+        } else {
+            menu.open()
+        }
+    }
+
+    private func syncSlot() {
+        menu.slotPage = model.overflowTab
+        menu.slotSelected = model.isMoreSelected
+        menu.slotAtRoot = slotAtRoot
+    }
+
+    private var slotHint: String {
+        model.isMoreSelected
+            ? L10n.t("ios_tab_last_slot_hint_selected_a11y", "Switches pages")
+            : L10n.t("ios_tab_last_slot_hint_unselected_a11y", "Opens this page. Touch and hold to switch pages.")
+    }
+
+    private var slotValue: String {
+        guard !moreAttention.isEmpty else { return "" }
+        return L10n.f("ios_tab_more_unread_a11y", "New items in %1$@", ListFormatter.localizedString(byJoining: moreAttention.map(\.title)))
+    }
+
     private func configureMenu() {
+        syncSlot()
         menu.rows = layout.more
         menu.selected = model.tab
         menu.onSelect = { [model] page in model.select(page) }
@@ -144,7 +192,7 @@ struct MainTabView: View {
         let selected = model.isMoreSelected
         let page = model.overflowTab
         return Label {
-            Text(verbatim: L10n.t("ios_tab_more", "More"))
+            Text(verbatim: page.title)
         } icon: {
             Image(uiImage: MoreTabImage.image(
                 symbol: page.symbol(selected: selected),
@@ -206,7 +254,7 @@ struct ArtifactsPlaceholderView: View {
     }
 }
 
-/// The More slot's icon (§16.2, 52z): the page it stands for, 3pt, then `chevron.up.chevron.down`
+/// The last slot's icon (§16.2c): the page it stands for, 3pt, then `chevron.up.chevron.down`
 /// 9pt bold (on the vertical bar a chevron pointing at the content), centred on each other; the
 /// pink attention square at the top right when a page under More wants attention. A bitmap like
 /// `ActivityTabImage`: the bar would tint a template image and has no slot for two glyphs.
