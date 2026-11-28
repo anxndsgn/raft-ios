@@ -406,6 +406,71 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
 
     /// The space below the last row, above the composer (`BottomPin.gap`).
     static let bottomGap: CGFloat = 12
+    /// The space kept between the last row and a toast that keeps the end clear.
+    static let toastGap: CGFloat = 8
+    /// The top of a toast that keeps the end clear (`RaftToastItem.keepsListClear`), global.
+    /// Held on the end, the list eases its last rows up above it, and back down as it goes
+    /// (build 9 review 4: "Answer sent" covered the "You answered" line of the card just
+    /// answered).
+    var toastTop: CGFloat? {
+        didSet {
+            guard toastTop != oldValue else { return }
+            var target: CGFloat = 0
+            if let toastTop, let window {
+                let bottom = convert(CGPoint(x: 0, y: bounds.maxY), to: window).y
+                target = max(0, bottom - toastTop + Self.toastGap - Self.bottomGap)
+            }
+            guard abs(target - toastLift) >= 0.5 || liftLink != nil else { return }
+            let holds = pinnedOnce && keepsEnd && !list.isScrollOffsetOwnedByUser && window != nil
+            guard holds || liftLink != nil else {
+                toastLift = target
+                setNeedsLayout()
+                return
+            }
+            liftFrom = toastLift
+            liftTo = target
+            liftBegan = CACurrentMediaTime()
+            if liftLink == nil {
+                let link = CADisplayLink(target: ToastLiftTarget(self), selector: #selector(ToastLiftTarget.tick(_:)))
+                link.add(to: .main, forMode: .common)
+                liftLink = link
+            }
+        }
+    }
+    /// The room over the composer's gap kept for the toast now (eased, `toastTop`).
+    private var toastLift: CGFloat = 0
+    private var liftFrom: CGFloat = 0
+    private var liftTo: CGFloat = 0
+    private var liftBegan: CFTimeInterval = 0
+    private var liftLink: CADisplayLink?
+    static let toastLiftDuration: TimeInterval = 0.3
+
+    /// A frame of the lift: the inset eased (ease in-out), the end kept on it unless a finger
+    /// took the list.
+    fileprivate func stepToastLift() {
+        let t = min(1, (CACurrentMediaTime() - liftBegan) / Self.toastLiftDuration)
+        let eased = t < 0.5 ? 2 * t * t : 1 - pow(-2 * t + 2, 2) / 2
+        toastLift = liftFrom + (liftTo - liftFrom) * CGFloat(eased)
+        let insets = listInsets
+        if list.contentInset != insets {
+            list.contentInset = insets
+            if !list.isTracking && !list.isDragging {
+                list.layoutIfNeeded()
+                list.setContentOffset(CGPoint(x: list.contentOffset.x, y: list.maximumContentOffset.y), animated: false)
+            }
+        }
+        if t >= 1 {
+            liftLink?.invalidate()
+            liftLink = nil
+        }
+    }
+
+    /// Below the last row: the gap over the composer, and the room kept for a toast.
+    private var bottomInset: CGFloat { Self.bottomGap + toastLift }
+
+    private var listInsets: UIEdgeInsets {
+        UIEdgeInsets(top: listTop, left: 0, bottom: bottomInset, right: 0)
+    }
     /// The re-pin after a swipe's dismissal: one ease-in-out curve over a duration (a spring's
     /// tail left the last point to ~0.6s), from rest (the swipe's momentum is dropped), its
     /// peak speed kept under `repinPeakSpeed` (`repinPeak`× the mean), within `repinDuration`.
@@ -951,7 +1016,7 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         let widthChanged = bounds.width != lastWidth
         lastWidth = bounds.width
         let top = listTop
-        let insets = UIEdgeInsets(top: top, left: 0, bottom: Self.bottomGap, right: 0)
+        let insets = UIEdgeInsets(top: top, left: 0, bottom: bottomInset, right: 0)
         if list.contentInset != insets {
             let wasPinned = pinnedOnce && keepsEnd
             // Resting at its top (opened there, the bars' height coming in): the first row stays
@@ -1705,6 +1770,7 @@ struct LVKChatList: UIViewRepresentable {
     var landOn: LVKLanding? = nil
     var opensAtTop = false
     var safeTop: CGFloat? = nil
+    var toastTop: CGFloat? = nil
     let render: (LVKChatItem) -> AnyView
     let onNearTop: () -> Void
     var onNearBottom: () -> Void = {}
@@ -1737,6 +1803,7 @@ struct LVKChatList: UIViewRepresentable {
         container.topInset = topInset
         container.safeTop = safeTop
         container.update(items: items, environment: context.environment, styleKey: styleKey)
+        container.toastTop = toastTop
     }
 }
 
@@ -1764,6 +1831,7 @@ struct LVKChatStream: View {
     /// overlay below): the list's own frame ignores it.
     @State private var safeTop: CGFloat?
     @State private var pendingSafeTop = PendingSafeTop()
+    @Environment(AppModel.self) private var model: AppModel?
 
     var body: some View {
         GeometryReader { _ in
@@ -1777,6 +1845,7 @@ struct LVKChatStream: View {
                 landOn: landOn,
                 opensAtTop: opensAtTop,
                 safeTop: safeTop,
+                toastTop: model?.toastTop,
                 render: render,
                 onNearTop: onNearTop,
                 onNearBottom: onNearBottom,
@@ -1830,6 +1899,22 @@ struct LVKChatStream: View {
 
 /// The display link's target for the landing's watch (`LVKChatContainer.placedLanding`), weak
 /// on the container.
+@MainActor private final class ToastLiftTarget: NSObject {
+    weak var container: LVKChatContainer?
+
+    init(_ container: LVKChatContainer) {
+        self.container = container
+    }
+
+    @objc func tick(_ link: CADisplayLink) {
+        guard let container else {
+            link.invalidate()
+            return
+        }
+        container.stepToastLift()
+    }
+}
+
 @MainActor private final class LandingWatchTarget: NSObject {
     weak var container: LVKChatContainer?
 

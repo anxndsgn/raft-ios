@@ -33,7 +33,11 @@ struct MainStage: View {
             if phase == .background { questions.flush() }
         }
         .task {
-            questions.showToast = { [model] item in model.showToast(item) }
+            questions.showToast = { [model] item in
+                var item = item
+                item.keepsListClear = true
+                model.showToast(item)
+            }
             #if DEBUG
             QuestionCardFixtures.install(on: questions, workspace: workspace)
             #endif
