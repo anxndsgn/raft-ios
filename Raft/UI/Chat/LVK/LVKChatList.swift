@@ -69,6 +69,9 @@ struct LVKChatItem: Identifiable, Hashable {
 @MainActor
 final class LVKRowLift {
     var lift: (() -> Void)?
+    /// §23.6: a long message opening or folding (`change` flips it): the list measures the row
+    /// again and keeps the reading position (`LVKChatContainer.resizeRow`).
+    var resize: ((_ expanding: Bool, _ change: () -> Void) -> Void)?
     /// The list row: frames in its space (`space`) are put in the window through it.
     weak var view: UIView?
 
@@ -583,6 +586,11 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
                 .configure { [weak self] row, item, _ in
                     guard let self else { return }
                     row.isMessage = item.isMessage
+                    let id = item.id
+                    row.lift.resize = { [weak self] expanding, change in
+                        guard let self else { return change() }
+                        self.resizeRow(id, expanding: expanding, change: change)
+                    }
                     row.show(self.hosted(item, lift: row.lift, drawn: true))
                 }
         }
@@ -622,10 +630,17 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         if let old = self.styleKey, old != styleKey, !items.isEmpty {
             // Every row is refilled and measured again. Pinned, the end stays.
             let pinned = keepsEnd
+            // Not on the end: the first row on screen keeps its place (§23.7, the collapse
+            // setting turned off or on: every long message opens or folds at once).
+            let anchor = pinned || !pinnedOnce ? nil : readingAnchor(before: items)
             self.styleKey = styleKey
             drawnHeights = [:]
             list.reloadData()
             if pinned { pinAfterLayout() }
+            if let anchor {
+                list.layoutIfNeeded()
+                restore(anchor)
+            }
         }
         self.styleKey = styleKey
         let settle = controller?.nextUpdate
@@ -985,6 +1000,46 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         if let anchor { restore(anchor) }
         if window != nil, !cards.isEmpty { slideRows(from: shown, resized: cards) }
         lastOffsetY = list.contentOffset.y
+    }
+
+    /// §23.6: a long message opening (Show more) or folding (Show less) in place. Opening: the
+    /// offset stays, so everything above the control keeps its place and the rows below are
+    /// pushed down; the end is no longer followed. Folding: with the message's top on screen
+    /// the top stays; with it above the screen the control (the row's bottom) stays, the
+    /// message's first lines coming back above it. The row's box slides between the heights
+    /// (`slideRows`), or changes at once with Reduce Motion.
+    func resizeRow(_ id: String, expanding: Bool, change: () -> Void) {
+        guard pinnedOnce, list.content.contains(where: { $0.id == id }) else {
+            change()
+            return
+        }
+        let shown = shownRowFrames()
+        let was = list.rectForRow(with: id)
+        let topInView = was.minY >= list.contentOffset.y + list.contentInset.top - 0.5
+        let bottomOnScreen = was.maxY - list.contentOffset.y
+        if expanding { followsEnd = false }
+        list.stopMomentum()
+        change()
+        drawnHeights[id] = nil
+        remeasure.remove(id)
+        list.invalidateLayout(forRowsWith: [id], animated: false)
+        list.layoutIfNeeded()
+        if !expanding, !topInView {
+            let dy = (list.rectForRow(with: id).maxY - list.contentOffset.y) - bottomOnScreen
+            if abs(dy) >= 0.5 {
+                list.compensateScrollOffset(by: dy)
+                list.layoutIfNeeded()
+            }
+        }
+        let now = list.rectForRow(with: id)
+        StreamLog.note(String(format: "lvk collapse %@ %@: %.1f→%.1f, top %.1f→%.1f, bottom %.1f→%.1f on screen", String(id.suffix(6)), expanding ? "open" : "fold", was.height, now.height, was.minY - (list.contentOffset.y), now.minY - list.contentOffset.y, bottomOnScreen, now.maxY - list.contentOffset.y))
+        if window != nil, !UIAccessibility.isReduceMotionEnabled {
+            slideRows(from: shown, resized: [id])
+        } else {
+            (list.rowView(for: id) as? LVKHostRow)?.drawNow()
+        }
+        lastOffsetY = list.contentOffset.y
+        reportEdges()
     }
 
     /// The first row on screen changing height while cut by the top (a question card going to

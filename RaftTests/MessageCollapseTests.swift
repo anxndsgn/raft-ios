@@ -1,0 +1,119 @@
+import CoreGraphics
+import Testing
+import UIKit
+@testable import Raft
+
+/// Collapse long messages (§23.2 / §23.4 / §23.7): lines, trigger, cut, opened set.
+@MainActor
+struct MessageCollapseTests {
+    private let L: CGFloat = 25
+
+    private func text(lines: Int) -> [MessageCollapse.Block] {
+        [.init(kind: .text, y: 0, height: CGFloat(lines) * L)]
+    }
+
+    @Test func shownLinesFollowTheWindow() {
+        // 18 Pro at the default size: 10; AX1 (L 38): 9; landscape (402): 6; huge text: 4.
+        #expect(MessageCollapse.visibleLines(windowHeight: 874, lineHeight: 25) == 10)
+        #expect(MessageCollapse.visibleLines(windowHeight: 874, lineHeight: 38) == 9)
+        #expect(MessageCollapse.visibleLines(windowHeight: 402, lineHeight: 25) == 6)
+        #expect(MessageCollapse.visibleLines(windowHeight: 874, lineHeight: 120) == 4)
+        #expect(MessageCollapse.visibleLines(windowHeight: 2000, lineHeight: 20) == 10)
+    }
+
+    @Test func foldsOnlyPastThirteenLines() {
+        #expect(MessageCollapse.threshold(lines: 10, lineHeight: L) == 325)
+        #expect(!MessageCollapse.exceeds(height: 13 * L, lines: 10, lineHeight: L))
+        #expect(MessageCollapse.exceeds(height: 14 * L, lines: 10, lineHeight: L))
+        #expect(MessageCollapse.cut(blocks: text(lines: 13), fullHeight: 13 * L, lines: 10, lineHeight: L) == nil)
+        #expect(MessageCollapse.cut(blocks: text(lines: 12), fullHeight: 12 * L, lines: 10, lineHeight: L) == nil)
+        #expect(MessageCollapse.cut(blocks: text(lines: 14), fullHeight: 14 * L, lines: 10, lineHeight: L) == 250)
+        #expect(MessageCollapse.cut(blocks: text(lines: 40), fullHeight: 40 * L, lines: 10, lineHeight: L) == 250)
+    }
+
+    @Test func countsLines() {
+        #expect(MessageCollapse.lineCount(height: 325, lineHeight: L) == 13)
+        #expect(MessageCollapse.lineCount(height: 349, lineHeight: L) == 14)
+        #expect(MessageCollapse.lineCount(height: 10, lineHeight: 0) == 0)
+    }
+
+    @Test func codeBlockCutThroughWhenThreeLinesShow() {
+        // Text 0–150, code from 158: 92pt of it above the cut at 250 (≥ 88): cut there.
+        let blocks: [MessageCollapse.Block] = [
+            .init(kind: .text, y: 0, height: 150),
+            .init(kind: .code(minVisible: 88), y: 158, height: 400),
+        ]
+        #expect(MessageCollapse.cut(blocks: blocks, fullHeight: 558, lines: 10, lineHeight: L) == 250)
+    }
+
+    @Test func codeBlockHiddenWholeWhenTooLittleShows() {
+        // Code from 200: 50pt above the cut (< 88): the cut moves over it (to 192).
+        let blocks: [MessageCollapse.Block] = [
+            .init(kind: .text, y: 0, height: 192),
+            .init(kind: .code(minVisible: 88), y: 200, height: 400),
+        ]
+        #expect(MessageCollapse.cut(blocks: blocks, fullHeight: 600, lines: 10, lineHeight: L) == 192)
+    }
+
+    @Test func solidBlockNeverCut() {
+        let blocks: [MessageCollapse.Block] = [
+            .init(kind: .text, y: 0, height: 142),
+            .init(kind: .solid, y: 150, height: 300),
+            .init(kind: .text, y: 458, height: 200),
+        ]
+        #expect(MessageCollapse.cut(blocks: blocks, fullHeight: 658, lines: 10, lineHeight: L) == 142)
+    }
+
+    @Test func solidBlockAtTheStartShowsWhole() {
+        // A diagram card first, then 15 lines: the card shows whole, cut under it.
+        let blocks: [MessageCollapse.Block] = [
+            .init(kind: .solid, y: 0, height: 400),
+            .init(kind: .text, y: 408, height: 15 * L),
+        ]
+        #expect(MessageCollapse.cut(blocks: blocks, fullHeight: 408 + 15 * L, lines: 10, lineHeight: L) == 400)
+        // A card and one line of text: not folded.
+        let short: [MessageCollapse.Block] = [
+            .init(kind: .solid, y: 0, height: 400),
+            .init(kind: .text, y: 408, height: L),
+        ]
+        #expect(MessageCollapse.cut(blocks: short, fullHeight: 408 + L, lines: 10, lineHeight: L) == nil)
+    }
+
+    @Test func cutInAParagraphBreakMovesUpToText() {
+        // Lines of 25 down to 225, a paragraph break, then lines from 260: the cut at 250 sits in
+        // the break and goes up to the last line's bottom (225).
+        var lines = (0..<9).map { CGFloat($0) * L...CGFloat($0 + 1) * L }
+        lines += (0..<10).map { 260 + CGFloat($0) * L...260 + CGFloat($0 + 1) * L }
+        let block = MessageCollapse.Block(kind: .text, y: 0, height: 510, lines: lines)
+        #expect(MessageCollapse.cut(blocks: [block], fullHeight: 510, lines: 10, lineHeight: L) == 225)
+    }
+
+    @Test func blankLinesAreNotText() {
+        let text = NSAttributedString(string: "one\n\ntwo", attributes: [.font: UIFont.systemFont(ofSize: 17)])
+        #expect(MessageCollapse.lineRanges(text, width: 300).count == 2)
+    }
+
+    @Test func cutThroughALineStays() {
+        let lines = (0..<20).map { CGFloat($0) * 24...CGFloat($0) * 24 + 20 }
+        let block = MessageCollapse.Block(kind: .text, y: 0, height: 480, lines: lines)
+        // 250 falls in line 10 (240–260): kept.
+        #expect(MessageCollapse.cut(blocks: [block], fullHeight: 480, lines: 10, lineHeight: L) == 250)
+    }
+
+    @Test func openedSetKeepsTheNewest500() {
+        let store = MessageCollapseStore()
+        store.expand("a")
+        #expect(store.isExpanded("a"))
+        store.collapse("a")
+        #expect(!store.isExpanded("a"))
+        for i in 0..<(MessageCollapseStore.limit + 1) { store.expand("m\(i)") }
+        #expect(!store.isExpanded("m0"))
+        #expect(store.isExpanded("m1"))
+        #expect(store.expanded.count == MessageCollapseStore.limit)
+        // Opened again: the newest, kept over the next.
+        store.expand("m1")
+        store.expand("x")
+        #expect(store.isExpanded("m1"))
+        #expect(!store.isExpanded("m2"))
+    }
+}

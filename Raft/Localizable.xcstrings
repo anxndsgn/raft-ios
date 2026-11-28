@@ -10317,6 +10317,42 @@
         }
       }
     },
+    "ios_message_collapse_hint" : {
+      "comment" : "VoiceOver hint of an opened long message (§23.10, Camo 6437)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collapses the message"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收起消息"
+          }
+        }
+      }
+    },
+    "ios_message_collapsed_a11y" : {
+      "comment" : "VoiceOver value of a folded long message (§23.10, Camo 6437)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collapsed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已折叠"
+          }
+        }
+      }
+    },
     "ios_message_deleted" : {
       "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:506",
       "extractionState" : "manual",
@@ -10335,6 +10371,24 @@
         }
       }
     },
+    "ios_message_expand_hint" : {
+      "comment" : "VoiceOver hint of a folded long message (§23.10, Camo 6437)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expands the message"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "展开消息"
+          }
+        }
+      }
+    },
     "ios_message_sending" : {
       "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:551",
       "extractionState" : "manual",
@@ -10349,6 +10403,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "发送中…"
+          }
+        }
+      }
+    },
+    "ios_message_show_less" : {
+      "comment" : "Under an opened long message: folds it again (§23.5, Camo 6437)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show less"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收起"
+          }
+        }
+      }
+    },
+    "ios_message_show_more" : {
+      "comment" : "Under a folded long message: opens it (§23.5, Camo 6437)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show more"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "展开"
           }
         }
       }
@@ -11795,6 +11885,60 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "外观"
+          }
+        }
+      }
+    },
+    "ios_settings_collapse_long" : {
+      "comment" : "Settings › Appearance: the collapse long messages switch (collapse-spec §23.1, Camo 6437)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collapse long messages"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动折叠长消息"
+          }
+        }
+      }
+    },
+    "ios_settings_collapse_long_footer" : {
+      "comment" : "Settings › Appearance: under the collapse switch (§23.1, Camo 6437)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Long messages show only their first lines. Tap Show more to read the rest."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "长消息只显示开头几行，点“展开”查看全文。"
+          }
+        }
+      }
+    },
+    "ios_settings_collapse_long_hint" : {
+      "comment" : "VoiceOver hint of the collapse switch: the footer without its trailing period (Camo 6437)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Long messages show only their first lines. Tap Show more to read the rest"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "长消息只显示开头几行，点“展开”查看全文"
           }
         }
       }

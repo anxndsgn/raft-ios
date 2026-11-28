@@ -211,6 +211,19 @@ struct SettingsView: View {
             RaftGroupCard {
                 MessageTextSizeCard()
             }
+            // §23.1: its own card under the text size card, its footer under the card.
+            RaftGroupCard {
+                CollapseLongMessagesRow()
+            }
+            .padding(.top, 12)
+            Text(L10n.t("ios_settings_collapse_long_footer", "Long messages show only their first lines. Tap Show more to read the rest."))
+                .raftFont(.footnote)
+                .foregroundStyle(Color.raftTextTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 8)
+                .padding(.horizontal, 20)
+                .accessibilityHidden(true)
             RaftGroupCard {
                 Button {
                     model.push(.tabBarSettings)
@@ -223,7 +236,7 @@ struct SettingsView: View {
                 .buttonStyle(RowButtonStyle())
                 .accessibilityIdentifier("settings-tab-bar")
             }
-            .padding(.top, 12)
+            .padding(.top, 20)
         }
     }
 
@@ -504,6 +517,21 @@ private struct MessageTextSizePreview: View {
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: L10n.t("ios_channel_preview_label", "Preview") + ", " + PlainText.from(Self.text)))
+    }
+}
+
+/// §23.1: Settings › Appearance › Collapse long messages (this device only, off by default).
+private struct CollapseLongMessagesRow: View {
+    @AppStorage(MessageCollapse.storageKey) private var isOn = false
+
+    var body: some View {
+        ToggleRow(
+            systemImage: "rectangle.compress.vertical",
+            title: L10n.t("ios_settings_collapse_long", "Collapse long messages"),
+            isOn: $isOn
+        )
+        .accessibilityHint(Text(L10n.t("ios_settings_collapse_long_hint", "Long messages show only their first lines. Tap Show more to read the rest")))
+        .accessibilityIdentifier("settings-collapse-long")
     }
 }
 

@@ -30,26 +30,37 @@ struct LitextMessageText: View {
     @AppStorage(MessageTextSize.storageKey) private var level: MessageTextSize = defaultMessageTextSize
     @ScaledMetric(relativeTo: .body) private var scaledBody: CGFloat = 17
     @ScaledMetric(relativeTo: .body) private var bodyLeading: CGFloat = 5
+    /// §23: the row's fold (nil: never folds).
+    @Environment(\.messageCollapse) private var collapse
+
+    /// §23.4: a code block cut through shows its top padding and three lines of code.
+    private func codeMinVisible(_ font: RaftFont) -> CGFloat {
+        let size = font.size * (font.systemScale ?? 1) * 15 / 17
+        let mono = UIFont(name: RaftFont.mono, size: size) ?? .monospacedSystemFont(ofSize: size, weight: .regular)
+        return 10 + 3 * (mono.lineHeight + 3)
+    }
 
     var body: some View {
         let font = level.bodyFont(scale: scaledBody / 17)
         let blocks = MessageMarkup.blocks(content)
-        VStack(alignment: .leading, spacing: 8) {
+        let folds = collapse != nil
+        CollapsibleBody(font: font, leading: bodyLeading) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
                 switch block {
                 case .text(let text):
+                    let attributed = LitextMarkup.attributed(
+                        text,
+                        mentions: mentions,
+                        currentUserId: currentUserId,
+                        channelNames: channelNames,
+                        taskRefs: taskRefs,
+                        artifactChips: artifactChips,
+                        size: font.size * (font.systemScale ?? 1),
+                        leading: bodyLeading,
+                        dark: scheme == .dark
+                    )
                     LitextBodyLabel(
-                        text: LitextMarkup.attributed(
-                            text,
-                            mentions: mentions,
-                            currentUserId: currentUserId,
-                            channelNames: channelNames,
-                            taskRefs: taskRefs,
-                            artifactChips: artifactChips,
-                            size: font.size * (font.systemScale ?? 1),
-                            leading: bodyLeading,
-                            dark: scheme == .dark
-                        ),
+                        text: attributed,
                         onLink: { openURL($0) },
                         onActions: rowLift == nil ? nil : { rowLift?.lift?() },
                         overflow: LitextBodyLabel.overflow(size: font.size * (font.systemScale ?? 1))
@@ -58,10 +69,13 @@ struct LitextMessageText: View {
                     // text's height (the row's height is the SwiftUI text's, as before).
                     .padding(.top, -LitextBodyLabel.overflow(size: font.size * (font.systemScale ?? 1)).top)
                     .padding(.bottom, -LitextBodyLabel.overflow(size: font.size * (font.systemScale ?? 1)).bottom)
+                    .collapseBlock(.text, active: folds, lines: { MessageCollapse.lineRanges(attributed, width: $0) })
                 case .code(let code, _):
                     MessageCodeBlock(code: code, font: font, color: .raftTextPrimary)
+                        .collapseBlock(.code(minVisible: codeMinVisible(font)), active: folds)
                 case .diagram(let source):
                     MermaidBlockView(source: source, font: font)
+                        .collapseBlock(.solid, active: folds)
                 }
             }
         }
