@@ -57,6 +57,15 @@ final class QuestionCardSession {
     var isEditing: Bool { phase == .editing }
 }
 
+/// A card to bring above the keyboard (`QuestionCardCenter.reveal`).
+struct QuestionRevealRequest: Equatable {
+    let messageId: String
+    let serial: Int
+
+    /// The card's row in a stream (`ChatEntry` ids: `m:<id>` for a server message).
+    var rowId: String { "m:\(messageId)" }
+}
+
 /// The card whose answers are open in the sheet (§5).
 struct QuestionSheetTarget: Identifiable, Equatable {
     let id: String
@@ -73,6 +82,12 @@ final class QuestionCardCenter {
 
     /// The sheet open now.
     var sheet: QuestionSheetTarget?
+    /// The card (message id) whose own-answer field has the keyboard (the jump-to-latest
+    /// button keeps down meanwhile).
+    private(set) var fieldFocus: String?
+    /// Asks the stream to bring a card's bottom (its field and Answer) above the keyboard and
+    /// the composer (qcard-spec §4.4); a new serial each time a field takes the focus.
+    private(set) var reveal: QuestionRevealRequest?
 
     @ObservationIgnored private weak var workspace: Workspace?
     @ObservationIgnored private var sessions: [String: QuestionCardSession] = [:]
@@ -93,6 +108,16 @@ final class QuestionCardCenter {
         }
         agentName = { [weak workspace] message, card in
             QuestionCardNames.agent(message: message, card: card, directory: workspace?.directory)
+        }
+    }
+
+    /// A card's field took the focus (`true`) or let it go.
+    func fieldFocusChanged(_ messageId: String, focused: Bool) {
+        if focused {
+            fieldFocus = messageId
+            reveal = QuestionRevealRequest(messageId: messageId, serial: (reveal?.serial ?? 0) + 1)
+        } else if fieldFocus == messageId {
+            fieldFocus = nil
         }
     }
 

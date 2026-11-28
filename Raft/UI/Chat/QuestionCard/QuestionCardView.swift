@@ -293,6 +293,10 @@ private struct QuestionOpenBody: View {
         case .sheet: sheetBody
         }
         footer.padding(.top, 10)
+            .onChange(of: otherFocused) { _, focused in
+                center?.fieldFocusChanged(message.id, focused: focused != nil)
+            }
+            .onDisappear { center?.fieldFocusChanged(message.id, focused: false) }
     }
 
     private var title: String {
@@ -529,11 +533,26 @@ private struct QuestionOpenBody: View {
         }()
         let time = blockedText == nil ? remaining : nil
         if lead != nil || time != nil {
-            Text(Self.footer(lead: lead, time: time))
-                .foregroundStyle(Color.raftTextTertiary)
-                .lineSpacing(RaftFont.caption.lineSpacing)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("question-card-footer")
+            // One line when it fits; else the time on a line of its own, without the dot.
+            ViewThatFits(in: .horizontal) {
+                Text(Self.footer(lead: lead, time: time))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 2) {
+                    if let lead {
+                        Text(Self.footer(lead: lead, time: nil))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let time {
+                        Text(Self.footer(lead: nil, time: time))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .foregroundStyle(Color.raftTextTertiary)
+            .lineSpacing(RaftFont.caption.lineSpacing)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("question-card-footer")
         }
     }
 
@@ -542,7 +561,9 @@ private struct QuestionOpenBody: View {
         var text = AttributedString(lead ?? "")
         text.font = RaftFont.caption.font
         if let time {
-            var tail = AttributedString((lead == nil ? "" : " · ") + time)
+            // The time stays on one line ("6 days left" never breaks after "6").
+            let unbroken = time.replacingOccurrences(of: " ", with: "\u{00A0}")
+            var tail = AttributedString((lead == nil ? "" : " ·\u{00A0}") + unbroken)
             tail.font = RaftFont.monoCaption.font
             text.append(tail)
         }

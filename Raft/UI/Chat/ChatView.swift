@@ -266,9 +266,23 @@ extension View {
     /// keeps to the safe area, whose bottom is then the bar's top.
     func jumpToLatest(shown: Bool, count: Int = 0, action: @escaping () -> Void) -> some View {
         overlay(alignment: .bottom) {
-            JumpToLatestButton(isShown: shown, count: count, action: action)
-                .padding(.bottom, 12)
+            JumpToLatestOverlay(shown: shown, count: count, action: action)
         }
+    }
+}
+
+/// The jump-to-latest button, kept down while a question card's field has the keyboard: the
+/// card sits on the composer then, and the button would cover its field or Answer (qcard-spec
+/// §4.4, build 9 qcard review).
+private struct JumpToLatestOverlay: View {
+    @Environment(QuestionCardCenter.self) private var questionCards: QuestionCardCenter?
+    let shown: Bool
+    let count: Int
+    let action: () -> Void
+
+    var body: some View {
+        JumpToLatestButton(isShown: shown && questionCards?.fieldFocus == nil, count: count, action: action)
+            .padding(.bottom, 12)
     }
 }
 
@@ -1787,6 +1801,20 @@ struct ChatView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { barTop = $0 }
         }
         .composerPageBottom()
+        .onChange(of: questionCards?.reveal) { _, request in
+            if let request { revealQuestionCard(request) }
+        }
+    }
+
+    /// A question card's field took the focus: its bottom over the composer now (the keyboard
+    /// up already), and again once the keyboard's resize has moved the list (qcard-spec §4.4).
+    private func revealQuestionCard(_ request: QuestionRevealRequest) {
+        lvk.revealBottom(of: request.rowId)
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(450))
+            guard questionCards?.reveal == request else { return }
+            lvk.revealBottom(of: request.rowId)
+        }
     }
 
     /// The rows: the entries and typing rows (`streamItems`), the older page's spinner on top.

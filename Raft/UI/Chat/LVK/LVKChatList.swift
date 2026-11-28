@@ -126,6 +126,9 @@ final class LVKChatController {
     /// Writing begins (`LVKChatContainer.holdEndForWriting`).
     func holdEndForWriting(reach: CGFloat) { container?.holdEndForWriting(reach: reach) }
 
+    /// A row's bottom brought into view (`LVKChatContainer.revealBottom`).
+    func revealBottom(of id: String, margin: CGFloat = 12) { container?.revealBottom(of: id, margin: margin) }
+
     /// A finger is on the list, or let go of it a moment ago: a keyboard move now is the
     /// drag's dismissal (or its cancel).
     var draggedRecently: Bool { container?.draggedRecently ?? false }
@@ -597,6 +600,16 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
             let aboveNow = new.prefix { $0.id != replyId }.map(\.id)
             if above != aboveNow { index = reply }
         }
+        // A row cut by the top that changes (a question card shrinking to its answer once sent):
+        // the next row keeps its place, so the change happens above it, in view. Anchored on its
+        // own top, the shrink went up out of sight and the rows under it rose by it in one frame
+        // (build 9 qcard review: the answered card was off screen).
+        let top = list.contentOffset.y + list.contentInset.top
+        if list.rectForRow(with: content[index].id).minY < top - 0.5,
+           let changed = new.first(where: { $0.id == content[index].id }), changed != content[index],
+           let next = visible.first(where: { $0 > index }) {
+            index = next
+        }
         let id = content[index].id
         return (id, list.rectForRow(with: id).minY - list.contentOffset.y)
     }
@@ -620,7 +633,7 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
             .frame(maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: CGSize.self) { $0.size } action: { [weak self] size in
                 guard drawn else { return }
-                self?.rowDrew(id, size: size)
+                self?.rowDrew(item, size: size)
             }
             .frame(maxWidth: .infinity, maxHeight: drawn ? .infinity : nil, alignment: .topLeading)
             .coordinateSpace(name: LVKRowLift.space)
@@ -658,10 +671,15 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
     private var drawnWidth: CGFloat = 0
     private var remeasure: Set<String> = []
 
-    private func rowDrew(_ id: String, size: CGSize) {
+    private func rowDrew(_ item: LVKChatItem, size: CGSize) {
+        let id = item.id
         let drawn = max(1, ceil(size.height))
-        // Laid out at the list's width only (a row view mounting is sized from zero).
-        guard drawnWidth > 0, abs(size.width - drawnWidth) < 1, list.content.contains(where: { $0.id == id }) else { return }
+        // Laid out at the list's width only (a row view mounting is sized from zero). Only a
+        // view of the row's current item: the view of the item it replaced, still on screen
+        // while the row reloads, reported its old height after the new one was measured (build
+        // 9 qcard review: a question card going to Expired kept its open height, 59pt of blank
+        // under it).
+        guard drawnWidth > 0, abs(size.width - drawnWidth) < 1, list.content.first(where: { $0.id == id }) == item else { return }
         let laid = list.rectForRow(with: id).height
         guard laid > 0, abs(drawn - laid) >= 1, drawnHeights[id] != drawn else { return }
         drawnHeights[id] = drawn
@@ -677,10 +695,25 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         remeasure = []
         guard !ids.isEmpty else { return }
         let pinned = pinnedOnce && keepsEnd && !list.isScrollOffsetOwnedByUser && repinRun == nil
+        let anchor = pinned ? nil : anchorUnderCutRow(changing: ids)
         list.invalidateLayout(forRowsWith: Array(ids), animated: false)
         list.layoutIfNeeded()
         if pinned { list.scrollToBottom(animated: false) }
+        if let anchor { restore(anchor) }
         lastOffsetY = list.contentOffset.y
+    }
+
+    /// The first row on screen changing height while cut by the top (a question card going to
+    /// Undo, sending, its answer): the row under it keeps its place, as `readingAnchor` does for
+    /// a changed item. Nil otherwise (the offset stays, as before).
+    private func anchorUnderCutRow(changing ids: Set<String>) -> (id: String, offset: CGFloat)? {
+        let content = list.content
+        let visible = list.indicesForVisibleRows.sorted().filter { content.indices.contains($0) }
+        guard let first = visible.first, ids.contains(content[first].id),
+              list.rectForRow(with: content[first].id).minY < list.contentOffset.y + list.contentInset.top - 0.5,
+              let next = visible.first(where: { $0 > first }) else { return nil }
+        let id = content[next].id
+        return (id, list.rectForRow(with: id).minY - list.contentOffset.y)
     }
 
     // MARK: Layout
@@ -1025,6 +1058,23 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         } else {
             writingMoveUntil = CACurrentMediaTime() + 1
         }
+    }
+
+    /// A question card's field took the keyboard: its row's bottom (the field and Answer) is
+    /// sprung to `margin` above the list's bottom (the composer, over the keyboard), as the
+    /// spec's `scrollTo(cardID, anchor: .bottom)` (qcard-spec §4.4). Nothing moves when it is
+    /// in view already, or the row is not in the list.
+    func revealBottom(of id: String, margin: CGFloat) {
+        guard pinnedOnce, list.content.contains(where: { $0.id == id }) else { return }
+        list.layoutIfNeeded()
+        let row = list.rectForRow(with: id)
+        let visibleBottom = list.contentOffset.y + list.bounds.height - list.adjustedContentInset.bottom
+        let overshoot = row.maxY + margin - visibleBottom
+        guard overshoot > 0.5 else { return }
+        let y = min(list.contentOffset.y + overshoot, list.maximumContentOffset.y)
+        StreamLog.note(String(format: "lvk reveal %@: +%.1f", String(id.suffix(6)), y - list.contentOffset.y))
+        placedLanding = nil
+        list.scroll(to: CGPoint(x: list.contentOffset.x, y: y))
     }
 
     // MARK: Scrolling

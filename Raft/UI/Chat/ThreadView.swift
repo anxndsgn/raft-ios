@@ -342,6 +342,20 @@ struct ThreadView: View {
             composerBar
         }
         .composerPageBottom()
+        .onChange(of: questionCards?.reveal) { _, request in
+            if let request { revealQuestionCard(request) }
+        }
+    }
+
+    /// A question card's field took the focus: its bottom over the composer now (the keyboard
+    /// up already), and again once the keyboard's resize has moved the list (qcard-spec §4.4).
+    private func revealQuestionCard(_ request: QuestionRevealRequest) {
+        lvk.revealBottom(of: request.rowId)
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(450))
+            guard questionCards?.reveal == request else { return }
+            lvk.revealBottom(of: request.rowId)
+        }
     }
 
     /// The parent's row id in the list.
