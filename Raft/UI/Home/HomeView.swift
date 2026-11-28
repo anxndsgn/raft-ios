@@ -14,6 +14,8 @@ struct HomeView: View {
     @State private var showsNewMessage = false
     /// The search button the search page zooms out of (06e).
     @Namespace private var searchZoom
+    /// Leave channel's confirmation (80f).
+    @State private var leaving: HomeRow?
 
     private var list: ChannelListStore { workspace.channelList }
     private var extras: HomeExtrasStore { workspace.homeExtras }
@@ -23,11 +25,30 @@ struct HomeView: View {
         #if RAFT_PERF
         let _ = PerfMonitor.count("home")
         #endif
-        ScrollView {
+        // A `List(.plain)` (§19.1.1, replaces decision 13): only List rows get the system's
+        // swipe actions. The cards are drawn by each row's background.
+        List {
             content
-                .animation(.easeInOut(duration: 0.2), value: list.phase)
         }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .environment(\.defaultMinListRowHeight, 1)
+        .animation(.easeInOut(duration: 0.2), value: list.phase)
+        .animation(.snappy, value: sectionsSignature)
         .background(Color.raftCanvasWarm.ignoresSafeArea())
+        .confirmationDialog(
+            leaving.map { L10n.f("ios_home_leave_title", "Leave #%1$@?", $0.title) } ?? "",
+            isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }),
+            titleVisibility: .visible,
+            presenting: leaving
+        ) { row in
+            Button(L10n.t("ios_home_leave_confirm", "Leave"), role: .destructive) {
+                Task { await leave(row) }
+            }
+            Button(L10n.t("common_cancel", "Cancel"), role: .cancel) {}
+        } message: { _ in
+            Text(L10n.t("ios_home_leave_message", "You can rejoin from Browse channels anytime."))
+        }
         .background {
             HomeRailItems(pagePushed: pagePushed)
                 .frame(width: 0, height: 0)
@@ -113,112 +134,273 @@ struct HomeView: View {
             .map { "\($0.id):\($0.unreadCount):\($0.threadUnreadCount)" }.joined(separator: ",")
     }
 
-    private var unreadRows: [HomeRow] {
-        let ids = layout?.unreadIds ?? []
-        return ids.compactMap { list.row(id: $0) }
+    private var sections: HomeSections {
+        HomeSections.make(
+            channelRows: list.channelRows,
+            directMessageRows: list.directMessageRows,
+            directMessages: list.directMessages,
+            pinnedRefs: extras.pinned,
+            hiddenDmIds: extras.hiddenDmIds,
+            unreadIds: layout?.unreadIds ?? []
+        )
     }
 
-    private var channelRows: [HomeRow] {
-        let unread = Set(layout?.unreadIds ?? [])
-        return list.channelRows.filter { !unread.contains($0.id) }.sorted(by: Self.recent)
-    }
-
-    private var dmRows: [HomeRow] {
-        let unread = Set(layout?.unreadIds ?? [])
-        return list.directMessageRows.filter { !unread.contains($0.id) }.sorted(by: Self.recent)
+    /// Which row sits in which section: rows move between them with `.snappy` (§19.1.2).
+    private var sectionsSignature: [String] {
+        let sections = self.sections
+        return sections.pinned.map { "p" + $0.id } + sections.unread.map { "u" + $0.id }
+            + sections.channels.map { "c" + $0.id } + sections.directMessages.map { "d" + $0.id }
     }
 
     /// Most recent activity first (the lists below Unread).
-    static func recent(_ lhs: HomeRow, _ rhs: HomeRow) -> Bool {
-        switch (lhs.lastActivity, rhs.lastActivity) {
-        case let (left?, right?) where left != right: return left > right
-        case (.some, nil): return true
-        case (nil, .some): return false
-        default: return lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
-        }
-    }
+    static func recent(_ lhs: HomeRow, _ rhs: HomeRow) -> Bool { HomeSections.recent(lhs, rhs) }
 
     // MARK: Content
 
     @ViewBuilder private var content: some View {
         switch list.phase {
         case .idle, .loading:
-            if showsSkeleton { HomeSkeleton() } else { Color.clear.frame(height: 1) }
+            Group {
+                if showsSkeleton { HomeSkeleton() } else { Color.clear.frame(height: 1) }
+            }
+            .homePlainRow()
         case .failed:
             LoadErrorView(title: L10n.t("home_error_load", "Could not load Home"), top: 72) {
                 Task { await list.refresh() }
             }
+            .homePlainRow()
         case .loaded:
             loaded
         }
     }
 
-    private var loaded: some View {
-        LazyVStack(spacing: 0) {
-            chips
-            if !unreadRows.isEmpty {
-                SectionHeader(title: L10n.t("activity_filter_unread", "Unread"), count: unreadRows.filter { $0.priority != .quiet }.count) {
-                    Button {
-                        markAllRead()
-                    } label: {
-                        Text(L10n.t("inbox_action_mark_all_read", "Mark all read"))
-                            .raftFont(.footnoteStrong)
-                            .foregroundStyle(Color.raftTextSecondary)
-                            .padding(.vertical, 8)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("mark-all-read")
+    @ViewBuilder private var loaded: some View {
+        let sections = self.sections
+        chips
+            .homePlainRow()
+        if !sections.pinned.isEmpty {
+            // Pinned (§19.1.2): channels and DMs mixed, the server's order; hidden at 0.
+            SectionHeader(title: L10n.t("ios_home_section_pinned", "Pinned"), count: sections.pinned.count)
+                .accessibilityAddTraits(.isHeader)
+                .homePlainRow()
+            cardRows(sections.pinned, pinned: true, trailingRow: false)
+        }
+        if !sections.unread.isEmpty {
+            SectionHeader(title: L10n.t("activity_filter_unread", "Unread"), count: sections.unread.filter { $0.priority != .quiet }.count) {
+                Button {
+                    markAllRead(sections.unread)
+                } label: {
+                    Text(L10n.t("inbox_action_mark_all_read", "Mark all read"))
+                        .raftFont(.footnoteStrong)
+                        .foregroundStyle(Color.raftTextSecondary)
+                        .padding(.vertical, 8)
+                        .contentShape(Rectangle())
                 }
-                unreadCards
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("mark-all-read")
             }
-            // Always shown: Browse channels is its last row, even with no channel joined (06c).
-            SectionHeader(title: L10n.t("home_section_channels", "Channels"), count: channelRows.count)
-            RaftGroupCard {
-                ForEach(Array(channelRows.enumerated()), id: \.element.id) { index, row in
-                    if index > 0 { RowDivider(inset: 58) }
-                    rowButton(row) { ChannelRowView(row: row) }
-                }
-                if !channelRows.isEmpty { RowDivider(inset: 58) }
-                NavigationLink(value: AppRoute.browseChannels) {
-                    BrowseEntryRow()
-                }
-                .buttonStyle(RowButtonStyle())
-                .accessibilityHint(Text(L10n.f("ios_browse_hint", "Find and join channels in %1$@", server?.displayName ?? "")))
-                .accessibilityIdentifier("home-browse-channels")
-            }
-            // Shown without rows too: it holds the New message button (06d).
-            SectionHeader(title: L10n.t("home_section_direct_messages", "Direct messages"), count: dmRows.isEmpty ? nil : dmRows.count) {
-                NewMessageButton { showsNewMessage = true }
-            }
-            if !dmRows.isEmpty {
-                RaftGroupCard {
-                    ForEach(Array(dmRows.enumerated()), id: \.element.id) { index, row in
-                        if index > 0 { RowDivider(inset: 58) }
-                        rowButton(row) { DMRowView(row: row, persona: persona(for: row), selfNames: selfNames) }
-                    }
-                }
-            }
-            Color.clear.frame(height: 24)
+            .homePlainRow()
+            unreadCards(sections.unread)
+                .homePlainRow()
+        }
+        // Always shown: Browse channels is its last row, even with no channel joined (06c).
+        SectionHeader(title: L10n.t("home_section_channels", "Channels"), count: sections.channels.count)
+            .homePlainRow()
+        cardRows(sections.channels, pinned: false, trailingRow: true)
+        Button {
+            pushOnHome(.browseChannels)
+        } label: {
+            BrowseEntryRow()
+        }
+        .buttonStyle(RowButtonStyle())
+        .accessibilityHint(Text(L10n.f("ios_browse_hint", "Find and join channels in %1$@", server?.displayName ?? "")))
+        .accessibilityIdentifier("home-browse-channels")
+        .homeCardRow(RaftCardRowEdges(top: sections.channels.isEmpty, bottom: true), divider: !sections.channels.isEmpty)
+        // Shown without rows too: it holds the New message button (06d).
+        SectionHeader(title: L10n.t("home_section_direct_messages", "Direct messages"), count: sections.directMessages.isEmpty ? nil : sections.directMessages.count) {
+            NewMessageButton { showsNewMessage = true }
+        }
+        .homePlainRow()
+        cardRows(sections.directMessages, pinned: false, trailingRow: false)
+        Color.clear.frame(height: 24)
+            .homePlainRow()
+    }
+
+    /// One card's rows: the first carries the card's top corners, the last its bottom ones (unless
+    /// a row follows in the same card, `trailingRow`).
+    @ViewBuilder private func cardRows(_ rows: [HomeRow], pinned: Bool, trailingRow: Bool) -> some View {
+        ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+            homeRow(row, pinned: pinned)
+                .homeCardRow(
+                    RaftCardRowEdges(top: index == 0, bottom: index == rows.count - 1 && !trailingRow),
+                    divider: index > 0
+                )
         }
     }
 
-    private func rowButton<Label: View>(_ row: HomeRow, @ViewBuilder label: () -> Label) -> some View {
-        NavigationLink(value: AppRoute.conversation(ref(for: row))) {
-            label()
+    private func homeRow(_ row: HomeRow, pinned: Bool) -> some View {
+        let actions = HomeRowActions.make(row: row, isPinned: pinned, channel: list.channel(id: row.id))
+        return Button {
+            pushOnHome(.conversation(ref(for: row)))
+        } label: {
+            if row.kind == .channel {
+                ChannelRowView(row: row)
+            } else {
+                DMRowView(row: row, persona: persona(for: row), selfNames: selfNames)
+            }
         }
         .buttonStyle(RowButtonStyle())
-        .raftRowContextMenu { rowMenu(row) }
+        .raftRowContextMenu { rowMenu(row, actions: actions) }
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            Button {
+                act(row) { try await workspace.setHomeRowRead(row.id, read: actions.markRead) }
+            } label: {
+                if actions.markRead {
+                    Label(L10n.t("ios_home_swipe_read", "Read"), systemImage: "envelope.open")
+                } else {
+                    Label(L10n.t("ios_home_swipe_unread", "Unread"), systemImage: "envelope.badge")
+                }
+            }
+            .tint(.raftSwipeRead)
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            // Leave is never a swipe (§19.1.4): it cannot be undone; menu + confirmation only.
+            if row.kind == .directMessage {
+                closeButton(row)
+            } else if actions.mute || actions.unmute {
+                muteButton(row, mute: actions.mute)
+            }
+            pinButton(row, pin: actions.pin)
+        }
         .accessibilityIdentifier("home-row-\(row.title)")
     }
 
-    @ViewBuilder private func rowMenu(_ row: HomeRow) -> some View {
-        if row.unreadCount > 0 || row.threadUnreadCount > 0 {
-            Button {
-                Task { await markRead([row.id]) }
-            } label: {
-                Label(L10n.t("ios_mark_as_read", "Mark as read"), systemImage: "checkmark.circle")
+    private func pinButton(_ row: HomeRow, pin: Bool) -> some View {
+        Button {
+            act(row) { try await workspace.setHomeRowPinned(row, pinned: pin) }
+        } label: {
+            if pin {
+                Label(L10n.t("ios_home_pin", "Pin"), systemImage: "pin")
+            } else {
+                Label(L10n.t("ios_home_unpin", "Unpin"), systemImage: "pin.slash")
             }
+        }
+        .tint(.raftSwipePin)
+    }
+
+    private func muteButton(_ row: HomeRow, mute: Bool) -> some View {
+        Button {
+            act(row) { try await workspace.setHomeRowMuted(row.id, muted: mute) }
+        } label: {
+            if mute {
+                Label(L10n.t("ios_home_mute", "Mute"), systemImage: "bell.slash")
+            } else {
+                Label(L10n.t("ios_home_unmute", "Unmute"), systemImage: "bell")
+            }
+        }
+        .tint(.raftSwipeMute)
+    }
+
+    private func closeButton(_ row: HomeRow) -> some View {
+        Button {
+            act(row) { try await workspace.closeDirectMessage(row.id) }
+        } label: {
+            Label(L10n.t("ios_home_swipe_close", "Close"), systemImage: "xmark.circle")
+        }
+        .tint(.raftSwipeClose)
+    }
+
+    /// The long-press menu (80 / 80b): system style, no preview; hidden items, never dimmed.
+    @ViewBuilder private func rowMenu(_ row: HomeRow, actions: HomeRowActions) -> some View {
+        Section {
+            if actions.markRead {
+                Button {
+                    act(row) { try await workspace.setHomeRowRead(row.id, read: true) }
+                } label: {
+                    Label(L10n.t("ios_mark_as_read", "Mark as read"), systemImage: "envelope.open")
+                }
+            } else {
+                Button {
+                    act(row) { try await workspace.setHomeRowRead(row.id, read: false) }
+                } label: {
+                    Label(L10n.t("ios_mark_as_unread", "Mark as unread"), systemImage: "envelope.badge")
+                }
+            }
+            Button {
+                act(row) { try await workspace.setHomeRowPinned(row, pinned: actions.pin) }
+            } label: {
+                if actions.pin {
+                    Label(L10n.t("ios_home_pin", "Pin"), systemImage: "pin")
+                } else {
+                    Label(L10n.t("ios_home_unpin", "Unpin"), systemImage: "pin.slash")
+                }
+            }
+            if actions.mute || actions.unmute {
+                Button {
+                    act(row) { try await workspace.setHomeRowMuted(row.id, muted: actions.mute) }
+                } label: {
+                    if actions.mute {
+                        Label(L10n.t("ios_home_mute", "Mute"), systemImage: "bell.slash")
+                    } else {
+                        Label(L10n.t("ios_home_unmute", "Unmute"), systemImage: "bell")
+                    }
+                }
+            }
+        }
+        if actions.channelInfo {
+            Section {
+                Button {
+                    pushOnHome(.channelInfo(row.id))
+                } label: {
+                    Label(L10n.t("ios_home_channel_info", "Channel info"), systemImage: "info.circle")
+                }
+            }
+        }
+        if actions.leave {
+            Section {
+                Button(role: .destructive) {
+                    leaving = row
+                } label: {
+                    Label(L10n.t("ios_home_leave_channel", "Leave channel"), systemImage: "rectangle.portrait.and.arrow.right")
+                }
+            }
+        }
+        if actions.close {
+            Section {
+                Button {
+                    act(row) { try await workspace.closeDirectMessage(row.id) }
+                } label: {
+                    Label(L10n.t("ios_home_close_conversation", "Close conversation"), systemImage: "xmark.circle")
+                }
+            }
+        }
+    }
+
+    /// Runs a row action (already applied optimistically by the store); on failure the store has
+    /// put the row back: toast + error haptic (§19.1.5).
+    private func act(_ row: HomeRow, _ work: @escaping @MainActor () async throws -> Void) {
+        Task { @MainActor in
+            do {
+                try await work()
+            } catch {
+                UINotificationFeedbackGenerator().notificationOccurred(.error)
+                model.showToast(RaftToastItem(text: HomeRowFailure.message(row), kind: .failure))
+            }
+        }
+    }
+
+    /// Rows are Buttons, not NavigationLinks: a List draws a chevron on a link.
+    private func pushOnHome(_ route: AppRoute) {
+        model.setPath(model.path(for: .home) + [route], for: .home)
+    }
+
+    private func leave(_ row: HomeRow) async {
+        do {
+            try await workspace.leaveChannel(row.id)
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+        } catch {
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            model.showToast(RaftToastItem(text: HomeRowFailure.message(row), kind: .failure))
         }
     }
 
@@ -250,7 +432,7 @@ struct HomeView: View {
     private var chips: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
-                NavigationLink(value: AppRoute.saved) {
+                Button { pushOnHome(.saved) } label: {
                     HomeChip(systemImage: "bookmark", title: L10n.t("home_nav_saved", "Saved")) {
                         // No number at 0 (30b); counts move with a save or removal (13.2).
                         if let count = extras.savedCount, count > 0 {
@@ -262,14 +444,6 @@ struct HomeView: View {
                 }
                 .buttonStyle(CardButtonStyle())
                 .accessibilityIdentifier("chip-saved")
-                ForEach(pinnedRows) { row in
-                    NavigationLink(value: AppRoute.conversation(ref(for: row))) {
-                        HomeChip(systemImage: "pin", title: row.kind == .channel ? "#\(row.title)" : row.displayTitle) {
-                            if row.unreadCount > 0 && !row.isMuted { RaftSticker(kind: .count(row.unreadCount)) }
-                        }
-                    }
-                    .buttonStyle(CardButtonStyle())
-                }
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)
@@ -279,27 +453,11 @@ struct HomeView: View {
         .scrollClipDisabled()
     }
 
-    private var pinnedRows: [HomeRow] {
-        var seen = Set<String>()
-        return extras.pinned.compactMap { ref -> HomeRow? in
-            let row: HomeRow?
-            switch ref.kind {
-            case "channel": row = list.row(id: ref.id)
-            case "agent", "human":
-                row = list.directMessages.first { $0.peerId == ref.id }.flatMap { list.row(id: $0.id) }
-            default:
-                row = list.row(id: ref.id) ?? list.directMessages.first { $0.peerId == ref.id }.flatMap { list.row(id: $0.id) }
-            }
-            guard let row, seen.insert(row.id).inserted else { return nil }
-            return row
-        }
-    }
-
     // MARK: Unread cards
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    @ViewBuilder private var unreadCards: some View {
+    @ViewBuilder private func unreadCards(_ unreadRows: [HomeRow]) -> some View {
         if typeSize.isAccessibilitySize {
             VStack(spacing: 10) {
                 ForEach(unreadRows) { row in unreadCard(row, fixed: false) }
@@ -321,11 +479,11 @@ struct HomeView: View {
     }
 
     private func unreadCard(_ row: HomeRow, fixed: Bool) -> some View {
-        NavigationLink(value: AppRoute.conversation(ref(for: row))) {
+        Button { pushOnHome(.conversation(ref(for: row))) } label: {
             UnreadCard(row: row, persona: row.kind == .directMessage ? persona(for: row) : nil, preview: extras.previews[row.id], selfNames: selfNames, currentUserId: workspace.currentUserId, fixed: fixed)
         }
         .buttonStyle(CardButtonStyle())
-        .contextMenu { rowMenu(row) }
+        .contextMenu { rowMenu(row, actions: HomeRowActions.make(row: row, isPinned: false, channel: list.channel(id: row.id))) }
         .accessibilityIdentifier("unread-card-\(row.title)")
     }
 
@@ -429,7 +587,7 @@ struct HomeView: View {
 
     // MARK: Actions
 
-    private func markAllRead() {
+    private func markAllRead(_ unreadRows: [HomeRow]) {
         let ids = unreadRows.filter { $0.priority != .quiet }.map(\.id)
         Task { await markRead(ids) }
     }
@@ -445,6 +603,48 @@ struct HomeView: View {
 
 struct HomeLayout: Equatable {
     var unreadIds: [String]
+}
+
+/// "Couldn’t update #design. Try again." / the DM's name (§19.1.5).
+enum HomeRowFailure {
+    static func message(_ row: HomeRow) -> String {
+        L10n.f("ios_home_row_update_failed", "Couldn’t update %1$@. Try again.", row.kind == .channel ? "#\(row.title)" : row.displayTitle)
+    }
+}
+
+extension View {
+    /// A Home row outside the cards (chips, headers, the Unread band): canvas, no insets, no
+    /// separator, no swipes.
+    func homePlainRow() -> some View {
+        listRowInsets(EdgeInsets())
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+    }
+
+    /// A row of a Home card (§19.1.1): inset 16, its part of the r16 card drawn as the row's
+    /// background (top corners on the first row, bottom ones on the last), a 0.5 hairline from
+    /// x 58 instead of the system separator.
+    func homeCardRow(_ edges: RaftCardRowEdges, divider: Bool) -> some View {
+        listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+            .listRowSeparator(.hidden)
+            .listRowBackground(HomeCardRowBackground(edges: edges, divider: divider))
+            .environment(\.raftCardRowEdges, edges)
+    }
+}
+
+/// The card piece behind one Home row.
+struct HomeCardRowBackground: View {
+    let edges: RaftCardRowEdges
+    let divider: Bool
+
+    var body: some View {
+        edges.shape
+            .fill(Color.raftCard)
+            .overlay(alignment: .top) {
+                if divider { RowDivider(inset: 58) }
+            }
+            .padding(.horizontal, 16)
+    }
 }
 
 // MARK: Pieces
@@ -525,6 +725,8 @@ struct ChannelRowView: View {
             MutedCount(value: row.unreadCount)
         } else if row.unreadCount > 0 || row.hasMention || row.threadUnreadCount > 0 {
             UnreadStickers(unread: row.unreadCount, mention: row.hasMention || row.threadHasMention, threadUnread: row.threadUnreadCount, muted: row.isMuted)
+        } else if row.markedUnread {
+            MarkedUnreadDot()
         } else if let date = row.lastActivity {
             Text(verbatim: RaftFormat.listTime(date))
                 .raftFont(.monoCaption)
@@ -566,6 +768,7 @@ struct DMRowView: View {
                         .lineLimit(ax ? 2 : 1)
                     Spacer(minLength: 0)
                     UnreadStickers(unread: row.unreadCount, mention: row.hasMention, threadUnread: row.threadUnreadCount, muted: row.isMuted)
+                    if row.markedUnread { MarkedUnreadDot() }
                 }
             }
         }
@@ -694,11 +897,23 @@ enum HomeA11y {
         if row.isMuted { parts.append(L10n.t("member_label_muted", "Muted")) }
         if row.unreadCount > 0 { parts.append(L10n.f("ios_unread_count_a11y", "%1$d unread", row.unreadCount)) }
         if row.hasMention || row.threadHasMention { parts.append(L10n.t("ios_mentions_you_a11y", "mentions you")) }
+        if row.markedUnread { parts.append(L10n.t("ios_home_unread_dot_a11y", "Unread")) }
         if row.threadUnreadCount > 0 { parts.append(L10n.f("ios_thread_unread_a11y", "%1$d thread replies", row.threadUnreadCount)) }
         var label = parts.joined(separator: ", ")
         if let preview, !preview.isEmpty { label += ". \(preview)" }
         if let date = row.lastActivity { label += ". \(RaftFormat.listTime(date))" }
         return label
+    }
+}
+
+/// Marked unread with no count (§19.1.5): an 8pt pink dot where the sticker sits.
+struct MarkedUnreadDot: View {
+    var body: some View {
+        Circle()
+            .fill(Color.raftPink)
+            .frame(width: 8, height: 8)
+            .dieCut(radius: 4)
+            .accessibilityHidden(true)
     }
 }
 

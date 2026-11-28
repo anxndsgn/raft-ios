@@ -53,6 +53,14 @@ extension Color {
     static let raftTextDisabled = Color(light: Color(hex: 0x141111, alpha: 0.30), dark: Color(hex: 0x636360))
     static let raftDanger = Color(light: Color(hex: 0xC23A2B), dark: Color(hex: 0xF8A49D))
 
+    // MARK: Swipe actions (§19.1.4): fixed in both modes, white text ≥ 4.5:1
+    static let raftSwipeRead = Color(hex: 0x0B6E99)
+    static let raftSwipePin = Color(hex: 0xA8520F)
+    static let raftSwipeMute = Color(hex: 0x5E4FB0)
+    static let raftSwipeClose = Color(hex: 0x6B645E)
+    /// Remove (§19.6): `raftDanger`'s light value, also in dark mode.
+    static let raftSwipeRemove = Color(hex: 0xC23A2B)
+
     // MARK: Lines
     static let raftHairline = Color(light: Color(hex: 0x141111, alpha: 0.14), dark: Color(hex: 0xFAFAF7, alpha: 0.10))
     static let raftDivider = Color(light: Color(hex: 0x141111, alpha: 0.15), dark: Color(hex: 0xFAFAF7, alpha: 0.12))

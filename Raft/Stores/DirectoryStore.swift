@@ -256,6 +256,8 @@ final class HomeExtrasStore {
     /// The Saved chip's number (the saved store's total).
     var savedCount: Int? { savedStore?.total }
     private(set) var pinned: [SidebarOrder.PinnedRef] = []
+    /// DMs closed from Home (sidebar-order `hiddenDmIds`).
+    private(set) var hiddenDmIds: [String] = []
     private(set) var notificationLevel: NotificationLevel?
     /// The newest unread message per conversation (Unread cards), from Activity's unread rows;
     /// keyed by channel id (thread rows by their parent channel).
@@ -289,7 +291,10 @@ final class HomeExtrasStore {
         async let levelResult = captureResult { try await api.notificationLevels() }
         let (savedPage, order, level) = await (savedResult, orderResult, levelResult)
         if case .success(let page) = savedPage { savedStore?.absorbTotal(page) }
-        if case .success(let value) = order { pinned = value.pinned }
+        if case .success(let value) = order {
+            pinned = value.pinned
+            hiddenDmIds = value.hiddenDmIds
+        }
         if case .success(let value) = level { notificationLevel = value.server }
     }
 
@@ -324,7 +329,45 @@ final class HomeExtrasStore {
         }
     }
 
+    /// Writes the whole pinned list (optimistic; put back and rethrown when the write fails).
+    func setPinned(_ next: [SidebarOrder.PinnedRef]) async throws {
+        guard !preferences.readOnly else { throw StoreError.readOnly }
+        guard let api else { return }
+        let previous = pinned
+        pinned = next
+        do {
+            if let answered = try await api.setSidebarPinned(serverId: serverId, pinned: next), !answered.pinned.isEmpty || next.isEmpty {
+                pinned = answered.pinned
+            }
+        } catch {
+            pinned = previous
+            throw error
+        }
+    }
+
+    /// Close conversation: the DM joins `hiddenDmIds` (optimistic, put back on failure).
+    func closeDirectMessage(_ id: String) async throws {
+        guard !preferences.readOnly else { throw StoreError.readOnly }
+        guard let api, !hiddenDmIds.contains(id) else { return }
+        let previous = hiddenDmIds
+        hiddenDmIds.append(id)
+        do {
+            try await api.setSidebarHiddenDms(serverId: serverId, hiddenDmIds: hiddenDmIds)
+        } catch {
+            hiddenDmIds = previous
+            throw error
+        }
+    }
+
+    /// A closed DM opened again (or written in): shown again locally; the server drops it from
+    /// `hiddenDmIds` when the person writes there.
+    func noteDirectMessageReopened(_ id: String) {
+        hiddenDmIds.removeAll { $0 == id }
+    }
+
     #if DEBUG
+    func debugSeed(hiddenDmIds: [String]) { self.hiddenDmIds = hiddenDmIds }
+
     func debugSeed(pinned: [SidebarOrder.PinnedRef], level: NotificationLevel?, previews: [String: UnreadPreview] = [:]) {
         self.previews = previews
         self.pinned = pinned

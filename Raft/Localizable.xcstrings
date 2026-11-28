@@ -7539,6 +7539,294 @@
         }
       }
     },
+    "ios_home_channel_info" : {
+      "comment" : "Home rows §19.1 (Raft/UI/Home/HomeView.swift)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Channel info"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "频道信息"
+          }
+        }
+      }
+    },
+    "ios_home_close_conversation" : {
+      "comment" : "Home rows §19.1 (Raft/UI/Home/HomeView.swift)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close conversation"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭对话"
+          }
+        }
+      }
+    },
+    "ios_home_leave_channel" : {
+      "comment" : "Home rows §19.1 (Raft/UI/Home/HomeView.swift)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leave channel"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "离开频道"
+          }
+        }
+      }
+    },
+    "ios_home_leave_confirm" : {
+      "comment" : "Home rows §19.1 (Raft/UI/Home/HomeView.swift)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leave"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "离开"
+          }
+        }
+      }
+    },
+    "ios_home_leave_message" : {
+      "comment" : "Home rows §19.1 (Raft/UI/Home/HomeView.swift)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can rejoin from Browse channels anytime."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "之后可以随时从“浏览频道”重新加入。"
+          }
+        }
+      }
+    },
+    "ios_home_leave_title" : {
+      "comment" : "Home rows §19.1 (Raft/UI/Home/HomeView.swift)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leave #%1$@?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "离开 #%1$@？"
+          }
+        }
+      }
+    },
+    "ios_home_mute" : {
+      "comment" : "Home rows §19.1 (Raft/UI/Home/HomeView.swift)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mute"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "静音"
+          }
+        }
+      }
+    },
+    "ios_home_pin" : {
+      "comment" : "Home rows §19.1 (Raft/UI/Home/HomeView.swift)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pin"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "置顶"
+          }
+        }
+      }
+    },
+    "ios_home_row_update_failed" : {
+      "comment" : "Home rows §19.1 (Raft/UI/Home/HomeView.swift)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t update %1$@. Try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法更新 %1$@，请重试。"
+          }
+        }
+      }
+    },
+    "ios_home_section_pinned" : {
+      "comment" : "Home rows §19.1 (Raft/UI/Home/HomeView.swift)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pinned"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "置顶"
+          }
+        }
+      }
+    },
+    "ios_home_swipe_close" : {
+      "comment" : "Home rows §19.1 (Raft/UI/Home/HomeView.swift)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭"
+          }
+        }
+      }
+    },
+    "ios_home_swipe_read" : {
+      "comment" : "Home rows §19.1 (Raft/UI/Home/HomeView.swift)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已读"
+          }
+        }
+      }
+    },
+    "ios_home_swipe_unread" : {
+      "comment" : "Home rows §19.1 (Raft/UI/Home/HomeView.swift)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unread"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未读"
+          }
+        }
+      }
+    },
+    "ios_home_unmute" : {
+      "comment" : "Home rows §19.1 (Raft/UI/Home/HomeView.swift)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unmute"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消静音"
+          }
+        }
+      }
+    },
+    "ios_home_unpin" : {
+      "comment" : "Home rows §19.1 (Raft/UI/Home/HomeView.swift)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unpin"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消置顶"
+          }
+        }
+      }
+    },
+    "ios_home_unread_dot_a11y" : {
+      "comment" : "Home rows §19.1 (Raft/UI/Home/HomeView.swift)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unread"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未读"
+          }
+        }
+      }
+    },
     "ios_host_a11y_hint" : {
       "comment" : "gen-strings: Raft/UI/Auth/HostSheet.swift:55",
       "extractionState" : "manual",
@@ -8339,6 +8627,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "标为已读"
+          }
+        }
+      }
+    },
+    "ios_mark_as_unread" : {
+      "comment" : "Home rows §19.1 (Raft/UI/Home/HomeView.swift)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mark as unread"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标为未读"
           }
         }
       }

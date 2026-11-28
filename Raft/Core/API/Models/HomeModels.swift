@@ -82,7 +82,7 @@ struct SavedPage: Sendable, Hashable, Decodable {
 /// `channel | agent | human`) on newer servers, else the legacy `pinnedOrder` ids (channel ids, DM
 /// channel ids or agent ids).
 struct SidebarOrder: Sendable, Hashable, Decodable {
-    struct PinnedRef: Sendable, Hashable, Decodable {
+    struct PinnedRef: Sendable, Hashable, Codable {
         var kind: String
         var id: String
 
@@ -101,15 +101,19 @@ struct SidebarOrder: Sendable, Hashable, Decodable {
     }
 
     var pinned: [PinnedRef]
+    /// DMs closed from Home (`hiddenDmIds`): left out of the list until they have unread again.
+    var hiddenDmIds: [String] = []
 
-    private enum CodingKeys: String, CodingKey { case pinned, pinnedOrder, pinnedChannelIds }
+    private enum CodingKeys: String, CodingKey { case pinned, pinnedOrder, pinnedChannelIds, hiddenDmIds }
 
-    init(pinned: [PinnedRef]) {
+    init(pinned: [PinnedRef], hiddenDmIds: [String] = []) {
         self.pinned = pinned
+        self.hiddenDmIds = hiddenDmIds
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        hiddenDmIds = c.lenient(.hiddenDmIds) ?? []
         let refs: [PinnedRef] = c.lenientArray(.pinned)
         if !refs.isEmpty {
             pinned = refs
@@ -119,6 +123,37 @@ struct SidebarOrder: Sendable, Hashable, Decodable {
             pinned = ids.filter { seen.insert($0).inserted }.map { PinnedRef(kind: "legacy", id: $0) }
         }
     }
+}
+
+/// `POST channels/{id}/unread`'s answer. `outcome == "nothing"`: there was nothing to mark.
+/// `markedUnread` with `unreadCount == 0`: Home shows a dot without a number.
+struct MarkUnreadResult: Sendable, Hashable, Decodable {
+    var unreadCount: Int?
+    var maxReadSeq: Int64?
+    var readStateVersion: Int64?
+    var markedUnread: Bool?
+    var outcome: String?
+
+    init(unreadCount: Int? = nil, maxReadSeq: Int64? = nil, readStateVersion: Int64? = nil, markedUnread: Bool? = nil, outcome: String? = nil) {
+        self.unreadCount = unreadCount
+        self.maxReadSeq = maxReadSeq
+        self.readStateVersion = readStateVersion
+        self.markedUnread = markedUnread
+        self.outcome = outcome
+    }
+
+    private enum CodingKeys: String, CodingKey { case unreadCount, maxReadSeq, readStateVersion, markedUnread, outcome }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        unreadCount = c.flexibleInt(.unreadCount)
+        maxReadSeq = c.flexibleInt64(.maxReadSeq)
+        readStateVersion = c.flexibleInt64(.readStateVersion)
+        markedUnread = c.lenient(.markedUnread)
+        outcome = c.lenient(.outcome)
+    }
+
+    var changedNothing: Bool { outcome == "nothing" }
 }
 
 /// A notification level (`docs/contracts/notifications.md` §2.2): `all`, `mentions`, `none`.
@@ -170,8 +205,31 @@ extension RaftAPI {
     }
 
     /// `POST channels/{id}/unread`: the conversation marked unread again.
-    func markChannelUnread(channelId: String) async throws {
-        try await client.send(.json("POST", "channels/\(Self.segment(channelId))/unread", body: [String: String]()))
+    /// Answers `{ ok, unreadCount, maxReadSeq, readStateVersion, markedUnread, outcome }`.
+    @discardableResult
+    func markChannelUnread(channelId: String) async throws -> MarkUnreadResult {
+        let response = try await client.send(.json("POST", "channels/\(Self.segment(channelId))/unread", body: [String: String]()))
+        return (try? RaftJSON.decoder.decode(MarkUnreadResult.self, from: response.data)) ?? MarkUnreadResult()
+    }
+
+    /// `PATCH servers/{id}/sidebar-order { pinned }` (the whole list, typed refs, server order).
+    @discardableResult
+    func setSidebarPinned(serverId: String, pinned: [SidebarOrder.PinnedRef]) async throws -> SidebarOrder? {
+        struct Body: Encodable { let pinned: [SidebarOrder.PinnedRef] }
+        var request = try APIRequest.json("PATCH", "servers/\(Self.segment(serverId))/sidebar-order", body: Body(pinned: pinned))
+        request.serverScope = .explicit(serverId)
+        let response = try await client.send(request)
+        return try? RaftJSON.decoder.decode(SidebarOrder.self, from: response.data)
+    }
+
+    /// `PATCH servers/{id}/sidebar-order { hiddenDmIds }` (Close conversation).
+    @discardableResult
+    func setSidebarHiddenDms(serverId: String, hiddenDmIds: [String]) async throws -> SidebarOrder? {
+        struct Body: Encodable { let hiddenDmIds: [String] }
+        var request = try APIRequest.json("PATCH", "servers/\(Self.segment(serverId))/sidebar-order", body: Body(hiddenDmIds: hiddenDmIds))
+        request.serverScope = .explicit(serverId)
+        let response = try await client.send(request)
+        return try? RaftJSON.decoder.decode(SidebarOrder.self, from: response.data)
     }
 
     /// `GET auth/second-factor/status` → `enabled`.
