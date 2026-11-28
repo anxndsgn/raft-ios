@@ -1256,7 +1256,7 @@ struct ThreadView: View {
         QuestionCardMenu.insert(into: &items, message: message) { copy($0) }
         if !isPreview, let save = workspace.saved.menuItem(for: message) { items.insert(save, at: 0) }
         // §24.5: Quote first in a thread (no Reply in thread here).
-        if !isPreview, QuoteReply.canQuote(message) {
+        if !isPreview, QuoteReply.canQuote(message), !LVKRowLift.pressStartedOnQuote {
             items.insert(MessageMenuItem(id: "quote", title: L10n.t("ios_quote_action", "Quote"), systemImage: "text.quote") { [interactions] in
                 presentAfterOverlay(interactions) { startQuote(message) }
             }, at: 0)
@@ -1347,7 +1347,7 @@ struct ThreadView: View {
             guard !lvk.isRowVisible(entryId) else { return }
             let back = QuoteReturn(entryId: entryId)
             withAnimation(JumpToLatest.animation(shown: true)) { backToReply = back }
-            try? await Task.sleep(for: QuoteReturn.lifetime)
+            await QuoteReturn.waitOut(lvk, reply: entryId)
             if backToReply == back { withAnimation(JumpToLatest.animation(shown: false)) { backToReply = nil } }
         }
     }

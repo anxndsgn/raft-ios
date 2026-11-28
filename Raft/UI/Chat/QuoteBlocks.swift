@@ -65,7 +65,7 @@ struct QuotedMessageBody: View {
                     case .quote(let block):
                         quoteBlock(block).collapseBlock(.solid, active: collapse != nil)
                     case .plain(let lines):
-                        PlainQuoteBlock(lines: lines).collapseBlock(.solid, active: collapse != nil)
+                        PlainQuoteBlock(lines: lines).quoteBlockFrame().collapseBlock(.solid, active: collapse != nil)
                     }
                 }
             }
@@ -96,14 +96,21 @@ struct QuotedMessageBody: View {
             QuoteReplyBlock(
                 excerpt: block.excerpt,
                 state: .resolved(resolved, persona: actions?.persona(resolved) ?? .human(id: "", name: resolved.author.name), suffix: actions?.attachmentSuffix(resolved)),
-                action: { if let id = quotes?.messageId { actions?.jump(resolved, id) } }
+                action: {
+                    guard let id = quotes?.messageId, !LVKRowLift.justLifted else { return }
+                    if resolved.isPartial { QuotePassage.shared.show(messageId: resolved.messageId, excerpt: block.excerpt) }
+                    actions?.jump(resolved, id)
+                }
             )
+            .quoteBlockFrame()
         } else if let id = quotes?.messageId, actions?.isHydrating(id) == true {
             // Resolving (a socket message): the header a skeleton, not a button.
             QuoteReplyBlock(excerpt: block.excerpt, state: .loading, action: nil)
+                .quoteBlockFrame()
         } else {
             // Degraded: the bar and the excerpt, no header, not a button; `msg=` hidden.
             PlainQuoteBlock(lines: block.excerpt.components(separatedBy: "\n").map { .init(depth: 1, text: QuoteDisplay.unquoted($0)) }, degraded: true)
+                .quoteBlockFrame()
         }
     }
 }
@@ -591,4 +598,93 @@ struct QuoteReturn: Equatable {
     let token = UUID()
 
     static let lifetime: Duration = .seconds(8)
+
+    /// Out after its lifetime, or once the list is more than a screen from where the jump
+    /// left it (§24.3: "the user scrolls more than a screen").
+    @MainActor static func waitOut(_ lvk: LVKChatController, reply entryId: String) async {
+        let step = Duration.milliseconds(200)
+        var left = lifetime
+        // Measured from where the jump's spring comes to rest.
+        var start = lvk.screenPosition(of: entryId)
+        for _ in 0..<5 {
+            try? await Task.sleep(for: step)
+            left -= step
+            let now = lvk.screenPosition(of: entryId)
+            if let a = start, let b = now, abs(a.offset - b.offset) < 0.5 { break }
+            start = now
+        }
+        while left > .zero {
+            try? await Task.sleep(for: step)
+            left -= step
+            if let start, let now = lvk.screenPosition(of: entryId), Self.movedAScreen(from: start.offset, to: now.offset, screen: now.screen) { return }
+        }
+    }
+
+    static func movedAScreen(from: CGFloat, to: CGFloat, screen: CGFloat) -> Bool {
+        screen > 0 && abs(to - from) > screen
+    }
+}
+
+
+// MARK: Passage highlight (§24.3)
+
+/// A partial quote's passage in the original, after a jump: `raftYellow@62%` behind the text of
+/// the excerpt's first line, 1.4s, then faded out over 0.8s (2.2s in all). Not found: only the
+/// row's flash.
+@MainActor @Observable
+final class QuotePassage {
+    static let shared = QuotePassage()
+
+    struct Current: Equatable {
+        let messageId: String
+        let needle: String
+        let token = UUID()
+    }
+
+    private(set) var current: Current?
+
+    func show(messageId: String, excerpt: String) {
+        guard let needle = Self.needle(excerpt) else { return }
+        let shown = Current(messageId: messageId, needle: needle)
+        current = shown
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(UIAccessibility.isReduceMotionEnabled ? 2200 : 1400))
+            guard self?.current == shown else { return }
+            self?.current = nil
+        }
+    }
+
+    func needle(for messageId: String?) -> String? {
+        guard let current, let messageId, current.messageId == messageId else { return nil }
+        return current.needle
+    }
+
+    /// The excerpt's first non-blank line, trimmed.
+    nonisolated static func needle(_ excerpt: String) -> String? {
+        excerpt.components(separatedBy: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { !$0.isEmpty }
+    }
+}
+
+// MARK: Long press on a quote (§24.5)
+
+extension View {
+    /// The block's frame in its list row: a long press starting on it offers no Quote.
+    func quoteBlockFrame() -> some View { modifier(QuoteBlockFrame()) }
+}
+
+private struct QuoteBlockFrame: ViewModifier {
+    @Environment(\.lvkRowLift) private var rowLift
+    @State private var key = UUID()
+
+    func body(content: Content) -> some View {
+        if let rowLift {
+            content
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(LVKRowLift.space)) } action: { rowLift.quoteFrames[key] = $0 }
+                .onDisappear { rowLift.quoteFrames[key] = nil }
+        } else {
+            content
+        }
+    }
 }

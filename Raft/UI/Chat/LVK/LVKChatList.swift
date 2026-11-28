@@ -69,6 +69,14 @@ struct LVKChatItem: Identifiable, Hashable {
 @MainActor
 final class LVKRowLift {
     var lift: (() -> Void)?
+    /// The row's quote blocks, in its space (`QuoteBlockFrame`).
+    var quoteFrames: [UUID: CGRect] = [:]
+    /// Set while a long press that began on a quote block lifts its row: no Quote (§24.5).
+    static var pressStartedOnQuote = false
+    /// When a row was last lifted by a long press: the button under the finger (a quote
+    /// block) does not act on that touch's release.
+    static var liftedAt: CFTimeInterval = 0
+    static var justLifted: Bool { CACurrentMediaTime() - liftedAt < 1.5 }
     /// §23.6: a long message opening or folding (`change` flips it): the list measures the row
     /// again and keeps the reading position (`LVKChatContainer.resizeRow`).
     var resize: ((_ expanding: Bool, _ change: () -> Void) -> Void)?
@@ -139,6 +147,10 @@ final class LVKChatController {
 
     /// Some of the row is on screen (Back to reply, §24.3).
     func isRowVisible(_ id: String) -> Bool { container?.isRowVisible(id) ?? false }
+
+    /// Where the row sits on screen (its top under the list's top) and the visible height: Back
+    /// to reply's "a screen away" (§24.3), steady while older pages come in above.
+    func screenPosition(of id: String) -> (offset: CGFloat, screen: CGFloat)? { container?.screenPosition(of: id) }
 
     /// Writing begins (`LVKChatContainer.holdEndForWriting`).
     func holdEndForWriting(reach: CGFloat) { container?.holdEndForWriting(reach: reach) }
@@ -257,6 +269,10 @@ final class LVKHostRow: ListRowView {
 
     @objc private func pressed(_ recognizer: UILongPressGestureRecognizer) {
         guard recognizer.state == .began, isMessage else { return }
+        let point = recognizer.location(in: self)
+        LVKRowLift.pressStartedOnQuote = lift.quoteFrames.values.contains { $0.contains(point) }
+        defer { LVKRowLift.pressStartedOnQuote = false }
+        LVKRowLift.liftedAt = CACurrentMediaTime()
         lift.lift?()
     }
 
@@ -290,6 +306,11 @@ final class LVKHostRow: ListRowView {
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             guard let row, row.isMessage, row.lift.lift != nil else { return false }
             return !row.isOverText(gestureRecognizer.location(in: row))
+        }
+
+        /// With the row's buttons (a quote block, §24.3): a long press on one still lifts the row.
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            true
         }
     }
 }
@@ -1059,13 +1080,18 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
 
     private var isPinned: Bool { list.isScrolledToBottom(tolerance: 4) }
 
+    /// A quote's jump (§24.3) is under way from the end: the list still reads as on it, and a
+    /// row changing then (the target's flash) pinned it back to the end, so the tap seemed lost.
+    private var rowJumping = false
+    private var rowJumpToken = 0
+
     /// Resting on the end and keeping it there: rows coming in, a row measured again, the
     /// keyboard and the composer resizing the list. A list that opened at its top only once it
     /// was taken there (`followsEnd`): a short thread or task discussion stays at its top as it
     /// grows, as the SwiftUI stream's top anchor kept it ("pinning its bottom pushed the parent
     /// up out of sight").
     private var keepsEnd: Bool {
-        guard isPinned else { return false }
+        guard isPinned, !rowJumping else { return false }
         return !opensAtTop || followsEnd
     }
 
@@ -1377,6 +1403,7 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
     /// scrolled through, as the SwiftUI stream's jump approaches its end (`jumpApproachRows`).
     /// The list keeps its end from here (`followsEnd`).
     func scrollToBottom(animated: Bool) {
+        rowJumping = false
         let animated = animated && window != nil
         followsEnd = !hasNewer
         placedLanding = nil
@@ -1421,8 +1448,21 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         placedLanding = nil
         list.stopMomentum()
         list.layoutIfNeeded()
+        rowJumping = true
+        rowJumpToken += 1
+        let token = rowJumpToken
         list.scrollToRow(with: id, at: .middle, animated: window != nil)
+        // Over once the spring has run (or a drag takes the list).
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+            guard let self, self.rowJumpToken == token else { return }
+            self.rowJumping = false
+        }
         return true
+    }
+
+    func screenPosition(of id: String) -> (offset: CGFloat, screen: CGFloat)? {
+        guard list.content.contains(where: { $0.id == id }) else { return nil }
+        return (list.rectForRow(with: id).minY - list.contentOffset.y, list.bounds.height - list.adjustedContentInset.top - list.adjustedContentInset.bottom)
     }
 
     /// Some of the row is inside the visible area (between the insets).
@@ -1679,6 +1719,7 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        rowJumping = false
         dragBeganPinned = keepsEnd && KeyboardPresence.shared.up
         keyboardWentWithDrag = false
         keyboardRestTop = dragBeganPinned ? KeyboardScrollFollower.keyboardShownTop(near: list) : nil

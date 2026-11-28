@@ -32,6 +32,8 @@ struct LitextMessageText: View {
     @ScaledMetric(relativeTo: .body) private var bodyLeading: CGFloat = 5
     /// §23: the row's fold (nil: never folds).
     @Environment(\.messageCollapse) private var collapse
+    /// §24.3: the message these blocks belong to, for a partial quote's passage highlight.
+    @Environment(\.quoteSelectionMessageId) private var messageId
 
     /// §23.4: a code block cut through shows its top padding and three lines of code.
     private func codeMinVisible(_ font: RaftFont) -> CGFloat {
@@ -61,6 +63,7 @@ struct LitextMessageText: View {
                     )
                     LitextBodyLabel(
                         text: attributed,
+                        passage: QuotePassage.shared.needle(for: messageId),
                         onLink: { openURL($0) },
                         onActions: rowLift == nil ? nil : { rowLift?.lift?() },
                         overflow: LitextBodyLabel.overflow(size: font.size * (font.systemScale ?? 1))
@@ -99,6 +102,8 @@ struct LitextMessageText: View {
 /// header by `overflow.top` (its background clear, it draws nothing there).
 struct LitextBodyLabel: UIViewRepresentable {
     let text: NSAttributedString
+    /// §24.3: a partial quote's passage, highlighted while it is set (faded out when it goes).
+    var passage: String? = nil
     var onLink: (URL) -> Void
     var onActions: (() -> Void)?
     var overflow: (top: CGFloat, bottom: CGFloat) = (0, 0)
@@ -128,7 +133,8 @@ struct LitextBodyLabel: UIViewRepresentable {
         label.setContentCompressionResistancePriority(.required, for: .vertical)
         label.setContentHuggingPriority(.defaultLow, for: .horizontal)
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        label.attributedText = text
+        label.attributedText = shown
+        context.coordinator.highlighted = shown !== text
         context.coordinator.quote = Coordinator.quote(context.environment)
         return label
     }
@@ -137,12 +143,38 @@ struct LitextBodyLabel: UIViewRepresentable {
         context.coordinator.parent = self
         context.coordinator.quote = Coordinator.quote(context.environment)
         label.topOverflow = overflow.top
-        if !label.attributedText.isEqual(to: text) { label.attributedText = text }
+        let shown = shown
+        let highlighted = shown !== text
+        if !label.attributedText.isEqual(to: shown) {
+            // The passage's highlight fades out (0.8s; at once with Reduce Motion).
+            if context.coordinator.highlighted, !highlighted, !UIAccessibility.isReduceMotionEnabled, label.window != nil {
+                UIView.transition(with: label, duration: 0.8, options: [.transitionCrossDissolve, .allowUserInteraction]) {
+                    label.attributedText = shown
+                }
+            } else {
+                label.attributedText = shown
+            }
+        }
+        context.coordinator.highlighted = highlighted
+    }
+
+    /// The text, with the passage's background when it is found in it.
+    private var shown: NSAttributedString {
+        guard let passage, let highlighted = Self.highlighting(text, passage: passage) else { return text }
+        return highlighted
+    }
+
+    static func highlighting(_ text: NSAttributedString, passage: String) -> NSAttributedString? {
+        let range = (text.string as NSString).range(of: passage)
+        guard range.location != NSNotFound, range.length > 0 else { return nil }
+        let copy = NSMutableAttributedString(attributedString: text)
+        copy.addAttribute(.backgroundColor, value: UIColor(Color.raftYellow).withAlphaComponent(0.62), range: range)
+        return copy
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView label: LitextBodyView, context: Context) -> CGSize? {
         guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
-        if !label.attributedText.isEqual(to: text) { label.attributedText = text }
+        if !label.attributedText.isEqual(to: shown) { label.attributedText = shown }
         let size = label.sizeThatFits(CGSize(width: width, height: 0))
         return CGSize(width: width, height: size.height + overflow.top + overflow.bottom)
     }
@@ -154,6 +186,8 @@ struct LitextBodyLabel: UIViewRepresentable {
         var parent: LitextBodyLabel
 
         let linkMenu = LitextLinkMenu()
+        /// The passage highlight is drawn now (its removal fades).
+        var highlighted = false
 
         init(parent: LitextBodyLabel) {
             self.parent = parent

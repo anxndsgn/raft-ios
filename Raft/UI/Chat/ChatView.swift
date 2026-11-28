@@ -2559,7 +2559,7 @@ struct ChatView: View {
         if isTask { items.removeAll { $0.id == "reply" || $0.id == "link" } }
         if isPreview { items.removeAll { $0.id == "reply" } }
         // §24.5: Quote after Reply in thread (first where there is none).
-        if !isPreview, QuoteReply.canQuote(message) {
+        if !isPreview, QuoteReply.canQuote(message), !LVKRowLift.pressStartedOnQuote {
             let quote = MessageMenuItem(id: "quote", title: L10n.t("ios_quote_action", "Quote"), systemImage: "text.quote") { [interactions] in
                 presentAfterOverlay(interactions) { startQuote(message) }
             }
@@ -2648,7 +2648,7 @@ struct ChatView: View {
             guard !lvk.isRowVisible(entryId) else { return }
             let back = QuoteReturn(entryId: entryId)
             withAnimation(JumpToLatest.animation(shown: true)) { backToReply = back }
-            try? await Task.sleep(for: QuoteReturn.lifetime)
+            await QuoteReturn.waitOut(lvk, reply: entryId)
             if backToReply == back { withAnimation(JumpToLatest.animation(shown: false)) { backToReply = nil } }
         }
     }

@@ -163,3 +163,25 @@ import Testing
         #expect(plain.resolvedQuotes == nil)
     }
 }
+
+@Suite struct QuoteJumpTests {
+    @Test func passageNeedleIsTheFirstNonBlankLine() {
+        #expect(QuotePassage.needle("\n  second line here \nthird") == "second line here")
+        #expect(QuotePassage.needle(" \n ") == nil)
+    }
+
+    @MainActor @Test func passageHighlightsWhereFoundOnly() {
+        let text = NSAttributedString(string: "Line 1 of the intro. Line 2")
+        let hit = LitextBodyLabel.highlighting(text, passage: "of the")
+        #expect(hit?.attribute(.backgroundColor, at: 7, effectiveRange: nil) != nil)
+        #expect(hit?.attribute(.backgroundColor, at: 0, effectiveRange: nil) == nil)
+        #expect(LitextBodyLabel.highlighting(text, passage: "missing") == nil)
+    }
+
+    @Test func backToReplyGoesAfterMoreThanAScreen() {
+        #expect(!QuoteReturn.movedAScreen(from: 1000, to: 1500, screen: 600))
+        #expect(QuoteReturn.movedAScreen(from: 1000, to: 1601, screen: 600))
+        #expect(QuoteReturn.movedAScreen(from: 1000, to: 399, screen: 600))
+        #expect(!QuoteReturn.movedAScreen(from: 0, to: 10, screen: 0))
+    }
+}
