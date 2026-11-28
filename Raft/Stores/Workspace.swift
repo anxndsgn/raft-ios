@@ -54,6 +54,9 @@ final class Workspace {
     private(set) var lastConnectedAt: Date?
     /// `rooms:join_failed` until the next `rooms:joined`: channel messages may not arrive.
     private(set) var isDegraded = false
+    /// Bumped per channel when its members or this person's authority there changed
+    /// (`channel:members-updated`, `channel:authority-updated`, a write here): member lists reload.
+    private(set) var membersRevision: [String: Int] = [:]
 
     @ObservationIgnored let api: RaftAPI
     @ObservationIgnored let preferences: AppPreferences
@@ -372,9 +375,12 @@ final class Workspace {
             for update in updates { applyReadState(update) }
         case .channelUpdated(let channelId, let raw):
             await channelList.applyChannelUpdate(channelId: channelId, raw: raw)
-            if let channelId, let store = conversations[channelId], let row = channelList.row(id: channelId), !row.title.isEmpty {
-                store.title = row.title
+            if let channelId {
+                retitleConversation(channelId)
+                noteMembersChanged(channelId)
             }
+        case .channelMembersUpdated(let channelId):
+            if let channelId { noteMembersChanged(channelId) }
         case .directMessageNew(let channelId):
             // Not in the DM's room yet (rooms are joined at connect): join, then re-read DMs.
             await realtime?.joinChannel(channelId)
@@ -405,10 +411,26 @@ final class Workspace {
         case .other(let name, let args):
             let payload = args.first ?? .null
             if let eventServerId = payload["serverId"]?.stringValue, eventServerId != serverId { return }
+            if name == "channel:authority-updated", let channelId = payload["channelId"]?.stringValue {
+                // This person's role here changed: re-read the channel's capabilities.
+                Task { await refreshChannel(channelId) }
+                noteMembersChanged(channelId)
+            }
             agents.handle(name: name, payload: payload)
         default:
             break
         }
+    }
+
+    /// An open conversation of the channel takes the Home row's title (after a rename).
+    func retitleConversation(_ channelId: String) {
+        if let store = conversations[channelId], let row = channelList.row(id: channelId), !row.title.isEmpty {
+            store.title = row.title
+        }
+    }
+
+    func noteMembersChanged(_ channelId: String) {
+        membersRevision[channelId, default: 0] += 1
     }
 
     /// The copy of a message this workspace holds (an open conversation, or a thread's parent),

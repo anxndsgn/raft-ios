@@ -14,11 +14,16 @@ struct ServerErrorBody: Sendable, Hashable, Decodable {
     var lockedUntil: String?
     /// Task 409s (`PATCH tasks/:id`, `/assignee`): the revision the task is at now.
     var currentRevision: Int64?
+    /// Channel create / rename 409 `archived_name_collision`: the archived channel holding the name.
+    var archivedChannelId: String?
+    var archivedChannelName: String?
+    var canUnarchiveArchivedChannel: Bool?
     /// Top-level keys of the body (names only, never values) for diagnostics.
     var keys: [String]
 
     private enum CodingKeys: String, CodingKey {
         case error, message, code, retryable, methods, lockedUntil, currentRevision
+        case archivedChannelId, archivedChannelName, canUnarchiveArchivedChannel
     }
 
     init(from decoder: Decoder) throws {
@@ -30,6 +35,9 @@ struct ServerErrorBody: Sendable, Hashable, Decodable {
         methods = container.lenient(.methods)
         lockedUntil = container.lenient(.lockedUntil)
         currentRevision = container.flexibleInt64(.currentRevision)
+        archivedChannelId = container.lenient(.archivedChannelId)
+        archivedChannelName = container.lenient(.archivedChannelName)
+        canUnarchiveArchivedChannel = container.lenient(.canUnarchiveArchivedChannel)
         let any = try decoder.container(keyedBy: AnyCodingKey.self)
         keys = any.allKeys.map(\.stringValue).sorted()
     }

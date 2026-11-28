@@ -290,6 +290,17 @@ struct MessageRowView: View {
         model?.push(.agent(id))
     }
 
+    /// The profile a person's avatar and name open (§19.2): people only, not on the lifted copy.
+    private var personTarget: String? {
+        guard interactive, row.persona.kind == .human, !row.persona.id.isEmpty, model != nil, workspace != nil,
+              row.isMine || row.message?.senderType == "user" else { return nil }
+        return row.persona.id
+    }
+
+    private func openPerson(_ id: String) {
+        model?.push(.memberProfile(id, name: row.persona.name))
+    }
+
     /// 12c: a sent message this person saved.
     private var isSaved: Bool { row.state == .sent && savedStore?.isSaved(row.id) == true }
 
@@ -468,6 +479,18 @@ struct MessageRowView: View {
             .accessibilityHint(Text(verbatim: L10n.t("ios_agent_open_details_hint", "Opens agent details")))
             .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("message-agent-\(target)")
+        } else if let target = personTarget {
+            Button { openPerson(target) } label: {
+                image
+                    .opacity(agentPressed ? 0.6 : 1)
+                    .contentShape(Rectangle().inset(by: -2))
+            }
+            .buttonStyle(PressReportingStyle(pressed: $agentPressed))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: row.persona.name))
+            .accessibilityHint(Text(verbatim: L10n.t("ios_mprof_open_hint", "Opens profile")))
+            .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier("message-person-\(target)")
         } else {
             image
         }
@@ -479,6 +502,9 @@ struct MessageRowView: View {
             .foregroundStyle(Color.raftTextPrimary)
         if let target = agentTarget {
             Button { openAgent(target) } label: { text.opacity(agentPressed ? 0.6 : 1) }
+                .buttonStyle(PressReportingStyle(pressed: $agentPressed))
+        } else if let target = personTarget {
+            Button { openPerson(target) } label: { text.opacity(agentPressed ? 0.6 : 1) }
                 .buttonStyle(PressReportingStyle(pressed: $agentPressed))
         } else {
             text

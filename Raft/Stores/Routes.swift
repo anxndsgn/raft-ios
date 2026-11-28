@@ -49,6 +49,9 @@ enum AppRoute: Hashable, Sendable {
     case channelInfo(String)
     /// A channel's full member list (Channel info › Members), by channel id.
     case channelMembers(String)
+    /// A person's profile (§19.2), by user id; `name` stands in while the profile loads (and
+    /// for someone no longer on the server).
+    case memberProfile(String, name: String? = nil)
     /// Message search (Home's search button, 29).
     case messageSearch
     /// A task's page (42): head + its conversation.
