@@ -406,8 +406,8 @@ private extension View {
     }
 }
 
-/// Clips sideways at a view's edges (the filter row, the board); above and below it reaches
-/// `outset` further.
+/// Clips sideways at a view's edges (the filter row: a top control, it stops before the Duo's
+/// rail; the content below runs under it); above and below it reaches `outset` further.
 struct SidewaysClip: Shape {
     var outset: CGFloat
 

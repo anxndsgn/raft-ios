@@ -256,6 +256,8 @@ struct MessageRowView: View {
     @Environment(\.litextMessageBody) private var litextBody
     /// The list row hosting this one (LVK spike): its long press and the text menu lift this row.
     @Environment(\.lvkRowLift) private var rowLift
+    /// The list row's reach past this row sideways (`LVKChatContainer.sideInsets`).
+    @Environment(\.lvkRowSideOutset) private var rowSideOutset
 
     /// 12c: a sent message this person saved.
     private var isSaved: Bool { row.state == .sent && savedStore?.isSaved(row.id) == true }
@@ -323,6 +325,9 @@ struct MessageRowView: View {
             Rectangle()
                 .fill(Color.raftYellow.opacity(0.22))
                 .padding(.vertical, -8)
+                // In the list, on under the side safe areas it runs under (the Duo's rail).
+                .padding(.leading, -rowSideOutset.leading)
+                .padding(.trailing, -rowSideOutset.trailing)
                 .opacity(highlighted ? 1 : 0)
                 .animation(highlighted || reduceMotion ? nil : .easeIn(duration: 0.8), value: highlighted)
         }

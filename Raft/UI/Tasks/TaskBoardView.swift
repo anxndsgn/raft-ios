@@ -65,11 +65,12 @@ struct TaskBoardView: View {
             .contentMargins(.trailing, TaskBoardLayout.trailingMargin(container: proxy.size.width, columnWidth: width, count: columns.count), for: .scrollContent)
             .scrollPosition(id: $position)
         }
-        // Sideways the board ends at the page's own edges, as the filter row does: its scroll
-        // view reaches into the side safe areas, so on the Duo folded the next column ran on
-        // under the rail's buttons and tabs (review). Cut there it peeks up to the page edge,
-        // as on an iPhone. Up and down nothing is cut (the columns run under the tab bar).
-        .clipShape(SidewaysClip(outset: 10_000))
+        // Content layer (Colo 6122): the columns run on to the screen's edge and under the Duo's
+        // floating rail, as they run under the iPhone's tab bar; the rail floats over them. The
+        // sideways scroll view reaches into the side safe areas by itself and adds them to its
+        // content margins, so its stops are the page's (the last column too rests at 16, fully
+        // left of the rail: the extra end room is the rail's width). Only the top controls (Mine
+        // / All, search, the filter row) stop before the rail. No clip (8fe1af2 dropped).
         .onAppear {
             if let position, !columns.contains(where: { $0.id == position }) { self.position = columns.first?.id }
         }
