@@ -20,6 +20,9 @@ struct RaftToastItem: Identifiable, Equatable {
     var action: Action?
     /// 3 s, 5 s with an action; the plain pill keeps its old 2 s unless given one.
     var duration: Duration
+    /// A chat list held on its end lifts its last rows above this toast while it shows (the
+    /// question card's "Answer sent": over the card just answered, it covered "You answered").
+    var keepsListClear = false
 
     init(text: String, kind: Kind = .plain, action: Action? = nil, duration: Duration? = nil) {
         id = UUID()
@@ -139,6 +142,9 @@ struct RaftToastOverlay: ViewModifier {
                 if let toast = model.toast {
                     // Padding 32 a side: at most screen − 64 wide.
                     RaftToast(item: toast) { model.dismissToast(id: toast.id) }
+                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { top in
+                            model.toastTop = toast.keepsListClear && model.toast?.id == toast.id ? top : nil
+                        }
                         .padding(.horizontal, 32)
                         .padding(.bottom, 110)
                         .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 12)))

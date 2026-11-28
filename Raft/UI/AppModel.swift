@@ -31,6 +31,9 @@ final class AppModel {
     /// The toast at the bottom (§15.9): a plain pill ("Copied"), or a success / failure line
     /// with an optional action.
     var toast: RaftToastItem?
+    /// The top of a toast that keeps the chat's end clear (`RaftToastItem.keepsListClear`), in
+    /// global space; nil when none shows.
+    var toastTop: CGFloat?
     /// Set the moment sign-out is confirmed: the root shows the sign-in screen at once, before
     /// anything the main screens show (tab, paths, user, server) is torn down underneath.
     private(set) var signingOut = false
@@ -288,6 +291,7 @@ final class AppModel {
 
     /// Shows `item` for its duration (3 s, 5 s with an action), replacing the one on screen.
     func showToast(_ item: RaftToastItem) {
+        if !item.keepsListClear { toastTop = nil }
         toast = item
         toastTask?.cancel()
         let duration = item.duration
@@ -304,6 +308,7 @@ final class AppModel {
         guard let toast, id == nil || toast.id == id else { return }
         toastTask?.cancel()
         toastTask = nil
+        toastTop = nil
         withAnimation(.easeIn(duration: 0.2)) { self.toast = nil }
     }
 

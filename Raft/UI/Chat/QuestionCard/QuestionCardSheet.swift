@@ -95,6 +95,7 @@ struct QuestionCardSheet: View {
     // MARK: Page
 
     private func pageView(_ index: Int) -> some View {
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 if QuestionCardRules.showsPageCounter(pages) {
@@ -113,6 +114,7 @@ struct QuestionCardSheet: View {
                         .foregroundStyle(Color.raftTextTertiary)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 14)
+                        .id(Self.visibilityNote)
                 }
             }
             .padding(.horizontal, 20)
@@ -120,6 +122,24 @@ struct QuestionCardSheet: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollDismissesKeyboard(.interactively)
+        // The keyboard up for the last page's last field (notes): the note under it comes up
+        // above the button bar with it. The system only keeps the field in view, and the note's
+        // second line stayed under Back / Answer (build 9 review 4, q3/15).
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { old, new in
+            guard new < old - 0.5 else { return }
+            revealNote(index, proxy)
+        }
+        .onChange(of: focus) { revealNote(index, proxy) }
+        }
+    }
+
+    private static let visibilityNote = "question-sheet-visibility"
+
+    private func revealNote(_ index: Int, _ proxy: ScrollViewProxy) {
+        guard index == pages.count - 1, let focus, pages[index].last?.id == focus else { return }
+        withAnimation(.easeOut(duration: 0.25)) {
+            proxy.scrollTo(Self.visibilityNote, anchor: .bottom)
+        }
     }
 
     @ViewBuilder private func questionView(_ question: CardQuestion) -> some View {
