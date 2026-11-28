@@ -138,10 +138,62 @@ extension Workspace {
         activity.scheduleRefresh()
     }
 
+    // MARK: Home rows (§19.1)
+
+    /// Home's Read / Unread: optimistic, the row's unread put back when the write fails.
+    func setHomeRowRead(_ channelId: String, read: Bool) async throws {
+        guard !preferences.readOnly else { throw StoreError.readOnly }
+        let before = channelList.unreadSnapshot(channelId)
+        if read {
+            channelList.noteLocallyReadAll(channelId: channelId)
+        } else {
+            channelList.noteLocallyMarkedUnread(channelId: channelId)
+        }
+        do {
+            if read {
+                try await api.markChannelReadAll(channelId: channelId)
+            } else {
+                let result = try await api.markChannelUnread(channelId: channelId)
+                if result.changedNothing {
+                    channelList.restoreUnread(channelId, before)
+                } else {
+                    channelList.noteMarkedUnread(channelId: channelId, result: result)
+                }
+            }
+        } catch {
+            channelList.restoreUnread(channelId, before)
+            throw error
+        }
+        activity.scheduleRefresh()
+    }
+
+    /// Pin / Unpin a Home row: the whole pinned list written back (sidebar-order).
+    func setHomeRowPinned(_ row: HomeRow, pinned: Bool) async throws {
+        let next = HomeSections.toggledPins(
+            homeExtras.pinned,
+            row: row,
+            pin: pinned,
+            channelRows: channelList.channelRows,
+            directMessageRows: channelList.directMessageRows,
+            directMessages: channelList.directMessages
+        )
+        try await homeExtras.setPinned(next)
+    }
+
+    /// Mute / Unmute a Home row (channel or DM): optimistic, rolled back when refused.
+    func setHomeRowMuted(_ channelId: String, muted: Bool) async throws {
+        try await setChannelMuted(channelId, muted: muted)
+    }
+
+    /// Close conversation: the DM leaves Home until its next message (`hiddenDmIds`).
+    func closeDirectMessage(_ channelId: String) async throws {
+        try await homeExtras.closeDirectMessage(channelId)
+    }
+
     /// Channel info's Mute toggle: optimistic, rolled back when the server refuses.
     func setChannelMuted(_ channelId: String, muted: Bool) async throws {
         guard !preferences.readOnly else { throw StoreError.readOnly }
-        let before = channelList.channel(id: channelId)?.activityMuted ?? !muted
+        let before = channelList.isMuted(channelId) ?? !muted
         channelList.setActivityMuted(channelId, muted)
         do {
             let answered = try await api.setChannelActivityMuted(channelId: channelId, muted: muted)

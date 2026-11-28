@@ -434,6 +434,11 @@ final class Workspace {
         let store = message.channelId.flatMap { conversations[$0] }
         let viewing = (store?.isVisible ?? false) && !preferences.readOnly
         channelList.noteMessage(message, viewing: viewing)
+        // A closed DM comes back with the person's own next message there (the server drops it
+        // from `hiddenDmIds` too); others' messages bring it back through its unread.
+        if let channelId = message.channelId, message.senderType == "user", message.senderId == currentUserId {
+            homeExtras.noteDirectMessageReopened(channelId)
+        }
         store?.receive(message)
         activity.noteMessage(message)
     }

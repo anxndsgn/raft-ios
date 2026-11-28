@@ -39,6 +39,12 @@ struct HomeRow: Identifiable, Hashable, Sendable {
     var maxReadSeq: Int64?
     /// A DM with yourself.
     var isSelf = false
+    /// Marked unread with nothing to count (`POST channels/{id}/unread` → `markedUnread`, no
+    /// number): the row shows a dot without a number.
+    var markedUnread = false
+
+    /// Anything unread (counted, thread replies, or marked): its Read / Unread action reads.
+    var hasUnread: Bool { unreadCount > 0 || threadUnreadCount > 0 || hasMention || markedUnread }
 
     /// What the row shows: a DM with yourself says so ("XIN (you)"). `title` stays the plain
     /// name (order, identifiers, the avatar's initials).
@@ -71,6 +77,8 @@ struct ScopeUnread: Hashable, Sendable {
     var hasMention = false
     var readStateVersion: Int64?
     var maxReadSeq: Int64?
+    /// Marked unread here or elsewhere with no count (a dot); cleared by any read.
+    var markedUnread = false
 }
 
 /// Home: the selected server's channels and DMs with unread and mention counts, kept fresh by
@@ -176,7 +184,8 @@ final class ChannelListStore {
             threadHasMention: threads?.hasMention ?? false,
             isMuted: channel.activityMuted,
             lastActivity: RaftDate.parse(channel.lastMessageAt),
-            maxReadSeq: scope.maxReadSeq ?? channel.maxReadSeq
+            maxReadSeq: scope.maxReadSeq ?? channel.maxReadSeq,
+            markedUnread: scope.markedUnread && scope.unreadCount == 0
         )
     }
 
@@ -199,7 +208,8 @@ final class ChannelListStore {
             isMuted: dm.activityMuted,
             lastActivity: RaftDate.parse(dm.lastMessageAt),
             maxReadSeq: scope.maxReadSeq ?? dm.maxReadSeq,
-            isSelf: dm.isSelf(currentUserId: currentUserId)
+            isSelf: dm.isSelf(currentUserId: currentUserId),
+            markedUnread: scope.markedUnread && scope.unreadCount == 0
         )
     }
 
@@ -267,13 +277,14 @@ final class ChannelListStore {
         var next: [String: ScopeUnread] = [:]
         for (scopeId, entry) in summary.channels {
             var scope = ScopeUnread(unreadCount: entry.unreadCount, hasMention: entry.hasMention)
+            scope.markedUnread = unread[scopeId]?.markedUnread ?? false
             scope.readStateVersion = entry.readState?["readStateVersion"]?.int64Value ?? unread[scopeId]?.readStateVersion
             scope.maxReadSeq = entry.readState?["maxReadSeq"]?.int64Value ?? unread[scopeId]?.maxReadSeq
             next[scopeId] = scope
         }
         // Scopes the summary leaves out are read.
         for (scopeId, scope) in unread where next[scopeId] == nil {
-            next[scopeId] = ScopeUnread(readStateVersion: scope.readStateVersion, maxReadSeq: scope.maxReadSeq)
+            next[scopeId] = ScopeUnread(readStateVersion: scope.readStateVersion, maxReadSeq: scope.maxReadSeq, markedUnread: scope.markedUnread)
         }
         unread = next
         threadUnread = summary.threadUnread
@@ -356,11 +367,14 @@ final class ChannelListStore {
         if let count = update.unreadCount {
             scope.unreadCount = count
             if count == 0 { scope.hasMention = false }
+            scope.markedUnread = update.markedUnread == true
         } else if update.markedUnread == true {
-            scope.unreadCount = max(scope.unreadCount, 1)
+            // Marked unread with no count: a dot without a number (§19.1.5).
+            scope.markedUnread = true
         } else {
             scope.unreadCount = 0
             scope.hasMention = false
+            scope.markedUnread = false
         }
         unread[update.scopeId] = scope
         if !known || update.unreadCount == nil {
@@ -374,6 +388,7 @@ final class ChannelListStore {
         var scope = unread[channelId] ?? ScopeUnread()
         scope.unreadCount = 0
         scope.hasMention = false
+        scope.markedUnread = false
         scope.maxReadSeq = max(scope.maxReadSeq ?? 0, seq)
         unread[channelId] = scope
     }
@@ -383,8 +398,39 @@ final class ChannelListStore {
         var scope = unread[channelId] ?? ScopeUnread()
         scope.unreadCount = 0
         scope.hasMention = false
+        scope.markedUnread = false
         unread[channelId] = scope
         threadUnread[channelId] = nil
+    }
+
+    /// The conversation marked unread here (`POST channels/{id}/unread`'s answer). Version-gated
+    /// like a read-state event; `outcome == "nothing"` changes nothing.
+    func noteMarkedUnread(channelId: String, result: MarkUnreadResult) {
+        guard !result.changedNothing else { return }
+        var scope = unread[channelId] ?? ScopeUnread()
+        if let incoming = result.readStateVersion, let held = scope.readStateVersion, incoming < held { return }
+        scope.readStateVersion = result.readStateVersion ?? scope.readStateVersion
+        scope.maxReadSeq = result.maxReadSeq ?? scope.maxReadSeq
+        if let count = result.unreadCount { scope.unreadCount = count }
+        scope.markedUnread = result.markedUnread ?? (scope.unreadCount == 0)
+        unread[channelId] = scope
+    }
+
+    /// The unread state of a conversation as held, to put back when a write fails.
+    func unreadSnapshot(_ channelId: String) -> (ScopeUnread?, UnreadSummary.ThreadUnread?) {
+        (unread[channelId], threadUnread[channelId])
+    }
+
+    func restoreUnread(_ channelId: String, _ snapshot: (ScopeUnread?, UnreadSummary.ThreadUnread?)) {
+        unread[channelId] = snapshot.0
+        threadUnread[channelId] = snapshot.1
+    }
+
+    /// Optimistic Mark as unread: a dot until the server answers.
+    func noteLocallyMarkedUnread(channelId: String) {
+        var scope = unread[channelId] ?? ScopeUnread()
+        if scope.unreadCount == 0 { scope.markedUnread = true }
+        unread[channelId] = scope
     }
 
     /// `channel:updated`: `{ channel }` with the full row (upserted), or an id only (re-read it).
@@ -486,10 +532,26 @@ final class ChannelListStore {
         threadUnread[channelId] = nil
     }
 
-    /// Activity mute, set here (optimistic) or rolled back.
+    /// Activity mute (a channel or a DM), set here (optimistic) or rolled back.
     func setActivityMuted(_ channelId: String, _ muted: Bool) {
-        guard let index = channels.firstIndex(where: { $0.id == channelId }) else { return }
-        channels[index].activityMuted = muted
+        if let index = channels.firstIndex(where: { $0.id == channelId }) {
+            channels[index].activityMuted = muted
+        } else if let index = directMessages.firstIndex(where: { $0.id == channelId }) {
+            directMessages[index].activityMuted = muted
+        }
+    }
+
+    func isMuted(_ channelId: String) -> Bool? {
+        channels.first { $0.id == channelId }?.activityMuted ?? directMessages.first { $0.id == channelId }?.activityMuted
+    }
+
+    /// Left here, put back when the leave failed (the row as it was).
+    func restoreChannel(_ channel: Channel) {
+        if let index = channels.firstIndex(where: { $0.id == channel.id }) {
+            channels[index] = channel
+        } else {
+            channels.append(channel)
+        }
     }
 
     /// Browse's two groups for `query`.
