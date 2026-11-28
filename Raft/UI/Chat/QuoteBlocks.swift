@@ -46,21 +46,26 @@ struct QuotedMessageBody: View {
 
     @Environment(\.messageQuotes) private var quotes
     @Environment(\.quoteActions) private var actions
+    @Environment(\.messageCollapse) private var collapse
+    @AppStorage(MessageTextSize.storageKey) private var level: MessageTextSize = defaultMessageTextSize
+    @ScaledMetric(relativeTo: .body) private var scaledBody: CGFloat = 17
+    @ScaledMetric(relativeTo: .body) private var bodyLeading: CGFloat = 5
 
     var body: some View {
         let segments = QuoteDisplay.segments(content)
         if segments.count == 1, case .text = segments[0] {
             text(content)
         } else {
-            VStack(alignment: .leading, spacing: 6) {
+            // §23 with quotes: one fold over the whole body; its texts don't fold on their own.
+            CollapsibleBody(font: level.bodyFont(scale: scaledBody / 17), leading: bodyLeading) {
                 ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in
                     switch segment {
                     case .text(let text):
-                        self.text(text)
+                        self.text(text).environment(\.messageCollapse, nil)
                     case .quote(let block):
-                        quoteBlock(block)
+                        quoteBlock(block).collapseBlock(.solid, active: collapse != nil)
                     case .plain(let lines):
-                        PlainQuoteBlock(lines: lines)
+                        PlainQuoteBlock(lines: lines).collapseBlock(.solid, active: collapse != nil)
                     }
                 }
             }
