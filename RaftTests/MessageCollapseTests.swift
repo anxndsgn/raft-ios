@@ -1,5 +1,6 @@
 import CoreGraphics
 import Testing
+import UIKit
 @testable import Raft
 
 /// Collapse long messages (§23.2 / §23.4 / §23.7): lines, trigger, cut, opened set.
@@ -85,6 +86,11 @@ struct MessageCollapseTests {
         lines += (0..<10).map { 260 + CGFloat($0) * L...260 + CGFloat($0 + 1) * L }
         let block = MessageCollapse.Block(kind: .text, y: 0, height: 510, lines: lines)
         #expect(MessageCollapse.cut(blocks: [block], fullHeight: 510, lines: 10, lineHeight: L) == 225)
+    }
+
+    @Test func blankLinesAreNotText() {
+        let text = NSAttributedString(string: "one\n\ntwo", attributes: [.font: UIFont.systemFont(ofSize: 17)])
+        #expect(MessageCollapse.lineRanges(text, width: 300).count == 2)
     }
 
     @Test func cutThroughALineStays() {

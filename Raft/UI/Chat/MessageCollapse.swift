@@ -118,7 +118,12 @@ enum MessageCollapse {
         var origins = [CGPoint](repeating: .zero, count: lines.count)
         CTFrameGetLineOrigins(frame, CFRange(location: 0, length: 0), &origins)
         var ranges: [ClosedRange<CGFloat>] = []
+        let string = text.string as NSString
         for (line, origin) in zip(lines, origins) {
+            // An empty line (a blank line between paragraphs) is space, not text.
+            let range = CTLineGetStringRange(line)
+            let content = string.substring(with: NSRange(location: range.location, length: range.length))
+            if content.allSatisfy({ $0.isWhitespace }) { continue }
             var ascent: CGFloat = 0
             var descent: CGFloat = 0
             var leading: CGFloat = 0
