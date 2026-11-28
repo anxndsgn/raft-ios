@@ -30,11 +30,18 @@ struct Channel: Sendable, Hashable, Decodable, Identifiable {
     var createdById: String?
     var createdByName: String?
     var createdAt: String?
+    /// This person's authority here (§19.5/§19.6, server `withHumanChannelAuthorization`):
+    /// `{ editChannelMetadata, addChannelMembers, removeChannelMembers, changeChannelMemberRoles, … }`.
+    /// Nil when the payload has none (`channel:updated` rows): the held map is kept.
+    var channelCapabilities: [String: Bool]?
+    var channelRole: String?
+    var channelAdminBasis: String?
 
     private enum CodingKeys: String, CodingKey {
         case id, name, type, description, archivedAt, joined, lastMessageAt, maxReadSeq, readStateVersion
         case activityMuted, loungeAgentId, serverId, muteFromSeq, notificationLevel
         case memberCount, membersCount, createdBy, createdById, creatorId, createdByName, creatorName, createdAt
+        case channelCapabilities, channelRole, channelAdminBasis
     }
 
     init(from decoder: Decoder) throws {
@@ -58,6 +65,11 @@ struct Channel: Sendable, Hashable, Decodable, Identifiable {
         createdById = c.lenient(.createdById) ?? c.lenient(.creatorId) ?? c.lenient(.createdBy, as: String.self)
         createdByName = c.lenient(.createdByName) ?? c.lenient(.creatorName)
         createdAt = c.lenient(.createdAt)
+        if let raw = c.lenient(.channelCapabilities, as: [String: JSONValue].self) {
+            channelCapabilities = raw.compactMapValues(\.boolValue)
+        }
+        channelRole = c.lenient(.channelRole)
+        channelAdminBasis = c.lenient(.channelAdminBasis)
     }
 
     var isArchived: Bool { !(archivedAt ?? "").isEmpty }
@@ -95,6 +107,18 @@ struct ChannelMember: Sendable, Hashable, Identifiable {
     var displayName: String?
     var avatarUrl: String?
     var role: String?
+    /// Server role (`serverRole`; people's rows also send it as `role`): owner, admin, member, guest.
+    var serverRole: String?
+    /// The stored channel role (`member` / `admin`).
+    var channelRole: String?
+    /// owner / admin / member / guest, as the server projects it.
+    var effectiveChannelRole: String?
+    /// `server_role`, `channel_role`, `both` or nil.
+    var channelAdminBasis: String?
+    /// The viewer may make / unmake this member a channel admin.
+    var canChangeChannelRole: Bool?
+    /// Joint channels only: the viewer may remove this member.
+    var canRemoveFromChannel: Bool?
 
     var visibleName: String {
         if let displayName, !displayName.isEmpty { return displayName }
@@ -127,7 +151,9 @@ struct ChannelRoster: Sendable, Hashable, Decodable {
     private struct Entry: Decodable {
         var member: ChannelMember
 
-        private enum CodingKeys: String, CodingKey { case id, userId, agentId, name, displayName, avatarUrl, role, channelRole, effectiveChannelRole, type, kind, memberType }
+        private enum CodingKeys: String, CodingKey { case id, userId, agentId, name, displayName, avatarUrl, role, channelRole, effectiveChannelRole, type, kind, memberType
+            case serverRole, channelAdminBasis, canChangeChannelRole, canRemoveFromChannel
+        }
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -142,7 +168,13 @@ struct ChannelRoster: Sendable, Hashable, Decodable {
                 name: c.lenient(.name) ?? "",
                 displayName: c.lenient(.displayName),
                 avatarUrl: c.lenient(.avatarUrl),
-                role: c.lenient(.effectiveChannelRole) ?? c.lenient(.channelRole) ?? c.lenient(.role)
+                role: c.lenient(.effectiveChannelRole) ?? c.lenient(.channelRole) ?? c.lenient(.role),
+                serverRole: c.lenient(.serverRole) ?? c.lenient(.role),
+                channelRole: c.lenient(.channelRole),
+                effectiveChannelRole: c.lenient(.effectiveChannelRole),
+                channelAdminBasis: c.lenient(.channelAdminBasis),
+                canChangeChannelRole: c.lenient(.canChangeChannelRole),
+                canRemoveFromChannel: c.lenient(.canRemoveFromChannel)
             )
         }
     }
@@ -340,10 +372,16 @@ struct ServerMember: Sendable, Hashable, Decodable, Identifiable {
     var role: String?
     var membershipStatus: String?
     var description: String?
+    /// When they joined the server: the member profile sends it (`server_members.joined_at`),
+    /// the member list does not.
+    var joinedAt: String?
+    /// The member profile's agents this person created (server-filtered: not deleted, findable
+    /// by the viewer); nil when the payload has none (the member list).
+    var createdAgents: [AgentProfile]?
 
     var id: String { userId }
 
-    private enum CodingKeys: String, CodingKey { case userId, id, name, displayName, email, avatarUrl, role, membershipStatus, description }
+    private enum CodingKeys: String, CodingKey { case userId, id, name, displayName, email, avatarUrl, role, membershipStatus, description, joinedAt, createdAgents }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -358,6 +396,8 @@ struct ServerMember: Sendable, Hashable, Decodable, Identifiable {
         role = c.lenient(.role)
         membershipStatus = c.lenient(.membershipStatus)
         description = c.lenient(.description)
+        joinedAt = c.timestamp(.joinedAt)
+        createdAgents = c.contains(.createdAgents) ? c.lenientArray(.createdAgents, of: AgentProfile.self) : nil
     }
 }
 

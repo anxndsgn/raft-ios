@@ -462,6 +462,11 @@ final class ChannelListStore {
             channel.createdById = channel.createdById ?? held.createdById
             channel.createdByName = channel.createdByName ?? held.createdByName
             channel.createdAt = channel.createdAt ?? held.createdAt
+            if channel.channelCapabilities == nil {
+                channel.channelCapabilities = held.channelCapabilities
+                channel.channelRole = channel.channelRole ?? held.channelRole
+                channel.channelAdminBasis = channel.channelAdminBasis ?? held.channelAdminBasis
+            }
             channels[index] = channel
         } else {
             // A row the list did not hold and that does not say it is joined is not shown in Home.

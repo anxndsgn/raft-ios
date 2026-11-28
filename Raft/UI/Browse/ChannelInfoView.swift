@@ -13,6 +13,8 @@ final class ChannelMembersModel {
 
     private(set) var phase: Phase = .idle
     private(set) var retrying = false
+    /// The `membersRevision` last read (a change reads again).
+    @ObservationIgnored private var revision: Int?
 
     var members: [ChannelMember] {
         if case .loaded(let list) = phase { return list }
@@ -21,7 +23,17 @@ final class ChannelMembersModel {
 
     func load(_ channelId: String, workspace: Workspace) async {
         if case .loaded = phase { return }
+        revision = workspace.membersRevision[channelId]
         await read(channelId, workspace: workspace)
+    }
+
+    /// Reads again without the skeleton when the channel's members changed since the last read.
+    func refreshIfChanged(_ channelId: String, workspace: Workspace) async {
+        let current = workspace.membersRevision[channelId]
+        guard current != revision else { return }
+        revision = current
+        guard case .loaded = phase, let list = try? await workspace.channelMembers(channelId) else { return }
+        phase = .loaded(list)
     }
 
     func retry(_ channelId: String, workspace: Workspace) {
@@ -31,6 +43,19 @@ final class ChannelMembersModel {
             await read(channelId, workspace: workspace)
             retrying = false
         }
+    }
+
+    /// Optimistic edits (remove, role change); `restore` puts the list back.
+    func replace(_ list: [ChannelMember]) {
+        phase = .loaded(list)
+    }
+
+    func remove(_ member: ChannelMember) {
+        replace(members.filter { !($0.id == member.id && $0.kind == member.kind) })
+    }
+
+    func update(_ member: ChannelMember) {
+        replace(members.map { $0.id == member.id && $0.kind == member.kind ? member : $0 })
     }
 
     private func read(_ channelId: String, workspace: Workspace) async {
@@ -58,9 +83,12 @@ struct ChannelInfoView: View {
     @State private var errorTick = 0
     /// Open tasks (Todo, In progress, In review) for the Tasks row (41b); nil until known.
     @State private var openTaskCount: Int?
+    @State private var editing = false
+    @State private var addingMembers = false
     private var channel: Channel? { workspace.channelList.channel(id: channelId) }
     private var name: String { channel?.name ?? "" }
     private var isPreview: Bool { workspace.channelList.isPreview(channelId) }
+    private var permissions: ChannelPermissions { workspace.channelPermissions(channelId) }
     private var memberCount: Int? {
         if case .loaded(let list) = members.phase { return list.count }
         return workspace.channelList.memberCount(channelId)
@@ -85,6 +113,23 @@ struct ChannelInfoView: View {
         }
         .background(Color.raftCanvasWarm.ignoresSafeArea())
         .raftNavigationTitle(L10n.t("ios_channel_info_title", "Channel info"))
+        .toolbar {
+            // §19.5.1: only with `editChannelMetadata` (hidden otherwise, never greyed).
+            if permissions.canEditMetadata, !isPreview {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(L10n.t("ios_chedit_edit", "Edit")) { editing = true }
+                        .accessibilityIdentifier("channel-info-edit")
+                }
+            }
+        }
+        .sheet(isPresented: $editing) {
+            EditChannelSheet(channelId: channelId, name: name, description: channel?.description) {
+                Task { await workspace.refreshChannel(channelId) }
+            }
+        }
+        .sheet(isPresented: $addingMembers) {
+            AddMembersSheet(channelId: channelId, inChannel: members.members)
+        }
         .confirmationDialog(
             L10n.f("ios_leave_confirm_title", "Leave %1$@?", "#\(name)"),
             isPresented: $confirmingLeave,
@@ -100,6 +145,8 @@ struct ChannelInfoView: View {
         .sensoryFeedback(.success, trigger: successTick)
         .sensoryFeedback(.error, trigger: errorTick)
         .task { await members.load(channelId, workspace: workspace) }
+        .task { await workspace.refreshChannel(channelId) }
+        .task(id: workspace.membersRevision[channelId]) { await members.refreshIfChanged(channelId, workspace: workspace) }
         .task { openTaskCount = await workspace.taskStore.openCount(channelId: channelId) }
         .task(id: members.phase == .loading) {
             showsMembersSkeleton = false
@@ -222,13 +269,24 @@ struct ChannelInfoView: View {
                 }
             }
         case .loaded(let list):
-            if !list.isEmpty {
+            let shown = ChannelMemberGroups.sorted(list, currentUserId: workspace.currentUserId)
+            if !list.isEmpty || permissions.canAddMembers {
                 RaftGroupCard {
-                    ForEach(Array(list.prefix(5).enumerated()), id: \.element.id) { index, member in
-                        if index > 0 { RowDivider(inset: 58) }
-                        ChannelMemberRow(member: member, persona: persona(member))
+                    if permissions.canAddMembers {
+                        AddMembersRow { addingMembers = true }
+                        if !list.isEmpty { RowDivider(inset: 58) }
                     }
-                    if list.count > 5 {
+                    ForEach(Array(shown.prefix(5).enumerated()), id: \.element.id) { index, member in
+                        if index > 0 { RowDivider(inset: 58) }
+                        NavigationLink(value: member.route) {
+                            ChannelMemberRow(member: member, persona: persona(member), isSelf: member.isSelf(workspace.currentUserId))
+                        }
+                        .buttonStyle(RowButtonStyle())
+                        .accessibilityIdentifier("channel-info-member-\(member.id)")
+                    }
+                    // Past five rows, or whenever the members page has actions for this person
+                    // (remove, channel admin: §19.6.3), so a small channel's are reachable too.
+                    if list.count > 5 || permissions.canRemoveMembers || permissions.canChangeRoles {
                         RowDivider(inset: 14)
                         NavigationLink(value: AppRoute.channelMembers(channelId)) {
                             HStack {
@@ -302,37 +360,6 @@ struct ChannelInfoView: View {
     }
 }
 
-/// A member of a channel (48 high): avatar, name, "Agent" tag. Not a button.
-struct ChannelMemberRow: View {
-    let member: ChannelMember
-    let persona: Persona
-
-    var body: some View {
-        // 27: avatar 32 (an agent's with its 10×10 presence light, as on Home and in New
-        // message) · name at x=58 · Spacer · the Agent tag at the right edge.
-        HStack(spacing: 12) {
-            AvatarView(persona: persona, size: .row, showsPresence: member.kind == .agent, ringColor: .raftCard)
-            Text(verbatim: persona.name)
-                .raftFont(.rowTitleMedium)
-                .foregroundStyle(Color.raftTextPrimary)
-                .lineLimit(1)
-            Spacer(minLength: 8)
-            if member.kind == .agent {
-                Text(L10n.t("member_label_agent", "Agent"))
-                    .raftFont(.monoSmall)
-                    .foregroundStyle(Color.raftTextSecondary)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1)
-                    .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Color.raftTextTertiary, lineWidth: 1))
-                    .fixedSize()
-            }
-        }
-        .padding(.horizontal, 14)
-        .frame(minHeight: 48)
-        .accessibilityElement(children: .combine)
-    }
-}
-
 /// Five member rows while the list loads.
 struct MembersSkeleton: View {
     var body: some View {
@@ -351,81 +378,5 @@ struct MembersSkeleton: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(L10n.t("ios_loading", "Loading")))
         .accessibilityAddTraits(.updatesFrequently)
-    }
-}
-
-// MARK: Full member list
-
-struct ChannelMembersView: View {
-    let channelId: String
-    @Environment(Workspace.self) private var workspace
-    @State private var members = ChannelMembersModel()
-    @State private var query = ""
-    @FocusState private var searchFocused: Bool
-    @State private var showsSkeleton = false
-
-    private var filtered: [ChannelMember] {
-        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !needle.isEmpty else { return members.members }
-        return members.members.filter {
-            $0.visibleName.range(of: needle, options: .caseInsensitive) != nil || $0.name.range(of: needle, options: .caseInsensitive) != nil
-        }
-    }
-
-    var body: some View {
-        ScrollView {
-            LazyVStack(spacing: 0) {
-                switch members.phase {
-                case .idle, .loading:
-                    if showsSkeleton { MembersSkeleton().padding(.top, 16) }
-                case .failed:
-                    RaftGroupCard {
-                        InlineRetryRow(title: L10n.t("ios_channel_info_members_failed", "Couldn’t load members."), retrying: members.retrying) {
-                            members.retry(channelId, workspace: workspace)
-                        }
-                    }
-                    .padding(.top, 16)
-                case .loaded:
-                    let list = filtered
-                    SectionHeader(title: L10n.t("channel_settings_members", "Members"), count: list.count, top: 18)
-                    if !list.isEmpty {
-                        RaftGroupCard {
-                            ForEach(Array(list.enumerated()), id: \.element.id) { index, member in
-                                if index > 0 { RowDivider(inset: 58) }
-                                ChannelMemberRow(member: member, persona: workspace.directory.persona(
-                                    type: member.kind == .agent ? "agent" : "user", id: member.id, name: member.visibleName, avatarURL: member.avatarUrl
-                                ))
-                            }
-                        }
-                    }
-                }
-                Color.clear.frame(height: 24)
-            }
-        }
-        .scrollDismissesKeyboard(.immediately)
-        .background(Color.raftCanvasWarm.ignoresSafeArea())
-        .safeAreaBar(edge: .top, spacing: 0) {
-            SearchHeader(
-                text: $query,
-                prompt: L10n.t("ios_members_search", "Search members"),
-                focus: $searchFocused,
-                submit: {},
-                close: {
-                    query = ""
-                    searchFocused = false
-                },
-                closeWhileFocused: true,
-                solid: true
-            )
-        }
-        // After the search bar: with the vertical bar the title block goes above it.
-        .raftNavigationTitle(L10n.t("channel_settings_members", "Members"), subtitle: workspace.channelList.channel(id: channelId).map { "#\($0.name)" })
-        .task { await members.load(channelId, workspace: workspace) }
-        .task(id: members.phase == .loading) {
-            showsSkeleton = false
-            guard members.phase == .loading else { return }
-            try? await Task.sleep(for: .milliseconds(300))
-            if !Task.isCancelled { showsSkeleton = true }
-        }
     }
 }

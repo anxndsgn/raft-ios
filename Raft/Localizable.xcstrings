@@ -7287,6 +7287,1014 @@
         }
       }
     },
+    "ios_chedit_archived_can" : {
+      "comment" : "gen-strings: Raft/Core/API/Models/ChannelManagementModels.swift:294",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unarchive it to keep its history, or choose a different name."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消归档可保留其历史记录，或者改用其他名称。"
+          }
+        }
+      }
+    },
+    "ios_chedit_archived_cannot" : {
+      "comment" : "gen-strings: Raft/Core/API/Models/ChannelManagementModels.swift:295",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pick a different name, or ask an admin to unarchive it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请改用其他名称，或请管理员取消归档。"
+          }
+        }
+      }
+    },
+    "ios_chedit_archived_held" : {
+      "comment" : "gen-strings: Raft/Core/API/Models/ChannelManagementModels.swift:292",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The name #%1$@ is held by an archived channel."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名称 #%1$@ 已被一个已归档的频道占用。"
+          }
+        }
+      }
+    },
+    "ios_chedit_archived_message" : {
+      "comment" : "gen-strings: Raft/UI/Browse/EditChannelSheet.swift:112, Raft/UI/Browse/AddMembersSheet.swift:131",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your changes weren’t saved. Ask an admin to unarchive #%1$@ first."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "修改未保存。请先让管理员取消归档 #%1$@。"
+          }
+        }
+      }
+    },
+    "ios_chedit_archived_title" : {
+      "comment" : "gen-strings: Raft/UI/Browse/EditChannelSheet.swift:104, Raft/UI/Browse/AddMembersSheet.swift:123",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This channel is archived"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "频道已归档"
+          }
+        }
+      }
+    },
+    "ios_chedit_counter_a11y" : {
+      "comment" : "gen-strings: Raft/UI/Browse/EditChannelSheet.swift:222",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$d of %2$d characters"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$d 个字符，最多 %2$d 个"
+          }
+        }
+      }
+    },
+    "ios_chedit_description" : {
+      "comment" : "gen-strings: Raft/UI/Browse/EditChannelSheet.swift:189, Raft/UI/Browse/EditChannelSheet.swift:199",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Description"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "描述"
+          }
+        }
+      }
+    },
+    "ios_chedit_description_too_long" : {
+      "comment" : "gen-strings: Raft/Core/API/Models/ChannelManagementModels.swift:308",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Description must be at most 500 characters"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "描述最多 500 个字符"
+          }
+        }
+      }
+    },
+    "ios_chedit_edit" : {
+      "comment" : "gen-strings: Raft/UI/Browse/ChannelInfoView.swift:120",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑"
+          }
+        }
+      }
+    },
+    "ios_chedit_failed" : {
+      "comment" : "gen-strings: Raft/UI/Browse/EditChannelSheet.swift:283",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t save changes. Try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法保存修改，请重试。"
+          }
+        }
+      }
+    },
+    "ios_chedit_forbidden" : {
+      "comment" : "gen-strings: Raft/UI/Browse/EditChannelSheet.swift:277",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You no longer have permission to edit this channel."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你已没有编辑此频道的权限。"
+          }
+        }
+      }
+    },
+    "ios_chedit_name" : {
+      "comment" : "gen-strings: Raft/UI/Browse/EditChannelSheet.swift:139",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名称"
+          }
+        }
+      }
+    },
+    "ios_chedit_name_a11y" : {
+      "comment" : "gen-strings: Raft/UI/Browse/EditChannelSheet.swift:157",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Channel name"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "频道名称"
+          }
+        }
+      }
+    },
+    "ios_chedit_name_hint" : {
+      "comment" : "gen-strings: Raft/UI/Browse/EditChannelSheet.swift:170",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Letters, numbers, - and _"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "字母、数字、- 和 _"
+          }
+        }
+      }
+    },
+    "ios_chedit_name_pattern" : {
+      "comment" : "gen-strings: Raft/Core/API/Models/ChannelManagementModels.swift:194",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start with a letter, then use letters, numbers, - or _"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "须以字母开头，只能包含字母、数字、- 和 _"
+          }
+        }
+      }
+    },
+    "ios_chedit_name_required" : {
+      "comment" : "gen-strings: Raft/Core/API/Models/ChannelManagementModels.swift:192",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Channel name is required"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请填写频道名称"
+          }
+        }
+      }
+    },
+    "ios_chedit_name_taken" : {
+      "comment" : "gen-strings: Raft/Core/API/Models/ChannelManagementModels.swift:290",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "#%1$@ is already taken. Try another name."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "#%1$@ 已被使用，请换一个名称。"
+          }
+        }
+      }
+    },
+    "ios_chedit_name_too_long" : {
+      "comment" : "gen-strings: Raft/Core/API/Models/ChannelManagementModels.swift:193",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Channel name must be at most 32 characters"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "频道名称最多 32 个字符"
+          }
+        }
+      }
+    },
+    "ios_chedit_save" : {
+      "comment" : "gen-strings: Raft/UI/Browse/EditChannelSheet.swift:72, Raft/UI/Browse/EditChannelSheet.swift:79",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存"
+          }
+        }
+      }
+    },
+    "ios_chedit_saved" : {
+      "comment" : "gen-strings: Raft/UI/Browse/EditChannelSheet.swift:252",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changes saved"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保存"
+          }
+        }
+      }
+    },
+    "ios_chedit_saving" : {
+      "comment" : "gen-strings: Raft/UI/Browse/EditChannelSheet.swift:79",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saving…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存中…"
+          }
+        }
+      }
+    },
+    "ios_chedit_title" : {
+      "comment" : "gen-strings: Raft/UI/Browse/EditChannelSheet.swift:83",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit channel"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑频道"
+          }
+        }
+      }
+    },
+    "ios_chmem_add_failed" : {
+      "comment" : "gen-strings: Raft/UI/Browse/AddMembersSheet.swift:268",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t add members. Try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法添加成员，请重试。"
+          }
+        }
+      }
+    },
+    "ios_chmem_add_many" : {
+      "comment" : "gen-strings: Raft/Core/API/Models/ChannelManagementModels.swift:454",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add %1$d members"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加 %1$d 位成员"
+          }
+        }
+      }
+    },
+    "ios_chmem_add_one" : {
+      "comment" : "gen-strings: Raft/Core/API/Models/ChannelManagementModels.swift:453",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add 1 member"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加 1 位成员"
+          }
+        }
+      }
+    },
+    "ios_chmem_add_search" : {
+      "comment" : "gen-strings: Raft/UI/Browse/AddMembersSheet.swift:80",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search people and Agents"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索成员和 Agent"
+          }
+        }
+      }
+    },
+    "ios_chmem_add_title" : {
+      "comment" : "gen-strings: Raft/Core/API/Models/ChannelManagementModels.swift:452, Raft/UI/Browse/ChannelMembersView.swift:143, Raft/UI/Browse/AddMembersSheet.swift:113",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add members"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加成员"
+          }
+        }
+      }
+    },
+    "ios_chmem_added_all" : {
+      "comment" : "gen-strings: Raft/Core/API/Models/ChannelManagementModels.swift:374",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added %1$d members to #%2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已将 %1$d 位成员添加到 #%2$@"
+          }
+        }
+      }
+    },
+    "ios_chmem_added_all_one" : {
+      "comment" : "gen-strings: Raft/Core/API/Models/ChannelManagementModels.swift:372",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added 1 member to #%1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已将 1 位成员添加到 #%1$@"
+          }
+        }
+      }
+    },
+    "ios_chmem_added_none" : {
+      "comment" : "gen-strings: Raft/Core/API/Models/ChannelManagementModels.swift:378",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t add the selected members."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法添加所选成员。"
+          }
+        }
+      }
+    },
+    "ios_chmem_added_some" : {
+      "comment" : "gen-strings: Raft/Core/API/Models/ChannelManagementModels.swift:376",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added %1$d of %2$d. Some members couldn’t be added."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已添加 %1$d 位（共 %2$d 位），部分成员未能添加。"
+          }
+        }
+      }
+    },
+    "ios_chmem_agents" : {
+      "comment" : "gen-strings: Raft/UI/Browse/ChannelMembersView.swift:289, Raft/UI/Browse/AddMembersSheet.swift:68",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agents"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent"
+          }
+        }
+      }
+    },
+    "ios_chmem_all_added" : {
+      "comment" : "gen-strings: Raft/UI/Browse/AddMembersSheet.swift:50",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Everyone’s already in this channel"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有人都已在此频道"
+          }
+        }
+      }
+    },
+    "ios_chmem_deselect_a11y" : {
+      "comment" : "gen-strings: Raft/UI/Browse/AddMembersSheet.swift:168",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deselect %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消选择 %1$@"
+          }
+        }
+      }
+    },
+    "ios_chmem_in_channel" : {
+      "comment" : "gen-strings: Raft/UI/Browse/AddMembersSheet.swift:202, Raft/UI/Browse/AddMembersSheet.swift:217",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In channel"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已在频道中"
+          }
+        }
+      }
+    },
+    "ios_chmem_make_admin" : {
+      "comment" : "gen-strings: Raft/UI/Browse/ChannelMembersView.swift:346",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Make channel admin"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设为频道管理员"
+          }
+        }
+      }
+    },
+    "ios_chmem_make_admin_a11y" : {
+      "comment" : "gen-strings: Raft/UI/Browse/ChannelMembersView.swift:376",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Make %1$@ a channel admin"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将 %1$@ 设为频道管理员"
+          }
+        }
+      }
+    },
+    "ios_chmem_no_longer_admin" : {
+      "comment" : "gen-strings: Raft/UI/Browse/ChannelMembersView.swift:425",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ is no longer a channel admin"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 已不再是频道管理员"
+          }
+        }
+      }
+    },
+    "ios_chmem_no_match" : {
+      "comment" : "gen-strings: Raft/UI/Browse/ChannelMembersView.swift:268, Raft/UI/Browse/AddMembersSheet.swift:56",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No members match “%1$@”"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有与“%1$@”匹配的成员"
+          }
+        }
+      }
+    },
+    "ios_chmem_now_admin" : {
+      "comment" : "gen-strings: Raft/UI/Browse/ChannelMembersView.swift:424",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ is now a channel admin"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 已设为频道管理员"
+          }
+        }
+      }
+    },
+    "ios_chmem_people" : {
+      "comment" : "gen-strings: Raft/UI/Browse/ChannelMembersView.swift:282, Raft/UI/Browse/AddMembersSheet.swift:64",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "People"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "人员"
+          }
+        }
+      }
+    },
+    "ios_chmem_protected_message" : {
+      "comment" : "gen-strings: Raft/UI/Browse/ChannelMembersView.swift:227",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ is a server owner or admin. Change their server role in server settings first."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 是服务器所有者或管理员，请先在服务器设置中修改其服务器角色。"
+          }
+        }
+      }
+    },
+    "ios_chmem_protected_title" : {
+      "comment" : "gen-strings: Raft/UI/Browse/ChannelMembersView.swift:221",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can’t change a server admin’s role"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法更改服务器管理员的角色"
+          }
+        }
+      }
+    },
+    "ios_chmem_remove_a11y" : {
+      "comment" : "gen-strings: Raft/UI/Browse/ChannelMembersView.swift:380",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除 %1$@"
+          }
+        }
+      }
+    },
+    "ios_chmem_remove_admin" : {
+      "comment" : "gen-strings: Raft/UI/Browse/ChannelMembersView.swift:342",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove channel admin"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消频道管理员"
+          }
+        }
+      }
+    },
+    "ios_chmem_remove_admin_a11y" : {
+      "comment" : "gen-strings: Raft/UI/Browse/ChannelMembersView.swift:374",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove %1$@ as channel admin"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消 %1$@ 的频道管理员"
+          }
+        }
+      }
+    },
+    "ios_chmem_remove_confirm" : {
+      "comment" : "gen-strings: Raft/UI/Browse/ChannelMembersView.swift:213",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除"
+          }
+        }
+      }
+    },
+    "ios_chmem_remove_failed" : {
+      "comment" : "gen-strings: Raft/UI/Browse/ChannelMembersView.swift:411",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t remove %1$@. Try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法移除 %1$@，请重试。"
+          }
+        }
+      }
+    },
+    "ios_chmem_remove_from_channel" : {
+      "comment" : "gen-strings: Raft/UI/Browse/ChannelMembersView.swift:354",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove from channel"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从频道移除"
+          }
+        }
+      }
+    },
+    "ios_chmem_remove_private" : {
+      "comment" : "gen-strings: Raft/UI/Browse/ChannelMembersView.swift:217",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "They’ll need to be added again to rejoin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要重新添加才能回到此频道。"
+          }
+        }
+      }
+    },
+    "ios_chmem_remove_public" : {
+      "comment" : "gen-strings: Raft/UI/Browse/ChannelMembersView.swift:218",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "They can rejoin from Browse channels anytime."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对方之后可以随时从“浏览频道”重新加入。"
+          }
+        }
+      }
+    },
+    "ios_chmem_remove_short" : {
+      "comment" : "gen-strings: Raft/UI/Browse/ChannelMembersView.swift:362",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除"
+          }
+        }
+      }
+    },
+    "ios_chmem_remove_title" : {
+      "comment" : "gen-strings: Raft/UI/Browse/ChannelMembersView.swift:208",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove %1$@ from #%2$@?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将 %1$@ 移出 #%2$@？"
+          }
+        }
+      }
+    },
+    "ios_chmem_role_failed" : {
+      "comment" : "gen-strings: Raft/UI/Browse/ChannelMembersView.swift:436",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t update this member’s channel role. Try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法更新该成员的频道角色，请重试。"
+          }
+        }
+      }
+    },
+    "ios_chmem_role_forbidden" : {
+      "comment" : "gen-strings: Raft/UI/Browse/ChannelMembersView.swift:433",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You no longer have permission to change roles."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你已没有修改角色的权限。"
+          }
+        }
+      }
+    },
+    "ios_chmem_view_profile" : {
+      "comment" : "gen-strings: Raft/UI/Browse/ChannelMembersView.swift:330, Raft/UI/Browse/ChannelMembersView.swift:367",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View profile"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看资料"
+          }
+        }
+      }
+    },
     "ios_common_done" : {
       "comment" : "gen-strings: Raft/UI/Tasks/TaskEmptyStates.swift:57, Raft/UI/Tasks/Page/AssigneePicker.swift:115",
       "extractionState" : "manual",
@@ -8793,6 +9801,150 @@
         }
       }
     },
+    "ios_mprof_created_agents" : {
+      "comment" : "gen-strings: Raft/UI/Browse/MemberProfileView.swift:232",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Created Agents"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "创建的 Agent"
+          }
+        }
+      }
+    },
+    "ios_mprof_email" : {
+      "comment" : "gen-strings: Raft/UI/Browse/MemberProfileView.swift:382",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Email"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "邮箱"
+          }
+        }
+      }
+    },
+    "ios_mprof_email_copied" : {
+      "comment" : "gen-strings: Raft/UI/Browse/MemberProfileView.swift:380",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Email copied"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已复制邮箱"
+          }
+        }
+      }
+    },
+    "ios_mprof_gone" : {
+      "comment" : "gen-strings: Raft/UI/Browse/MemberProfileView.swift:289, Raft/UI/Browse/MemberProfileView.swift:322",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No longer on this server"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已不在此服务器"
+          }
+        }
+      }
+    },
+    "ios_mprof_joined" : {
+      "comment" : "gen-strings: Raft/UI/Browse/MemberProfileView.swift:390",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Joined"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入时间"
+          }
+        }
+      }
+    },
+    "ios_mprof_load_failed" : {
+      "comment" : "gen-strings: Raft/UI/Browse/MemberProfileView.swift:214",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load profile. Try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法加载资料，请重试。"
+          }
+        }
+      }
+    },
+    "ios_mprof_message" : {
+      "comment" : "gen-strings: Raft/UI/Browse/ChannelMembersView.swift:334, Raft/UI/Browse/ChannelMembersView.swift:370, Raft/UI/Browse/MemberProfileView.swift:155",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Message"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发消息"
+          }
+        }
+      }
+    },
+    "ios_mprof_open_hint" : {
+      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:491",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens profile"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开资料"
+          }
+        }
+      }
+    },
     "ios_new_message_hint" : {
       "comment" : "gen-strings: Raft/UI/Search/NewMessageSheet.swift:106",
       "extractionState" : "manual",
@@ -9269,6 +10421,96 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "轻点两下以重试"
+          }
+        }
+      }
+    },
+    "ios_role_admin" : {
+      "comment" : "gen-strings: Raft/Core/API/Models/ChannelManagementModels.swift:81, Raft/UI/Browse/MemberProfileView.swift:19",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Admin"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管理员"
+          }
+        }
+      }
+    },
+    "ios_role_channel_admin" : {
+      "comment" : "gen-strings: Raft/Core/API/Models/ChannelManagementModels.swift:82",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Channel admin"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "频道管理员"
+          }
+        }
+      }
+    },
+    "ios_role_guest" : {
+      "comment" : "gen-strings: Raft/Core/API/Models/ChannelManagementModels.swift:83, Raft/UI/Browse/MemberProfileView.swift:21",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guest"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "访客"
+          }
+        }
+      }
+    },
+    "ios_role_member" : {
+      "comment" : "gen-strings: Raft/UI/Browse/MemberProfileView.swift:20",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Member"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "成员"
+          }
+        }
+      }
+    },
+    "ios_role_owner" : {
+      "comment" : "gen-strings: Raft/Core/API/Models/ChannelManagementModels.swift:80, Raft/UI/Browse/MemberProfileView.swift:18",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Owner"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有者"
           }
         }
       }

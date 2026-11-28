@@ -116,6 +116,8 @@ enum AvatarSize {
     case mini
     /// 44: the DM header (33a), corner 6, not scaled with Dynamic Type (the bar is laid out on it).
     case header
+    /// 72: a person's profile (§19.2), corner 12, initials SG 700 26, not scaled.
+    case profile
 
     var side: CGFloat {
         switch self {
@@ -127,6 +129,7 @@ enum AvatarSize {
         case .row: 32
         case .mini: 24
         case .header: 44
+        case .profile: 72
         }
     }
 
@@ -140,16 +143,23 @@ enum AvatarSize {
         case .row: 12
         case .mini: 10
         case .header: 18
+        case .profile: 26
         }
     }
 
-    var cornerRadius: CGFloat { self == .header ? 6 : 4 }
+    var cornerRadius: CGFloat {
+        switch self {
+        case .header: 6
+        case .profile: 12
+        default: 4
+        }
+    }
 
     /// The largest Dynamic Type scale of the side. List tiles (row, compact) stop at 44
     /// (大字号补充 B.1); the rest at 1.6×; the header does not scale.
     var maxScale: CGFloat {
         switch self {
-        case .header: 1
+        case .header, .profile: 1
         case .row, .compact: 44 / side
         default: 1.6
         }

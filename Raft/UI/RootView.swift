@@ -146,6 +146,8 @@ struct RouteView: View {
             ChannelInfoView(channelId: channelId)
         case .channelMembers(let channelId):
             ChannelMembersView(channelId: channelId)
+        case .memberProfile(let userId, let name):
+            MemberProfileView(userId: userId, nameHint: name)
         case .messageSearch:
             MessageSearchDestination()
         case .task(let ref):
