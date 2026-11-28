@@ -79,12 +79,12 @@ struct AgentUsageFiguresTests {
         #expect(figures.days.count == 7)
         #expect(figures.days.first?.key == "2026-11-22")
         #expect(figures.days.last?.partial == true)
-        #expect(figures.headline == 320 * 6 + 160)
+        #expect(figures.headline == Int64(320 * 6 + 160))
         #expect(figures.change == 1.0)
         #expect(figures.counts.turns == 14)
         #expect(!figures.isEmpty)
         let withCache = AgentUsageFigures(report: report(body(rows: rows)), range: .week, selectedKey: nil, includeCacheReads: true, now: now)
-        #expect(withCache.headline == (320 + 1000) * 6 + 1160)
+        #expect(withCache.headline == Int64((320 + 1000) * 6 + 1160))
     }
 
     @Test func noComparisonWithoutABase() {
