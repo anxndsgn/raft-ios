@@ -448,6 +448,44 @@ private final class BarPicture {
     }
 }
 
+/// Where the bar is on screen, for the More menu (§16.2) that grows out of it.
+@MainActor
+enum TabBarGeometry {
+    /// The bar's glass capsule in window coordinates; nil while the bar is hidden.
+    static func capsule(in tbc: UITabBarController) -> CGRect? {
+        guard !tbc.isTabBarHidden, let window = tbc.view.window else { return nil }
+        let views = BarVisual.views(in: tbc)
+        guard let rect = BarVisual.capsule(of: views, in: window), rect.width > 0, rect.height > 0 else { return nil }
+        return rect
+    }
+
+    /// The last of `slots` equal slots along the capsule (More): its right end on the bottom
+    /// bar, its bottom on the vertical one.
+    static func lastSlotRect(in tbc: UITabBarController, slots: Int) -> CGRect? {
+        guard let capsule = capsule(in: tbc) else { return nil }
+        let count = CGFloat(max(slots, 1))
+        if capsule.height > capsule.width {
+            let height = capsule.height / count
+            return CGRect(x: capsule.minX, y: capsule.maxY - height, width: capsule.width, height: height)
+        }
+        let width = capsule.width / count
+        return CGRect(x: capsule.maxX - width, y: capsule.minY, width: width, height: capsule.height)
+    }
+
+    /// The views that draw the bar (its press and drag recognizers live there).
+    static func barViews(in tbc: UITabBarController) -> [UIView] {
+        BarVisual.views(in: tbc)
+    }
+
+    /// Hides the bar's own drawing while the menu (which takes its place) is open.
+    static func setContentHidden(_ hidden: Bool, in tbc: UITabBarController) {
+        for view in BarVisual.views(in: tbc) {
+            view.alpha = hidden ? 0 : 1
+            view.accessibilityElementsHidden = hidden
+        }
+    }
+}
+
 /// The views that draw the tab bar, and moving them.
 @MainActor
 private enum BarVisual {

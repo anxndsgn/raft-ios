@@ -386,24 +386,77 @@ extension KeyedDecodingContainer {
     }
 }
 
-/// An agent row of `GET agents` (server `routes/agents.ts` `buildAgentListItems`): only the fields
-/// the app shows. `avatarUrl` is `pixel:<key>` for the built-in pixel faces.
+/// An agent row of `GET agents` / `GET agents/{id}` (server `routes/agents.ts`
+/// `buildAgentListItems`): only the fields the app shows. `avatarUrl` is `pixel:<key>` for the
+/// built-in pixel faces.
 struct AgentProfile: Sendable, Hashable, Decodable, Identifiable {
     var id: String
     var name: String
     var displayName: String?
     var avatarUrl: String?
-    /// Runtime id (`claude`, `codex`, ...).
+    /// Runtime id (`claude`, `codex`, ..., `external`).
     var runtime: String?
-    /// `online`, `working`, `thinking`, `offline`, ... (orchestrator activity).
+    /// `online`, `working`, `thinking`, `error`, `offline` (orchestrator activity).
     var activity: String?
+    /// Lifecycle: `active`, `inactive`, `stopped`.
     var status: String?
     /// Set on a deleted agent: `GET agents` still lists them (status `inactive`).
     var deletedAt: String?
+    /// What it is doing (free text, "Replying in #research").
+    var activityDetail: String?
+    /// `machine_disconnected` when its computer dropped, ...
+    var activityDetailKind: String?
+    var activityKind: String?
+    /// When the activity last changed, when the server says so.
+    var activityUpdatedAt: String?
+    /// Shown under the name on its page (null for guests).
+    var description: String?
+    var model: String?
+    var machineId: String?
+    var computerId: String?
+    var computerName: String?
+    var computerHostname: String?
+    /// `runtimeProfile.current.machineName`.
+    var runtimeMachineName: String?
+    /// `user` or `agent`.
+    var creatorType: String?
+    var creatorId: String?
+    /// External agents: the last time its credential was used.
+    var lastSeenAt: String?
+    var external: Bool?
 
-    private enum CodingKeys: String, CodingKey { case id, name, displayName, avatarUrl, runtime, activity, status, deletedAt }
+    private enum CodingKeys: String, CodingKey {
+        case id, name, displayName, avatarUrl, runtime, activity, status, deletedAt
+        case activityDetail, activityDetailKind, activityKind, activityUpdatedAt, activityChangedAt
+        case description, model, machineId, computerId, computerName, computerHostname, runtimeProfile
+        case creatorType, creatorId, lastSeenAt, external
+    }
 
-    init(id: String, name: String, displayName: String? = nil, avatarUrl: String? = nil, runtime: String? = nil, activity: String? = nil, status: String? = nil, deletedAt: String? = nil) {
+    init(
+        id: String,
+        name: String,
+        displayName: String? = nil,
+        avatarUrl: String? = nil,
+        runtime: String? = nil,
+        activity: String? = nil,
+        status: String? = nil,
+        deletedAt: String? = nil,
+        activityDetail: String? = nil,
+        activityDetailKind: String? = nil,
+        activityKind: String? = nil,
+        activityUpdatedAt: String? = nil,
+        description: String? = nil,
+        model: String? = nil,
+        machineId: String? = nil,
+        computerId: String? = nil,
+        computerName: String? = nil,
+        computerHostname: String? = nil,
+        runtimeMachineName: String? = nil,
+        creatorType: String? = nil,
+        creatorId: String? = nil,
+        lastSeenAt: String? = nil,
+        external: Bool? = nil
+    ) {
         self.id = id
         self.name = name
         self.displayName = displayName
@@ -412,6 +465,21 @@ struct AgentProfile: Sendable, Hashable, Decodable, Identifiable {
         self.activity = activity
         self.status = status
         self.deletedAt = deletedAt
+        self.activityDetail = activityDetail
+        self.activityDetailKind = activityDetailKind
+        self.activityKind = activityKind
+        self.activityUpdatedAt = activityUpdatedAt
+        self.description = description
+        self.model = model
+        self.machineId = machineId
+        self.computerId = computerId
+        self.computerName = computerName
+        self.computerHostname = computerHostname
+        self.runtimeMachineName = runtimeMachineName
+        self.creatorType = creatorType
+        self.creatorId = creatorId
+        self.lastSeenAt = lastSeenAt
+        self.external = external
     }
 
     init(from decoder: Decoder) throws {
@@ -424,7 +492,30 @@ struct AgentProfile: Sendable, Hashable, Decodable, Identifiable {
         activity = c.lenient(.activity)
         status = c.lenient(.status)
         deletedAt = c.lenient(.deletedAt)
+        activityDetail = c.lenient(.activityDetail)
+        activityDetailKind = c.lenient(.activityDetailKind)
+        activityKind = c.lenient(.activityKind)
+        activityUpdatedAt = c.timestamp(.activityUpdatedAt) ?? c.timestamp(.activityChangedAt)
+        description = c.lenient(.description)
+        model = c.lenient(.model)
+        machineId = c.lenient(.machineId)
+        computerId = c.lenient(.computerId)
+        computerName = c.lenient(.computerName)
+        computerHostname = c.lenient(.computerHostname)
+        let profile = c.lenient(.runtimeProfile, as: JSONValue.self)
+        runtimeMachineName = profile?["current"]?["machineName"]?.stringValue
+        if machineId == nil { machineId = profile?["current"]?["machineId"]?.stringValue }
+        creatorType = c.lenient(.creatorType)
+        creatorId = c.lenient(.creatorId)
+        lastSeenAt = c.timestamp(.lastSeenAt)
+        external = c.lenient(.external)
     }
+
+    /// An external agent (`runtime == "external"`, or the payload says so).
+    var isExternal: Bool { external == true || runtime == "external" }
+
+    /// `@name`.
+    var handle: String { "@\(name)" }
 
     /// Deleted (kept in `GET agents` for old messages): not someone to message or mention.
     var isDeleted: Bool { !(deletedAt ?? "").isEmpty || status == "deleted" }

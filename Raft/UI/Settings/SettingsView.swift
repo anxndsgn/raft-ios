@@ -211,6 +211,19 @@ struct SettingsView: View {
             RaftGroupCard {
                 MessageTextSizeCard()
             }
+            RaftGroupCard {
+                Button {
+                    model.push(.tabBarSettings)
+                } label: {
+                    SettingsRowLabel(
+                        systemImage: "dock.rectangle",
+                        title: L10n.t("ios_settings_tab_bar", "Tab bar")
+                    )
+                }
+                .buttonStyle(RowButtonStyle())
+                .accessibilityIdentifier("settings-tab-bar")
+            }
+            .padding(.top, 12)
         }
     }
 

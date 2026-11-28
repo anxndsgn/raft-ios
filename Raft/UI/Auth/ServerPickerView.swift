@@ -101,7 +101,7 @@ struct ServerPickerView: View {
                 .foregroundStyle(Color.raftTextSecondary)
                 .multilineTextAlignment(.center)
                 .padding(.bottom, 20)
-            PrimaryButton(title: L10n.t("ios_open_web", "Open Raft on the web"), systemImage: "safari") {
+            PrimaryButton(title: L10n.t("ios_open_web", "Open on the web"), systemImage: "safari") {
                 safariURL = model.environment.webURL
             }
             .accessibilityIdentifier("open-web")

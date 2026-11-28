@@ -36,6 +36,8 @@ final class Workspace {
     /// Tasks (§15): cache, lists, writes, permissions. (`tasks` below is the workspace's own
     /// background work.)
     let taskStore: TaskStore
+    /// The Agents page and agent pages (§16).
+    let agents: AgentsStore
     @ObservationIgnored let attachments: AttachmentStore
     private(set) var connection: RealtimeStatus = .idle {
         didSet {
@@ -80,6 +82,7 @@ final class Workspace {
         homeExtras = HomeExtrasStore(api: api, serverId: serverId, preferences: preferences, saved: saved)
         attachments = AttachmentStore(api: api)
         taskStore = TaskStore(api: api, serverId: serverId, currentUserId: currentUserId, preferences: preferences, channelList: channelList)
+        agents = AgentsStore(api: api, serverId: serverId, currentUserId: currentUserId, preferences: preferences)
     }
 
     var isConnected: Bool {
@@ -142,6 +145,7 @@ final class Workspace {
         if case .reconnecting = connection { await realtime?.reconnectNow() }
         channelList.scheduleUnreadRefresh()
         activity.scheduleRefresh()
+        if agents.phase == .loaded { await agents.refreshIfStale() }
     }
 
     // MARK: Stores
@@ -355,6 +359,10 @@ final class Workspace {
             if (eventServerId == nil || eventServerId == serverId) && (userId == nil || userId == currentUserId) {
                 onMembershipChange?()
             }
+        case .other(let name, let args):
+            let payload = args.first ?? .null
+            if let eventServerId = payload["serverId"]?.stringValue, eventServerId != serverId { return }
+            agents.handle(name: name, payload: payload)
         default:
             break
         }
@@ -401,5 +409,6 @@ final class Workspace {
             await store.catchUp()
         }
         await taskStore.refreshLoaded()
+        if agents.phase == .loaded { await agents.load() }
     }
 }

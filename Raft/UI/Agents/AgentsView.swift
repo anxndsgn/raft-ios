@@ -1,0 +1,378 @@
+import SwiftUI
+
+// MARK: 50 Agents (§16.3)
+
+/// The server's agents in three groups (Working, Online, Offline), each row showing what the
+/// agent is doing and where it runs. A tap opens the agent (51); a long press offers Message,
+/// Interrupt turn and Stop / Start.
+struct AgentsView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(Workspace.self) private var workspace
+    @State private var showsSkeleton = false
+    @State private var request: AgentControlRequest?
+    @State private var webURL: URL?
+
+    private var store: AgentsStore { workspace.agents }
+    private var showsBanner: Bool { workspace.isOffline || store.refreshFailed }
+
+    var body: some View {
+        ScrollView {
+            content
+        }
+        .scrollContentBackground(.hidden)
+        .background(Color.raftCanvasWarm.ignoresSafeArea())
+        .raftNavigationTitle(L10n.t("ios_tab_agents", "Agents"))
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if showsBanner, store.phase == .loaded {
+                StatusBanner(updatedAt: store.lastLoadedAt ?? workspace.lastConnectedAt)
+                    .padding(.vertical, 4)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.easeOut(duration: 0.25), value: showsBanner)
+        .refreshable { await store.load() }
+        .task { await store.refreshIfStale() }
+        .task(id: store.phase == .loading) {
+            showsSkeleton = false
+            guard store.phase == .loading || store.phase == .idle else { return }
+            try? await Task.sleep(for: .milliseconds(300))
+            if !Task.isCancelled { showsSkeleton = true }
+        }
+        .agentControlConfirmations($request)
+        .safariSheet($webURL)
+        .accessibilityIdentifier("agents-page")
+    }
+
+    @ViewBuilder private var content: some View {
+        switch store.phase {
+        case .idle, .loading:
+            if showsSkeleton {
+                AgentsSkeleton().padding(.top, 18)
+            }
+        case .failed:
+            LoadErrorView(title: L10n.t("ios_agents_load_failed", "Couldn’t load agents")) {
+                Task { await store.load() }
+            }
+        case .loaded:
+            if store.isEmpty {
+                EmptyStateView(
+                    title: L10n.t("ios_agents_empty_title", "No agents yet"),
+                    detail: L10n.t("ios_agents_empty_detail", "Agents are created on the web. When one joins this server, you’ll see what it’s working on here.")
+                ) {
+                    IllustrationSticker(systemImage: "cpu", color: .raftStone)
+                } actions: {
+                    SecondaryButton(title: L10n.t("ios_open_web", "Open on the web"), systemImage: "arrow.up.right", compact: true) {
+                        webURL = model.agentWebURL(nil)
+                    }
+                    .accessibilityIdentifier("agents-open-web")
+                }
+            } else {
+                list
+            }
+        }
+    }
+
+    private var list: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            LazyVStack(spacing: 0) {
+                ForEach(Array(store.groups.enumerated()), id: \.element.id) { index, group in
+                    AgentGroupSection(group: group, now: context.date, top: index == 0 ? 0 : 24, request: $request)
+                }
+                if !workspace.isOffline {
+                    footer
+                }
+            }
+            .padding(.top, 18)
+            .padding(.bottom, workspace.isOffline ? 130 : 0)
+        }
+    }
+
+    private var footer: some View {
+        VStack(spacing: 6) {
+            Text(verbatim: L10n.t("ios_agents_web_footer", "Create agents and change their settings on the web."))
+                .raftFont(.footnote)
+                .foregroundStyle(Color.raftTextTertiary)
+                .multilineTextAlignment(.center)
+            Button {
+                webURL = model.agentWebURL(nil)
+            } label: {
+                HStack(spacing: 4) {
+                    Text(verbatim: L10n.t("ios_agents_manage_web", "Manage on the web"))
+                        .underline(true, color: .raftTextSecondary)
+                        .baselineOffset(0)
+                    Image(systemName: "arrow.up.right").font(.system(size: 12, weight: .bold))
+                }
+                .raftFont(.grotesk(RaftFont.semibold, 13, relativeTo: .footnote))
+                .foregroundStyle(Color.raftTextSecondary)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("agents-manage-web")
+        }
+        .padding(.horizontal, 32)
+        .padding(.top, 30)
+        .padding(.bottom, 130)
+    }
+}
+
+// MARK: Group
+
+private struct AgentGroupSection: View {
+    let group: AgentGroup
+    let now: Date
+    let top: CGFloat
+    @Binding var request: AgentControlRequest?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(verbatim: group.kind.title)
+                    .raftFont(.footnoteStrong)
+                    .foregroundStyle(Color.raftTextSecondary)
+                Text(verbatim: String(group.items.count))
+                    .raftFont(.monoCaption)
+                    .foregroundStyle(Color.raftTextTertiary)
+                Spacer(minLength: 8)
+            }
+            .padding(.horizontal, 30)
+            .padding(.bottom, 8)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: L10n.f("ios_agents_group_a11y", "%1$@, %2$d agents", group.kind.title, group.items.count)))
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("agents-group-\(group.kind.rawValue)")
+
+            RaftGroupCard {
+                ForEach(Array(group.items.enumerated()), id: \.element.id) { index, item in
+                    if index > 0 { RowDivider(inset: 66) }
+                    AgentRowButton(item: item, now: now, request: $request)
+                }
+            }
+        }
+        .padding(.top, top)
+    }
+}
+
+// MARK: Row
+
+private struct AgentRowButton: View {
+    let item: AgentListItem
+    let now: Date
+    @Binding var request: AgentControlRequest?
+    @Environment(AppModel.self) private var model
+    @Environment(Workspace.self) private var workspace
+
+    private var store: AgentsStore { workspace.agents }
+
+    var body: some View {
+        let agent = item.agent
+        let permissions = store.permissions(for: agent)
+        let busyLine = busyLine(agent)
+        let computer = store.computerName(for: agent)
+        Button {
+            model.push(.agent(agent.id))
+        } label: {
+            AgentRow(item: item, busyLine: busyLine, computer: computer)
+        }
+        .buttonStyle(RowButtonStyle())
+        .raftRowContextMenu {
+            menuItems(permissions)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: label(busyLine: busyLine, computer: computer)))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityActions { a11yActions(permissions) }
+        .accessibilityIdentifier("agent-row-\(agent.name)")
+    }
+
+    private func busyLine(_ agent: AgentProfile) -> String? {
+        guard let detail = store.busyDetail(for: agent, at: now) else { return nil }
+        guard item.state.isBusy, let since = item.busySince else { return detail }
+        return "\(detail) · \(AgentFormat.duration(since: since, now: now))"
+    }
+
+    private func label(busyLine: String?, computer: String?) -> String {
+        let agent = item.agent
+        var parts = [agent.visibleName, L10n.t("composer_mention_actor_agent", "Agent").lowercased(), item.state.label.lowercased()]
+        if let busyLine, item.state.isBusy { parts.append(busyLine) }
+        if agent.isExternal {
+            parts.append(L10n.t("ios_agents_external", "External"))
+        } else if item.state == .computerOffline, let computer {
+            parts.append(L10n.f("ios_agents_row_computer_offline_a11y", "computer %1$@ offline", computer))
+        } else {
+            if let computer { parts.append(L10n.f("ios_agents_row_on_computer_a11y", "on %1$@", computer)) }
+            if let runtime = agent.runtimeLabel { parts.append(runtime) }
+        }
+        return parts.joined(separator: ", ")
+    }
+
+    @ViewBuilder private func menuItems(_ permissions: AgentPermissions) -> some View {
+        let agent = item.agent
+        Button {
+            AgentControlRunner.message(agentId: agent.id, workspace: workspace, model: model)
+        } label: {
+            Label(L10n.t("ios_agent_action_message", "Message"), systemImage: "bubble.left")
+        }
+        if permissions.showsInterrupt && item.state.isBusy {
+            Button {
+                request = AgentControlRequest(action: .interrupt, agentId: agent.id, name: agent.visibleName)
+            } label: {
+                Label(L10n.t("ios_agent_action_interrupt_turn", "Interrupt turn"), systemImage: "stop.circle")
+            }
+        }
+        if permissions.showsStop {
+            Button(role: .destructive) {
+                request = AgentControlRequest(action: .stop, agentId: agent.id, name: agent.visibleName)
+            } label: {
+                Label(L10n.t("ios_agent_action_stop", "Stop"), systemImage: "power")
+            }
+        }
+        if permissions.showsStart {
+            Button {
+                AgentControlRunner.run(.start, agentId: agent.id, name: agent.visibleName, store: store, model: model)
+            } label: {
+                Label(L10n.t("ios_agents_action_start", "Start"), systemImage: "play.fill")
+            }
+            .disabled(!permissions.canStart)
+        }
+    }
+
+    @ViewBuilder private func a11yActions(_ permissions: AgentPermissions) -> some View {
+        let agent = item.agent
+        Button(L10n.t("ios_agent_action_message", "Message")) {
+            AgentControlRunner.message(agentId: agent.id, workspace: workspace, model: model)
+        }
+        if permissions.showsInterrupt && item.state.isBusy {
+            Button(L10n.t("ios_agent_action_interrupt_turn", "Interrupt turn")) {
+                request = AgentControlRequest(action: .interrupt, agentId: agent.id, name: agent.visibleName)
+            }
+        }
+        if permissions.showsStop {
+            Button(L10n.t("ios_agent_action_stop", "Stop")) {
+                request = AgentControlRequest(action: .stop, agentId: agent.id, name: agent.visibleName)
+            }
+        }
+        if permissions.showsStart && permissions.canStart {
+            Button(L10n.t("ios_agents_action_start", "Start")) {
+                AgentControlRunner.run(.start, agentId: agent.id, name: agent.visibleName, store: store, model: model)
+            }
+        }
+    }
+}
+
+/// One agent: avatar with light, name (and Stopped / Error), what it is doing, computer · runtime.
+struct AgentRow: View {
+    let item: AgentListItem
+    let busyLine: String?
+    let computer: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let agent = item.agent
+        HStack(alignment: .top, spacing: 12) {
+            AgentAvatar(agent: agent, state: item.state)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 8) {
+                    Text(verbatim: agent.visibleName)
+                        .raftFont(.rowTitle)
+                        .foregroundStyle(Color.raftTextPrimary)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    if item.state == .stopped || item.state == .error {
+                        Text(verbatim: item.state.label)
+                            .raftFont(.grotesk(RaftFont.medium, 12, relativeTo: .caption))
+                            .foregroundStyle(Color.raftTextTertiary)
+                    }
+                }
+                if let busyLine {
+                    Text(verbatim: busyLine)
+                        .raftFont(.grotesk(RaftFont.medium, 13, relativeTo: .footnote))
+                        .foregroundStyle(Color.raftTextSecondary)
+                        .lineLimit(1)
+                        .transition(.opacity)
+                }
+                computerLine
+                    .padding(.top, 2)
+            }
+            .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: busyLine == nil)
+        }
+        .padding(.vertical, 12)
+        .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder private var computerLine: some View {
+        let agent = item.agent
+        HStack(spacing: 5) {
+            if agent.isExternal {
+                Text(verbatim: L10n.t("ios_agents_external", "External"))
+                    .foregroundStyle(Color.raftTextTertiary)
+                if let runtime = agent.runtimeLabel {
+                    Text(verbatim: "·")
+                    Text(verbatim: runtime).layoutPriority(1)
+                }
+            } else {
+                if let computer {
+                    ComputerDot(online: item.state != .computerOffline)
+                    Text(verbatim: computer)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                if item.state == .computerOffline {
+                    if computer != nil { Text(verbatim: "·") }
+                    Text(verbatim: L10n.t("ios_agents_computer_offline", "Computer offline"))
+                        .raftFont(.grotesk(RaftFont.semibold, 12, relativeTo: .caption))
+                        .foregroundStyle(Color.raftTextSecondary)
+                        .fixedSize()
+                } else if let runtime = agent.runtimeLabel {
+                    if computer != nil { Text(verbatim: "·") }
+                    Text(verbatim: runtime)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+            }
+        }
+        .raftFont(.monoCaption)
+        .foregroundStyle(Color.raftTextTertiary)
+        .lineLimit(1)
+    }
+}
+
+// MARK: Skeleton (50b)
+
+private struct AgentsSkeleton: View {
+    var body: some View {
+        VStack(spacing: 24) {
+            group(header: 90, names: [80, 60], threeLines: true)
+            group(header: 70, names: [70, 90, 56], threeLines: false)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: L10n.t("ios_loading", "Loading")))
+    }
+
+    private func group(header: CGFloat, names: [CGFloat], threeLines: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SkeletonBlock(width: header, height: 12)
+                .padding(.horizontal, 30)
+            RaftGroupCard {
+                ForEach(Array(names.enumerated()), id: \.offset) { index, width in
+                    if index > 0 { RowDivider(inset: 66) }
+                    HStack(alignment: .top, spacing: 12) {
+                        SkeletonBlock(width: 40, height: 40)
+                        VStack(alignment: .leading, spacing: 8) {
+                            SkeletonBlock(width: width, height: 14)
+                            SkeletonBlock(width: 150, height: 10)
+                            if threeLines { SkeletonBlock(width: 110, height: 10) }
+                        }
+                        .padding(.top, 3)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.vertical, 12)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 64)
+                }
+            }
+        }
+    }
+}

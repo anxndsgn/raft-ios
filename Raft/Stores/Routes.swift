@@ -57,11 +57,12 @@ enum AppRoute: Hashable, Sendable {
     case taskHistory(TaskRef)
     /// A channel's task list (41), by channel id.
     case channelTasks(String)
-}
-
-enum AppTab: String, Hashable, CaseIterable, Sendable {
-    case home
-    case activity
-    case tasks
-    case settings
+    /// An agent's page (51), by agent id.
+    case agent(String)
+    /// An agent's full activity log (Full log), by agent id.
+    case agentLog(String)
+    /// An agent's scheduled reminders (See all, 51g), by agent id.
+    case agentReminders(String)
+    /// Settings › Tab bar (53).
+    case tabBarSettings
 }

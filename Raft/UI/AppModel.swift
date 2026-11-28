@@ -20,11 +20,25 @@ final class AppModel {
     let preferences: AppPreferences
     private(set) var workspace: Workspace?
 
-    var tab: AppTab = .home
+    /// The page on screen (§16.1): on the bar, or under More. Not saved (a cold start shows Home).
+    var tab: AppTab = .home {
+        didSet {
+            if tabLayout.layout.more.contains(tab) { lastOverflowTab = tab }
+        }
+    }
     var homePath: [AppRoute] = []
     var activityPath: [AppRoute] = []
     var tasksPath: [AppRoute] = []
+    var agentsPath: [AppRoute] = []
+    var artifactsPath: [AppRoute] = []
+    var savedPath: [AppRoute] = []
     var settingsPath: [AppRoute] = []
+    /// Which pages are on the bar and which under More (Settings › Tab bar).
+    let tabLayout: TabLayoutStore
+    /// The More page opened last (not saved): the page the More slot stands for.
+    private(set) var lastOverflowTab: AppTab?
+    /// The More menu is open (§16.2).
+    var moreMenuOpen = false
     var authPath: [AuthRoute] = []
     /// The person picked "Switch server" from Home: the picker shows over the main UI.
     var showsServerPicker = false
@@ -52,9 +66,11 @@ final class AppModel {
         core: CoreServices,
         preferences: AppPreferences = AppPreferences(),
         environmentStore: EnvironmentStore = EnvironmentStore(),
+        tabLayout: TabLayoutStore? = nil,
         isPreview: Bool = false
     ) {
         self.core = core
+        self.tabLayout = tabLayout ?? (isPreview ? TabLayoutStore.inMemory() : TabLayoutStore())
         self.environmentStore = environmentStore
         self.preferences = preferences
         self.isPreview = isPreview
@@ -104,9 +120,7 @@ final class AppModel {
         await workspace?.stop()
         workspace = nil
         workspaceKey = nil
-        homePath = []
-        activityPath = []
-        settingsPath = []
+        resetPaths()
         authPath = []
         tab = .home
         session.stop()
@@ -186,6 +200,8 @@ final class AppModel {
         homePath = []
         activityPath = []
         tasksPath = []
+        agentsPath = []
+        savedPath = []
         guard let user, let serverId else {
             workspace = nil
             return
@@ -198,6 +214,10 @@ final class AppModel {
             realtime: core.makeRealtime(serverId: serverId)
         )
         next.taskStore.serverRole = servers.selectedServer?.role
+        next.agents.serverRole = servers.selectedServer?.role
+        #if DEBUG
+        AgentFixtures.seedIfEnabled(next.agents, currentUserId: user.id)
+        #endif
         next.onMembershipChange = { [weak self] in
             Task { await self?.servers.reload() }
         }
@@ -225,34 +245,82 @@ final class AppModel {
 
     // MARK: Actions
 
+    /// A page's navigation stack.
+    func path(for tab: AppTab) -> [AppRoute] {
+        switch tab {
+        case .home: homePath
+        case .activity: activityPath
+        case .tasks: tasksPath
+        case .agents: agentsPath
+        case .artifacts: artifactsPath
+        case .saved: savedPath
+        case .settings: settingsPath
+        }
+    }
+
+    func setPath(_ path: [AppRoute], for tab: AppTab) {
+        switch tab {
+        case .home: homePath = path
+        case .activity: activityPath = path
+        case .tasks: tasksPath = path
+        case .agents: agentsPath = path
+        case .artifacts: artifactsPath = path
+        case .saved: savedPath = path
+        case .settings: settingsPath = path
+        }
+    }
+
+    private func resetPaths() {
+        for tab in AppTab.allCases { setPath([], for: tab) }
+    }
+
     /// Pushes onto the current tab's stack.
     func push(_ route: AppRoute) {
-        switch tab {
-        case .home: homePath.append(route)
-        case .activity: activityPath.append(route)
-        case .tasks: tasksPath.append(route)
-        case .settings: settingsPath.append(route)
-        }
+        setPath(path(for: tab) + [route], for: tab)
     }
 
     /// One page back on the current tab's stack (after deleting the task on screen).
     func pop() {
-        switch tab {
-        case .home: if !homePath.isEmpty { homePath.removeLast() }
-        case .activity: if !activityPath.isEmpty { activityPath.removeLast() }
-        case .tasks: if !tasksPath.isEmpty { tasksPath.removeLast() }
-        case .settings: if !settingsPath.isEmpty { settingsPath.removeLast() }
-        }
+        var current = path(for: tab)
+        guard !current.isEmpty else { return }
+        current.removeLast()
+        setPath(current, for: tab)
     }
 
     /// Back to the current tab's root (after leaving a channel).
     func popToRoot() {
-        switch tab {
-        case .home: homePath.removeAll()
-        case .activity: activityPath.removeAll()
-        case .tasks: tasksPath.removeAll()
-        case .settings: settingsPath.removeAll()
+        setPath([], for: tab)
+    }
+
+    // MARK: Tabs (§16.1, §16.2)
+
+    /// The page the More slot stands for: the selected page when it is under More, else the
+    /// More page opened last, else the first page under More.
+    var overflowTab: AppTab {
+        let more = tabLayout.layout.more
+        if more.contains(tab) { return tab }
+        if let last = lastOverflowTab, more.contains(last) { return last }
+        return more.first(where: \.isAvailable) ?? more.first ?? .settings
+    }
+
+    /// The selected page is under More (the More slot is selected).
+    var isMoreSelected: Bool { !tabLayout.layout.bar.contains(tab) }
+
+    /// Shows `page` (a bar slot or a More row); the same page again goes back to its root.
+    func select(_ page: AppTab) {
+        moreMenuOpen = false
+        guard page.isAvailable || tabLayout.layout.bar.contains(page) else { return }
+        if page == tab {
+            popToRoot()
+        } else {
+            tab = page
         }
+    }
+
+    /// Settings › Tab bar changed the layout: saved at once; the selection follows its page.
+    func applyTabLayout(_ layout: TabLayout) {
+        tabLayout.set(layout)
+        if tabLayout.layout.more.contains(tab) { lastOverflowTab = tab }
     }
 
     func selectServer(_ id: String) async {
@@ -275,12 +343,11 @@ final class AppModel {
         await workspace?.stop()
         workspace = nil
         workspaceKey = nil
-        homePath = []
-        activityPath = []
-        tasksPath = []
-        settingsPath = []
+        resetPaths()
         authPath = []
         tab = .home
+        lastOverflowTab = nil
+        moreMenuOpen = false
         await session.signOut()
     }
 

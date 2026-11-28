@@ -63,79 +63,6 @@ struct LaunchView: View {
     }
 }
 
-/// Home / Activity / Tasks / Settings (§2.11, §15.2).
-struct MainTabView: View {
-    @Environment(AppModel.self) private var model
-    @Environment(Workspace.self) private var workspace
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.displayScale) private var displayScale
-
-    private var activityUnread: Bool {
-        guard workspace.channelList.phase == .loaded else { return false }
-        if workspace.activity.phase == .loaded { return workspace.activity.unreadRowCount > 0 }
-        return workspace.channelList.attentionCount > 0
-    }
-
-    var body: some View {
-        @Bindable var model = model
-        TabView(selection: $model.tab) {
-            Tab(value: AppTab.home) {
-                NavigationStack(path: $model.homePath) {
-                    HomeView().routeDestinations()
-                }
-            } label: {
-                tabLabel(L10n.t("tab_home", "Home"), model.tab == .home ? "house.fill" : "house")
-            }
-            .accessibilityIdentifier("tab-home")
-            Tab(value: AppTab.activity) {
-                NavigationStack(path: $model.activityPath) {
-                    ActivityView().routeDestinations()
-                }
-            } label: {
-                if activityUnread {
-                    Label {
-                        Text(verbatim: L10n.t("tab_activity", "Activity"))
-                    } icon: {
-                        Image(uiImage: ActivityTabImage.image(selected: model.tab == .activity, dark: scheme == .dark, scale: displayScale))
-                            .renderingMode(.original)
-                    }
-                } else {
-                    tabLabel(L10n.t("tab_activity", "Activity"), "waveform.path.ecg")
-                }
-            }
-            .accessibilityValue(activityUnread ? Text(L10n.t("tab_activity_unread_dot", "Unread activity")) : Text(verbatim: ""))
-            .accessibilityIdentifier("tab-activity")
-            Tab(value: AppTab.tasks) {
-                NavigationStack(path: $model.tasksPath) {
-                    TasksView().routeDestinations()
-                }
-            } label: {
-                tabLabel(L10n.t("ios_tab_tasks", "Tasks"), model.tab == .tasks ? "checkmark.square.fill" : "checkmark.square")
-            }
-            .accessibilityIdentifier("tab-tasks")
-            Tab(value: AppTab.settings) {
-                NavigationStack(path: $model.settingsPath) {
-                    SettingsView().routeDestinations()
-                }
-            } label: {
-                tabLabel(L10n.t("tab_settings", "Settings"), model.tab == .settings ? "gearshape.fill" : "gearshape")
-            }
-            .accessibilityIdentifier("tab-settings")
-        }
-        .tint(.raftTextPrimary)
-    }
-
-    /// The tab bar fills symbols by itself; `.none` keeps the outline for unselected tabs
-    /// (only the selected one asks for `.fill`).
-    private func tabLabel(_ title: String, _ symbol: String) -> some View {
-        Label {
-            Text(verbatim: title)
-        } icon: {
-            Image(systemName: symbol).environment(\.symbolVariants, .none)
-        }
-    }
-}
-
 /// The Activity tab's icon while there is unread activity (§2.11): the tab's waveform with an
 /// 8×8 pink square, 1pt ink ring, at its top-right. Drawn into an `.alwaysOriginal` bitmap (the
 /// tab bar would tint a template image, and its own badge is a round number capsule), with a
@@ -226,6 +153,17 @@ struct RouteView: View {
             TaskHistoryView(ref: ref)
         case .channelTasks(let channelId):
             ChannelTasksView(channelId: channelId)
+        case .agent(let agentId):
+            AgentDetailView(agentId: agentId)
+                .hidesTabBarWhenPushed()
+        case .agentLog(let agentId):
+            AgentLogView(agentId: agentId)
+                .hidesTabBarWhenPushed()
+        case .agentReminders(let agentId):
+            AgentRemindersView(agentId: agentId)
+                .hidesTabBarWhenPushed()
+        case .tabBarSettings:
+            TabBarSettingsView()
         }
     }
 }
