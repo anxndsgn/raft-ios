@@ -517,6 +517,8 @@ struct ThreadView: View {
             }
         }
         .messageInteractions(interactions) { messageId, emoji in react(messageId, emoji) }
+        // The lifted card's quote blocks: their authors' stickers, as in the list (§24).
+        .environment(\.quoteActions, quoteActions)
         // Cards here follow the parent's channel (archived, previewed).
         .environment(\.questionCardChannelId, store.parentChannelId)
         .photosPicker(isPresented: $pickingPhotos, selection: $photoItems, maxSelectionCount: 10, matching: .images)

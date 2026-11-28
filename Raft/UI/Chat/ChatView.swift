@@ -718,6 +718,8 @@ struct ChatView: View {
             .topTitleOverlay(verticalBar && dmHeaderPeer == nil) { title }
             .floatingGlassHeader(floatsHeader(verticalBar: verticalBar), topInset: $headerInset, title: { title }, trailing: { taskMenu }, accessory: { banner })
             .messageInteractions(interactions) { messageId, emoji in react(messageId, emoji) }
+            // The lifted card's quote blocks: their authors' stickers, as in the list (§24).
+            .environment(\.quoteActions, quoteActions)
             // A task discussion's cards follow the task's channel (archived, previewed).
             .environment(\.questionCardChannelId, isTask ? taskScopeChannelId : nil)
             .taskChat(newTaskFrom: $newTaskFrom, channelId: store.channelId, taskStore: workspace.taskStore, model: model)

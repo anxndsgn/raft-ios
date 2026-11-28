@@ -440,7 +440,9 @@ struct MessageActionsOverlay: View {
         )
         // §23.8: a message folded on screen is lifted folded (its fade and Show more, inert),
         // drawn by the Litext body as in the list.
-        .environment(\.litextMessageBody, foldedOnScreen)
+        // §24: a message with quotes is drawn as in the list too (its quote blocks, the reply's
+        // whole body), not as the plain text's `>` lines.
+        .environment(\.litextMessageBody, foldedOnScreen || QuoteDisplay.mayQuote(target.row.text))
         .allowsHitTesting(false)
         .frame(width: contentWidth, alignment: .topLeading)
         .fixedSize(horizontal: false, vertical: true)
