@@ -79,6 +79,10 @@ final class LVKRowLift {
 extension EnvironmentValues {
     /// The ListViewKit row the view is hosted in (`LVKHostRow`); nil elsewhere.
     @Entry var lvkRowLift: LVKRowLift? = nil
+    /// How far the list row reaches past the row's content on each side: the page's side safe
+    /// areas the list runs under (Duo folded: the trailing rail, `LVKChatStream`). Full-width
+    /// backgrounds (the located message's flash) reach out by it; text stays inside.
+    @Entry var lvkRowSideOutset = EdgeInsets()
 }
 
 /// A message the list opens on (`LVKChatContainer.land`).
@@ -372,6 +376,13 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
     var topInset: CGFloat = 0 {
         didSet { if topInset != oldValue { setNeedsLayout() } }
     }
+    /// The page's side safe areas, which the list runs under (Colo 6122: content passes under
+    /// the Duo's rail, as under the iPhone's tab bar): every row is inset by them
+    /// (`hosted`), the scroll indicator too. Zero on an iPhone held upright. A change refills
+    /// the rows (`LVKChatStream` puts them in the style key).
+    var sideInsets = EdgeInsets() {
+        didSet { if sideInsets != oldValue { setNeedsLayout() } }
+    }
     /// The page's safe-area top on screen (`LVKChatStream`, SwiftUI's global space): the bars
     /// standing over the list's top, which the window's safe area does not hold — a DM's header
     /// under the navigation bar, the title block of the vertical bar (Duo folded). Nil: the
@@ -616,8 +627,12 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
     /// image came in) is not centred on it, a gap above and below.
     private func hosted(_ item: LVKChatItem, lift: LVKRowLift?, drawn: Bool = false) -> AnyView {
         let id = item.id
+        let side = sideInsets
         let view = render(item)
             .frame(maxWidth: .infinity, alignment: .leading)
+            // The list runs under the side safe areas (the Duo's rail); the rows keep out of them.
+            .padding(.leading, side.leading)
+            .padding(.trailing, side.trailing)
             .onGeometryChange(for: CGSize.self) { $0.size } action: { [weak self] size in
                 guard drawn else { return }
                 self?.rowDrew(id, size: size)
@@ -626,6 +641,7 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
             .coordinateSpace(name: LVKRowLift.space)
             .environment(\.lvkRowLift, lift)
             .environment(\.litextMessageBody, true)
+            .environment(\.lvkRowSideOutset, side)
             // A row view reused for another item starts its SwiftUI state afresh.
             .id(item.id)
         guard let environment else { return AnyView(view) }
@@ -634,6 +650,7 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         var env = environment
         env.lvkRowLift = lift
         env.litextMessageBody = true
+        env.lvkRowSideOutset = side
         return AnyView(view.environment(\.self, env))
     }
 
@@ -729,7 +746,7 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
             // under them.
             let wasAtTop = pinnedOnce && !wasPinned && list.contentOffset.y <= list.minimumContentOffset.y + 0.5 && !list.isScrollOffsetOwnedByUser
             list.contentInset = insets
-            list.verticalScrollIndicatorInsets = UIEdgeInsets(top: top, left: 0, bottom: 0, right: 0)
+            list.verticalScrollIndicatorInsets = indicatorInsets(top: top)
             if let placed = settlingLanding {
                 // Landed before the bars settled (a push from Search: the safe top passes through
                 // made-up values first): the row goes where the landing says under the real top.
@@ -744,10 +761,24 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         if list.frame != bounds {
             resizeList()
         }
+        let indicators = indicatorInsets(top: top)
+        if list.verticalScrollIndicatorInsets != indicators { list.verticalScrollIndicatorInsets = indicators }
         pinIfReady()
         // A new width (Duo fold/unfold, rotation) reflows every row; on the end, stay there.
         if pinned, widthChanged { pinAfterLayout() }
         keepLanding()
+    }
+
+    /// The scroll indicator's insets: under the top bars, and clear of the side safe areas the
+    /// list runs under (the rail).
+    private func indicatorInsets(top: CGFloat) -> UIEdgeInsets {
+        let rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
+        return UIEdgeInsets(
+            top: top,
+            left: rtl ? sideInsets.trailing : sideInsets.leading,
+            bottom: 0,
+            right: rtl ? sideInsets.leading : sideInsets.trailing
+        )
     }
 
     /// The opening's landing kept where it says while the page settles (`settlingLanding`): the
@@ -1299,6 +1330,8 @@ struct LVKChatList: UIViewRepresentable {
     var landOn: LVKLanding? = nil
     var opensAtTop = false
     var safeTop: CGFloat? = nil
+    /// The side safe areas the list runs under (`LVKChatContainer.sideInsets`).
+    var sideInsets = EdgeInsets()
     let render: (LVKChatItem) -> AnyView
     let onNearTop: () -> Void
     var onNearBottom: () -> Void = {}
@@ -1330,6 +1363,7 @@ struct LVKChatList: UIViewRepresentable {
         container.hasNewer = hasNewer
         container.topInset = topInset
         container.safeTop = safeTop
+        container.sideInsets = sideInsets
         container.update(items: items, environment: context.environment, styleKey: styleKey)
     }
 }
@@ -1360,17 +1394,23 @@ struct LVKChatStream: View {
     @State private var pendingSafeTop = PendingSafeTop()
 
     var body: some View {
-        GeometryReader { _ in
+        GeometryReader { proxy in
+            // Sideways the list runs on under the side safe areas (Duo folded: the rail, Colo
+            // 6122), as it runs under the bars above it; its rows are inset by them, so text
+            // never sits under the rail's buttons. Only the list: the page's overlays (the
+            // empty states, jump to latest) keep to the safe area.
+            let side = EdgeInsets(top: 0, leading: proxy.safeAreaInsets.leading, bottom: 0, trailing: proxy.safeAreaInsets.trailing)
             LVKChatList(
                 items: items,
                 topInset: topInset,
                 hasOlder: hasOlder,
                 hasNewer: hasNewer,
-                styleKey: styleKey,
+                styleKey: "\(styleKey)|\(side.leading)|\(side.trailing)",
                 controller: controller,
                 landOn: landOn,
                 opensAtTop: opensAtTop,
                 safeTop: safeTop,
+                sideInsets: side,
                 render: render,
                 onNearTop: onNearTop,
                 onNearBottom: onNearBottom,
@@ -1379,6 +1419,7 @@ struct LVKChatStream: View {
                 onFarFromEnd: onFarFromEnd,
                 onLanded: onLanded
             )
+            .ignoresSafeArea(.container, edges: .horizontal)
         }
         .ignoresSafeArea(.container, edges: .top)
         .overlay(alignment: .top) {
