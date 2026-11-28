@@ -398,6 +398,7 @@ struct QuoteReplyBlock: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .fixedSize(horizontal: false, vertical: true)
         .padding(EdgeInsets(top: 2, leading: 0, bottom: 4, trailing: 4))
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
@@ -533,6 +534,7 @@ struct ComposerQuoteBar: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.vertical, 2)
                 .contentShape(Rectangle())
             }
