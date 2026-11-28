@@ -60,6 +60,8 @@ struct LitextMessageText: View {
                     .padding(.bottom, -LitextBodyLabel.overflow(size: font.size * (font.systemScale ?? 1)).bottom)
                 case .code(let code, _):
                     MessageCodeBlock(code: code, font: font, color: .raftTextPrimary)
+                case .diagram(let source):
+                    MermaidBlockView(source: source, font: font)
                 }
             }
         }

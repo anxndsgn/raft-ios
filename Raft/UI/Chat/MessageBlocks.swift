@@ -21,10 +21,16 @@ enum MessageBlock: Equatable, Sendable {
     /// The code exactly as written, without the fences and the final line break; `info` is the
     /// fence's info string ("bash", "" for none or indented code).
     case code(String, info: String)
+    /// A closed ```` ```mermaid ```` / `~~~mermaid` fence (any case, §21.1): the diagram's source.
+    /// Unclosed (an agent still streaming it) it stays `.code`.
+    case diagram(String)
 
+    /// A block of its own (code or diagram), not prose.
     var isCode: Bool {
-        if case .code = self { return true }
-        return false
+        switch self {
+        case .code, .diagram: true
+        case .text: false
+        }
     }
 }
 
@@ -93,10 +99,15 @@ enum MessageBlocks {
                     cursor += 1
                 }
                 // Unclosed: the block runs to the end; its trailing blank lines are not code.
-                if cursor >= lines.count {
+                let closed = cursor < lines.count
+                if !closed {
                     while let last = body.last, last.allSatisfy({ $0 == " " || $0 == "\t" }) { body.removeLast() }
                 }
-                blocks.append(.code(body.joined(separator: "\n"), info: open.info))
+                if closed, MessageBlock.isMermaid(info: open.info) {
+                    blocks.append(.diagram(body.joined(separator: "\n")))
+                } else {
+                    blocks.append(.code(body.joined(separator: "\n"), info: open.info))
+                }
                 index = cursor + 1
                 previousBlank = true
                 continue
@@ -219,11 +230,13 @@ enum MessageBlocks {
     }
 
     /// Markdown stripped to its text, line breaks of code blocks kept (Copy text, VoiceOver).
-    static func plainText(_ blocks: [MessageBlock], inline: (String) -> String) -> String {
+    /// `diagram`: what a diagram reads as (its source when nil; list previews pass its type name).
+    static func plainText(_ blocks: [MessageBlock], inline: (String) -> String, diagram: ((String) -> String)? = nil) -> String {
         blocks.map { block in
             switch block {
             case .text(let text): inline(text.trimmingCharacters(in: .whitespacesAndNewlines))
             case .code(let code, _): code
+            case .diagram(let source): diagram?(source) ?? source
             }
         }
         .joined(separator: "\n")

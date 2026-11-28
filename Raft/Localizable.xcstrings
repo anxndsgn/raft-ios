@@ -9765,6 +9765,558 @@
         }
       }
     },
+    "ios_mermaid_a11y_flowchart_nodes" : {
+      "comment" : "Mermaid card VoiceOver label (§21.14)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Flowchart, %lld node"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Flowchart, %lld nodes"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "流程图，%lld 个节点"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "流程图，%lld 个节点"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "ios_mermaid_a11y_sequence_participants" : {
+      "comment" : "Mermaid card VoiceOver label (§21.14)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Sequence diagram, %lld participant"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Sequence diagram, %lld participants"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "时序图，%lld 个参与者"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "时序图，%lld 个参与者"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "ios_mermaid_copy_source" : {
+      "comment" : "Mermaid diagrams (§21, b13 copy by Camo)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy source"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制源码"
+          }
+        }
+      }
+    },
+    "ios_mermaid_error" : {
+      "comment" : "Mermaid diagrams (§21, b13 copy by Camo)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t draw this diagram"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法绘制此图表"
+          }
+        }
+      }
+    },
+    "ios_mermaid_error_line" : {
+      "comment" : "Mermaid diagrams (§21, b13 copy by Camo)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t draw this diagram · Line %1$d"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法绘制此图表 · 第 %1$d 行"
+          }
+        }
+      }
+    },
+    "ios_mermaid_loading_a11y" : {
+      "comment" : "Mermaid diagrams (§21, b13 copy by Camo)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading diagram"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在加载图表"
+          }
+        }
+      }
+    },
+    "ios_mermaid_open_hint_a11y" : {
+      "comment" : "Mermaid diagrams (§21, b13 copy by Camo)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the diagram viewer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开图表查看器"
+          }
+        }
+      }
+    },
+    "ios_mermaid_save_image" : {
+      "comment" : "Mermaid diagrams (§21, b13 copy by Camo)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save image"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存图片"
+          }
+        }
+      }
+    },
+    "ios_mermaid_share" : {
+      "comment" : "Mermaid diagrams (§21, b13 copy by Camo)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分享"
+          }
+        }
+      }
+    },
+    "ios_mermaid_source_copied" : {
+      "comment" : "Mermaid diagrams (§21, b13 copy by Camo)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Source copied"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已复制源码"
+          }
+        }
+      }
+    },
+    "ios_mermaid_too_large" : {
+      "comment" : "Mermaid diagrams (§21, b13 copy by Camo)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This diagram is too large to show"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "图表太大，无法显示"
+          }
+        }
+      }
+    },
+    "ios_mermaid_type_class" : {
+      "comment" : "Mermaid diagrams (§21, b13 copy by Camo)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Class diagram"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "类图"
+          }
+        }
+      }
+    },
+    "ios_mermaid_type_er" : {
+      "comment" : "Mermaid diagrams (§21, b13 copy by Camo)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ER diagram"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ER 图"
+          }
+        }
+      }
+    },
+    "ios_mermaid_type_flowchart" : {
+      "comment" : "Mermaid diagrams (§21, b13 copy by Camo)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Flowchart"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "流程图"
+          }
+        }
+      }
+    },
+    "ios_mermaid_type_gantt" : {
+      "comment" : "Mermaid diagrams (§21, b13 copy by Camo)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gantt chart"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "甘特图"
+          }
+        }
+      }
+    },
+    "ios_mermaid_type_gitgraph" : {
+      "comment" : "Mermaid diagrams (§21, b13 copy by Camo)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Git graph"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Git 图"
+          }
+        }
+      }
+    },
+    "ios_mermaid_type_journey" : {
+      "comment" : "Mermaid diagrams (§21, b13 copy by Camo)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "User journey"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用户旅程"
+          }
+        }
+      }
+    },
+    "ios_mermaid_type_mindmap" : {
+      "comment" : "Mermaid diagrams (§21, b13 copy by Camo)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mind map"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "思维导图"
+          }
+        }
+      }
+    },
+    "ios_mermaid_type_other" : {
+      "comment" : "Mermaid diagrams (§21, b13 copy by Camo)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diagram"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "图表"
+          }
+        }
+      }
+    },
+    "ios_mermaid_type_pie" : {
+      "comment" : "Mermaid diagrams (§21, b13 copy by Camo)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pie chart"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "饼图"
+          }
+        }
+      }
+    },
+    "ios_mermaid_type_sequence" : {
+      "comment" : "Mermaid diagrams (§21, b13 copy by Camo)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sequence diagram"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "时序图"
+          }
+        }
+      }
+    },
+    "ios_mermaid_type_state" : {
+      "comment" : "Mermaid diagrams (§21, b13 copy by Camo)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "State diagram"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "状态图"
+          }
+        }
+      }
+    },
+    "ios_mermaid_type_timeline" : {
+      "comment" : "Mermaid diagrams (§21, b13 copy by Camo)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Timeline"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "时间线"
+          }
+        }
+      }
+    },
+    "ios_mermaid_unsupported" : {
+      "comment" : "Mermaid diagrams (§21, b13 copy by Camo)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can’t show this diagram type"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂不支持此类图表"
+          }
+        }
+      }
+    },
+    "ios_mermaid_view_diagram" : {
+      "comment" : "Mermaid diagrams (§21, b13 copy by Camo)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View diagram"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看图表"
+          }
+        }
+      }
+    },
+    "ios_mermaid_view_full" : {
+      "comment" : "Mermaid diagrams (§21, b13 copy by Camo)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View full diagram"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看全图"
+          }
+        }
+      }
+    },
+    "ios_mermaid_view_source" : {
+      "comment" : "Mermaid diagrams (§21, b13 copy by Camo)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View source"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看源码"
+          }
+        }
+      }
+    },
+    "ios_mermaid_viewer_hint_a11y" : {
+      "comment" : "Mermaid diagrams (§21, b13 copy by Camo)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn on View source to read the diagram as text"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开“查看源码”即可以文字阅读图表"
+          }
+        }
+      }
+    },
     "ios_message_deleted" : {
       "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:506",
       "extractionState" : "manual",

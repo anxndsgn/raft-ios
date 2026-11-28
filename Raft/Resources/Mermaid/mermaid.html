@@ -1,0 +1,89 @@
+<!doctype html>
+<html class="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" id="vp" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src data:; font-src 'self'">
+<link rel="stylesheet" href="rafto-pele-sticker.css">
+<style>
+  html, body { margin: 0; padding: 0; background: transparent; -webkit-text-size-adjust: none; }
+  /* The hidden renderer is opaque on the card colour (raftCard): its snapshot must not pick up
+     anything behind the WebView. */
+  html.light:not(.viewer) { background: #FFFFFF; }
+  html.dark:not(.viewer) { background: #242422; }
+  #stage { position: absolute; left: 0; top: 0; }
+  #stage > svg { display: block; max-width: none !important; }
+  /* The spec's sticker CSS sets these tokens only under `.light .pele`; stickers keep them in
+     dark too (§21.3.2: brand fills, ink stroke, ink text), so dark gets the same values. */
+  .dark .pele {
+    --pele-fg-on-light: #141111;
+    --pele-fg-on-dark: #FAFAF7;
+    --pele-radius: 6px;
+    --pele-font: -apple-system, system-ui, sans-serif;
+    --pele-font-mono: "SpaceMono-Regular", "Space Mono", ui-monospace, monospace;
+    --pele-title-weight: 600;
+    --pele-heading-weight: 600;
+    --pele-series-1: #FFD440; --pele-series-2: #FF99C3; --pele-series-3: #27CCF3; --pele-series-4: #A9D877;
+    --pele-series-5: #BBAFE6; --pele-series-6: #F8A16F; --pele-series-7: #C0B9B1; --pele-series-8: #F97264;
+    --rs-ink: #141111;
+    --rs-text: #141111;
+    --rs-decision: #BBAFE6;
+    --rs-terminal: #FFD440;
+    --rs-note: #FFF0BD;
+  }
+  /* §21.9: the viewer draws on raftCanvas. */
+  .light.viewer .pele { --pele-bg: #FFFFFF; }
+  .dark.viewer .pele { --pele-bg: #1B1B19; }
+  .viewer body { -webkit-user-select: none; }
+</style>
+<script src="pele.global.js"></script>
+<script>
+// One call does layout and draw (§21.2): returns size, type and counts; the SVG stays on the page
+// for the snapshot. Errors come back as {error:{code,line}}; the message is never shown.
+window.raftRender = function (source, opts, theme, scale) {
+  document.documentElement.className = theme;
+  const stage = document.getElementById('stage');
+  stage.innerHTML = '';
+  let r;
+  try {
+    r = pele.render(source, opts);
+  } catch (e) {
+    return { error: { code: (e && e.code) || 'syntax', line: (e && e.line) || 0 } };
+  }
+  stage.innerHTML = r.svg;
+  const svg = stage.querySelector('svg');
+  const s = scale || 1;
+  if (svg) {
+    svg.setAttribute('width', String(r.width * s));
+    svg.setAttribute('height', String(r.height * s));
+    svg.style.width = (r.width * s) + 'px';
+    svg.style.height = (r.height * s) + 'px';
+  }
+  let count = 0;
+  if (r.type === 'sequence') count = stage.querySelectorAll('.pele-actor:not(.pele-actor-footer)').length;
+  else count = stage.querySelectorAll('.pele-node').length;
+  const title = stage.querySelector('svg > title');
+  const desc = stage.querySelector('svg > desc');
+  return {
+    width: r.width, height: r.height, type: r.type, count: count,
+    accTitle: title ? title.textContent : null,
+    accDescr: desc ? desc.textContent : null
+  };
+};
+window.raftFrame = function () {
+  return new Promise(function (done) { requestAnimationFrame(function () { requestAnimationFrame(function () { done(true); }); }); });
+};
+</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <filter id="rafto-diecut" x="-20%" y="-20%" width="140%" height="140%">
+    <feMorphology in="SourceAlpha" operator="dilate" radius="1.5" result="grown"/>
+    <feFlood flood-color="#FAFAF7" flood-opacity="0.35"/>
+    <feComposite in2="grown" operator="in" result="ring"/>
+    <feMerge><feMergeNode in="ring"/><feMergeNode in="SourceGraphic"/></feMerge>
+  </filter>
+</svg>
+<div id="stage"></div>
+</body>
+</html>

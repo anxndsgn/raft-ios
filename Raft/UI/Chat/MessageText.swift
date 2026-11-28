@@ -149,6 +149,8 @@ struct MessageText: View {
                             prose(text, font: font)
                         case .code(let code, _):
                             MessageCodeBlock(code: code, font: font, color: color)
+                        case .diagram(let source):
+                            MermaidBlockView(source: source, font: font)
                         }
                     }
                 }
@@ -159,6 +161,10 @@ struct MessageText: View {
                         if case .code(let code, _) = block {
                             Button(L10n.t("common_copy", "Copy") + ": " + (code.split(separator: "\n").first.map(String.init) ?? "")) {
                                 UIPasteboard.general.string = code
+                            }
+                        } else if case .diagram(let source) = block {
+                            Button(L10n.t("ios_mermaid_copy_source", "Copy source")) {
+                                UIPasteboard.general.string = source
                             }
                         }
                     }
@@ -542,6 +548,11 @@ enum MessageMarkup {
 }
 
 extension MessageMarkup {
+    /// List previews: diagrams by their type name.
+    fileprivate static func previewPlain(_ blocks: [MessageBlock]) -> String {
+        MessageBlocks.plainText(blocks, inline: inlinePlain, diagram: { MermaidKind.detect($0).title })
+    }
+
     fileprivate static func inlinePlain(_ content: String) -> String {
         let parsed = try? AttributedString(markdown: content, options: options)
         return parsed.map { String($0.characters) } ?? content
@@ -576,7 +587,12 @@ enum PlainText {
                 : L10n.f("ios_attachments_count_a11y", "%1$d attachments", count)
         }
         // Markers CommonMark leaves as text (bold next to CJK punctuation, a server-cut "**…").
-        var text = from(content)
+        // A diagram reads as its type name, no brackets (§21.1, Camo b13): "Flowchart".
+        let blocks = MessageMarkup.blocks(content)
+        let plain = blocks.contains(where: { if case .diagram = $0 { true } else { false } })
+            ? MessageMarkup.previewPlain(blocks)
+            : from(content)
+        var text = plain
             .replacingOccurrences(of: "\n", with: " ")
             .replacingOccurrences(of: "**", with: "")
             .replacingOccurrences(of: "__", with: "")

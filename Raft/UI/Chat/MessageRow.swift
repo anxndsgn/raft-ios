@@ -335,6 +335,7 @@ struct MessageRowView: View {
                 // Not confirmed yet: the text and files at 0.55, back to 1 with S once sent; the
                 // row's height never changes for it (send-flow b6 #1).
                 bodyText
+                    .environment(\.mermaidMessageInfo, MermaidMessageInfo(author: row.persona.name, date: row.date))
                     .environment(\.openURL, OpenURLAction { url in
                         if let model, MainActor.assumeIsolated({
                             model.handleArtifactURL(url, hostConversationId: artifactHostConversationId)

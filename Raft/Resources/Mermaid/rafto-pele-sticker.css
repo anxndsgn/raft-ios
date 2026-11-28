@@ -1,0 +1,102 @@
+/* Rafto · Pele "sticker" node style (§21.3a). Verified against pele@1.13.0 markup.
+   Load AFTER the theme variables. Scope: put class "light" or "dark" on <html> of the render page.
+   Units: SVG user units = CSS px = iOS pt at 1x. */
+
+/* ---------- 1. theme variables (Pele) ---------- */
+.light .pele {
+  --pele-bg: #FFFFFF;            /* raftCard; viewer: raftCanvas #FFFFFF */
+  --pele-fg: #141111;            /* raftInk */
+  --pele-fg-on-light: #141111;
+  --pele-fg-on-dark: #FAFAF7;
+  --pele-muted: #5F5D5D;
+  --pele-line: #141111;
+  --pele-surface: #F3F3F3;       /* only used by non-sticker types (gantt sections etc.) */
+  --pele-surface-alt: #F7F5F2;
+  --pele-border: #6D6B6B;        /* lifelines, gantt grid; sticker shapes override to ink */
+  --pele-accent: #5E4FB0;
+  --pele-critical: #C23A2B;
+  --pele-error: #C23A2B;
+  --pele-radius: 6px;
+  --pele-font: -apple-system, system-ui, sans-serif;
+  --pele-font-mono: "SpaceMono-Regular", "Space Mono", ui-monospace, monospace;
+  --pele-title-weight: 600;
+  --pele-heading-weight: 600;
+  --pele-series-1: #FFD440; --pele-series-2: #FF99C3; --pele-series-3: #27CCF3; --pele-series-4: #A9D877;
+  --pele-series-5: #BBAFE6; --pele-series-6: #F8A16F; --pele-series-7: #C0B9B1; --pele-series-8: #F97264;
+  /* sticker tokens */
+  --rs-ink: #141111;             /* stroke of every sticker shape, both modes */
+  --rs-text: #141111;            /* text on every sticker fill, both modes */
+  --rs-node: #FFFFFF;            /* default node: raftCard (light) */
+  --rs-decision: #BBAFE6;        /* raftLavender */
+  --rs-terminal: #FFD440;        /* raftYellow */
+  --rs-note: #FFF0BD;            /* raftHighlight (light value) */
+  --rs-cluster: #F7F5F2;         /* raftCanvasWarm */
+  --rs-cluster-stroke: #141111;
+  --rs-line: #141111;
+}
+.dark .pele {
+  --pele-bg: #242422;            /* raftCard dark; viewer: raftCanvas #1B1B19 */
+  --pele-fg: #E5E5E2;
+  --pele-muted: #C4C4C1;
+  --pele-line: #E5E5E2;
+  --pele-surface: #32322F;
+  --pele-surface-alt: #2C2C29;
+  --pele-border: #9E9E9B;
+  --pele-accent: #BBAFE6;
+  --pele-critical: #F8A49D;
+  --pele-error: #F8A49D;
+  /* stickers keep brand fills + ink stroke + ink text in dark (design.md §1.1),
+     plus the 1.5pt die-cut ring (raftDieCut) via filter #rafto-diecut */
+  --rs-node: #DAD5CF;            /* raftRefChip: warm light neutral, less glare than white */
+  --rs-cluster: #2C2C29;
+  --rs-cluster-stroke: rgba(250, 250, 247, .35);   /* raftDieCut */
+  --rs-line: #E5E5E2;
+}
+
+/* ---------- 2. sticker shapes (flowchart, sequence, class, state, ER) ---------- */
+/* :where() keeps this base rule at specificity (0,1,0) so the per-shape fills below win */
+:where(.pele-flowchart, .pele-sequence, .pele-class, .pele-state, .pele-er)
+  .pele-node:where(:not(.pele-shape-text, .pele-state-start, .pele-state-end))
+  > :where(rect, polygon, path, circle, ellipse):where(:not(.pele-divider)) {
+  fill: var(--rs-node);                  /* inline style from classDef/style still wins */
+  stroke: var(--rs-ink) !important;      /* always ink, even if the source sets a stroke */
+  stroke-width: 1.5px !important;
+}
+/* decision */
+.pele-flowchart .pele-node.pele-shape-diam > polygon { fill: var(--rs-decision); }
+/* terminals: stadium ([x]), circle ((x)), double circle (((x))) */
+.pele-flowchart .pele-node:is(.pele-shape-stadium, .pele-shape-circle, .pele-shape-dbl-circ) > :is(rect, path, circle) { fill: var(--rs-terminal); }
+/* text on sticker fills: ink in both modes, unless Pele picked a contrast colour for a source fill */
+:is(.pele-flowchart, .pele-sequence, .pele-class, .pele-state, .pele-er)
+  .pele-node:not(.pele-shape-text) text:not([fill]):not([style*="fill"]) { fill: var(--rs-text); }
+/* class diagram compartments */
+.pele-class .pele-divider { stroke: var(--rs-ink); stroke-width: 1px; }
+/* sequence */
+.pele-sequence .pele-activation { fill: var(--rs-node); stroke: var(--rs-ink); stroke-width: 1.5px; }
+.pele-sequence .pele-note > rect { fill: var(--rs-note); stroke: var(--rs-ink); stroke-width: 1.5px; }
+.pele-sequence .pele-note .pele-label { fill: var(--rs-text); }
+/* subgraphs */
+.pele-cluster > rect { fill: var(--rs-cluster); fill-opacity: 1; stroke: var(--rs-cluster-stroke); stroke-width: 1.5px; stroke-dasharray: 4 3; }
+
+/* ---------- 3. edges ---------- */
+.pele .pele-edge > path:not(.pele-marker) { stroke: var(--rs-line); stroke-width: 1.5px; }
+.pele .pele-edge > .pele-marker { fill: var(--rs-line); }   /* Pele default geometry (≈8 × 6.7) */
+
+/* ---------- 4. pie: ink edges on slices ---------- */
+.pele-pie .pele-slice { stroke: #141111; stroke-width: 1.5px; stroke-linejoin: round; }
+
+/* ---------- 5. dark: die-cut ring on sticker shapes ---------- */
+.dark :is(.pele-flowchart, .pele-sequence, .pele-class, .pele-state, .pele-er)
+  .pele-node:not(.pele-shape-text):not(.pele-state-start):not(.pele-state-end) > :first-child,
+.dark .pele-sequence .pele-note > rect,
+.dark .pele-sequence .pele-activation { filter: url(#rafto-diecut); }
+
+/* Put this once in the render page (outside the diagram SVG):
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <filter id="rafto-diecut" x="-20%" y="-20%" width="140%" height="140%">
+    <feMorphology in="SourceAlpha" operator="dilate" radius="1.5" result="grown"/>
+    <feFlood flood-color="#FAFAF7" flood-opacity="0.35"/>
+    <feComposite in2="grown" operator="in" result="ring"/>
+    <feMerge><feMergeNode in="ring"/><feMergeNode in="SourceGraphic"/></feMerge>
+  </filter>
+</svg> */
