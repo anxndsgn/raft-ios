@@ -238,6 +238,8 @@ struct MessageActionsOverlay: View {
     @State private var menuSize: CGSize?
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(Workspace.self) private var workspace: Workspace?
+    @AppStorage(MessageCollapse.storageKey) private var collapsesLong = false
 
     private var windowInsets: UIEdgeInsets {
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
@@ -419,6 +421,13 @@ struct MessageActionsOverlay: View {
         .raftGlass(Capsule(), interactive: true)
     }
 
+    /// The target is folded in the list now (the setting on, its body over the trigger, not opened).
+    private var foldedOnScreen: Bool {
+        guard collapsesLong, let store = workspace?.collapse else { return false }
+        let key = target.row.message?.id ?? target.row.id
+        return store.foldable.contains(key) && !store.isExpanded(key)
+    }
+
     private func cardView(width: CGFloat, contentWidth: CGFloat, contentHeight: CGFloat, cut: Bool) -> some View {
         let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
         return MessageRowView(
@@ -429,6 +438,9 @@ struct MessageActionsOverlay: View {
             interactive: false,
             horizontalPadding: 0
         )
+        // §23.8: a message folded on screen is lifted folded (its fade and Show more, inert),
+        // drawn by the Litext body as in the list.
+        .environment(\.litextMessageBody, foldedOnScreen)
         .allowsHitTesting(false)
         .frame(width: contentWidth, alignment: .topLeading)
         .fixedSize(horizontal: false, vertical: true)

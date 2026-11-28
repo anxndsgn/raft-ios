@@ -582,13 +582,16 @@ struct MessageRowView: View {
     /// The body's fold: in the conversation streams (Litext bodies), a sent message with a body,
     /// not this device's own send this run (§23.8), the setting on.
     private var collapse: MessageCollapseContext? {
-        guard collapsesLong, litextBody, interactive, let store = workspace?.collapse,
+        guard collapsesLong, litextBody, let store = workspace?.collapse,
               row.state == .sent, row.showsBody, !row.id.hasPrefix("p:"),
               row.message?.questionCard.map(QuestionCardView.draws) != true else { return nil }
         let key = collapseKey
         let folded = !store.isExpanded(key)
         let lift = rowLift
+        let interactive = interactive
         return MessageCollapseContext(id: key, folded: folded, offersLess: true, toggle: {
+            // The lifted copy (§23.8) shows the control but does not act on it.
+            guard interactive else { return }
             let change = { folded ? store.expand(key) : store.collapse(key) }
             if let resize = lift?.resize { resize(folded, change) } else { change() }
         }, store: store)
