@@ -1345,16 +1345,70 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
     }
 
     /// Inside the resize's animation (the keyboard's, `remaining` nil) or on the keyboard's curve
-    /// over `remaining`.
+    /// over `remaining`: only by what the composer still rises with the keyboard, so the card
+    /// keeps its distance to the composer and never passes it (build 9 qcard round 3: a 423pt
+    /// reveal on the keyboard's 0.38s outran a 274pt rise by up to 45pt a frame). The rest is
+    /// scrolled once the keyboard has settled (`finishReveal`).
     private func revealAlongKeyboard(_ id: String, margin: CGFloat, remaining: TimeInterval?) {
         guard let y = revealTarget(id, margin: margin) else { return }
         placedLanding = nil
         list.stopMomentum()
         let from = list.contentOffset.y
         let inherited = UIView.inheritedAnimationDuration
-        moveAlongKeyboard(to: y, remaining: remaining)
-        StreamLog.note(String(format: "lvk reveal %@ along the keyboard: +%.1f (%@)", String(id.suffix(6)), y - from, remaining.map { String(format: "rest %.2fs", $0) } ?? (inherited > 0 ? String(format: "in the resize %.2fs", inherited) : "own curve")))
+        let move = KeyboardMotion.shared.move
+        let rise: CGFloat
+        if let move, move.rises {
+            let shown = KeyboardScrollFollower.keyboardShownTop(near: list)
+            let done = shown.map { KeyboardFollow.done(shown: $0, fromTop: move.fromTop, toTop: move.toTop) } ?? 0
+            rise = Self.composerRise(fromTop: move.fromTop, toTop: move.toTop, screenHeight: window?.bounds.height ?? move.fromTop,
+                                     insetChange: ComposerBarInsets.screenInset - ComposerBarInsets.keyboardGap, done: done)
+        } else {
+            rise = y - from
+        }
+        let split = Self.revealSplit(total: y - from, ride: rise)
+        if split.ride >= 0.5 { moveAlongKeyboard(to: from + split.ride, remaining: remaining) }
+        StreamLog.note(String(format: "lvk reveal %@ along the keyboard: +%.1f, then +%.1f (%@)", String(id.suffix(6)), split.ride, split.rest, remaining.map { String(format: "rest %.2fs", $0) } ?? (inherited > 0 ? String(format: "in the resize %.2fs", inherited) : "own curve")))
         lastOffsetY = list.contentOffset.y
+        guard split.rest >= 0.5 else { return }
+        let settle = move.map { max($0.start + $0.duration - CACurrentMediaTime(), 0) } ?? (remaining ?? 0.4)
+        let token = UUID()
+        revealFinish = token
+        DispatchQueue.main.asyncAfter(deadline: .now() + settle + 0.02) { [weak self] in
+            guard let self, self.revealFinish == token else { return }
+            self.revealFinish = nil
+            self.finishReveal(id, margin: margin)
+        }
+    }
+
+    /// The reveal's rest after the keyboard (`revealAlongKeyboard`): eased out over 0.3s.
+    private var revealFinish: UUID?
+
+    private func finishReveal(_ id: String, margin: CGFloat) {
+        guard KeyboardPresence.shared.up, !draggedRecently, !list.isDecelerating, let y = revealTarget(id, margin: margin) else { return }
+        StreamLog.note(String(format: "lvk reveal %@ rest after the keyboard: +%.1f over %.2fs", String(id.suffix(6)), y - list.contentOffset.y, Self.revealRestDuration))
+        UIView.animate(withDuration: Self.revealRestDuration, delay: 0, options: [.curveEaseOut, .beginFromCurrentState, .allowUserInteraction]) {
+            self.list.contentOffset.y = y
+        }
+        lastOffsetY = list.contentOffset.y
+    }
+
+    static let revealRestDuration: TimeInterval = 0.3
+
+    /// How far the composer still rises with a keyboard move from `fromTop` to `toTop` that is
+    /// `done` (0…1) of the way: the keyboard's rise, less the bar's screen inset given up for
+    /// its keyboard gap when the keyboard comes from off screen (`ComposerBarInsets`, 38 → 8).
+    nonisolated static func composerRise(fromTop: CGFloat, toTop: CGFloat, screenHeight: CGFloat, insetChange: CGFloat, done: CGFloat) -> CGFloat {
+        var rise = fromTop - toTop
+        guard rise > 0 else { return 0 }
+        if fromTop >= screenHeight - 0.5 { rise -= insetChange }
+        return max(rise, 0) * (1 - min(max(done, 0), 1))
+    }
+
+    /// A reveal of `total` split into what rides the keyboard (at most `ride`) and the rest.
+    nonisolated static func revealSplit(total: CGFloat, ride: CGFloat) -> (ride: CGFloat, rest: CGFloat) {
+        guard total > 0 else { return (0, 0) }
+        let along = min(total, max(ride, 0))
+        return (along, total - along)
     }
 
     /// The offset to `y` inside the animation under way (the keyboard's resize), else on the

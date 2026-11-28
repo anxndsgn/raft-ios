@@ -124,4 +124,24 @@ import Testing
         // In view already: nothing.
         #expect(LVKChatContainer.revealOffset(rowMaxY: 650, margin: 12, offset: 100, visibleHeight: 600, maxOffset: 2000) == nil)
     }
+
+    @Test func theRevealRidesOnlyTheComposersRise() {
+        // Keyboard from off screen (678) to 374: the bar gives up 38 for 8, it rises 274.
+        #expect(LVKChatContainer.composerRise(fromTop: 678, toTop: 374, screenHeight: 678, insetChange: 30, done: 0) == 274)
+        // Half way already: the half still to come.
+        #expect(LVKChatContainer.composerRise(fromTop: 678, toTop: 374, screenHeight: 678, insetChange: 30, done: 0.5) == 137)
+        // Already up (a taller keyboard): the bar's inset stays, it rises with the keyboard.
+        #expect(LVKChatContainer.composerRise(fromTop: 400, toTop: 374, screenHeight: 678, insetChange: 30, done: 0) == 26)
+        // Going down: nothing rides.
+        #expect(LVKChatContainer.composerRise(fromTop: 374, toTop: 678, screenHeight: 678, insetChange: 30, done: 0) == 0)
+    }
+
+    @Test func aRevealLongerThanTheRiseFinishesAfterIt() {
+        let long = LVKChatContainer.revealSplit(total: 423, ride: 274)
+        #expect(long.ride == 274 && long.rest == 149)
+        let short = LVKChatContainer.revealSplit(total: 126, ride: 274)
+        #expect(short.ride == 126 && short.rest == 0)
+        let none = LVKChatContainer.revealSplit(total: 0, ride: 274)
+        #expect(none.ride == 0 && none.rest == 0)
+    }
 }
