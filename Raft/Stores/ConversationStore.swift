@@ -34,6 +34,8 @@ struct PendingSend: Identifiable, Hashable, Sendable {
     /// pending row draws them as the sent message will, from `LocalSendImages`.
     var attachments: [MessageAttachment] = []
     var asTask = false
+    /// §24.5: the quote's optimistic target, drawn at once (`buildInlineQuoteSendArtifacts`).
+    var resolvedQuotes: [String: ResolvedQuote]?
 
     var id: String { randomId }
 }
@@ -383,13 +385,49 @@ final class ConversationStore {
     func receive(_ message: Message) {
         guard message.channelId == nil || message.channelId == channelId else { return }
         clearTyping(agentId: message.senderType == "agent" ? message.senderId : nil)
+        var message = message
         if let randomId = message.randomId {
+            // This device's quote send: its optimistic targets until the server's (§24.5).
+            if message.resolvedQuotes == nil, let sent = pending.first(where: { $0.randomId == randomId })?.resolvedQuotes {
+                message.resolvedQuotes = sent
+            }
             pending.removeAll { $0.randomId == randomId }
         }
         guard !isDetached, phase == .loaded else { return }
         merge([message])
         absorbThreads([:], from: [message])
         scheduleMarkRead()
+        hydrateQuotes(message.id)
+    }
+
+    // MARK: Quote targets (§24.4)
+
+    /// Messages whose `resolvedQuotes` are being fetched: their quote headers are skeletons.
+    private(set) var hydratingQuotes: Set<String> = []
+
+    /// How long a quote header waits for its target before it degrades (§24.4).
+    static let quoteHydrationLimit: Duration = .seconds(3)
+
+    /// A socket message with a quote and no targets: fetched once
+    /// (`GET messages/{id}/resolved-quotes`, the web's `resolvedQuotesHydrationStore`).
+    func hydrateQuotes(_ messageId: String) {
+        guard let message = message(id: messageId), message.resolvedQuotes == nil,
+              QuoteReply.hasRef(message.content), !hydratingQuotes.contains(messageId) else { return }
+        hydratingQuotes.insert(messageId)
+        let content = message.content
+        Task { [weak self] in
+            try? await Task.sleep(for: Self.quoteHydrationLimit)
+            self?.hydratingQuotes.remove(messageId)
+        }
+        Task { [weak self, api] in
+            let resolved = (try? await api.resolvedQuotes(messageId: messageId)) ?? [:]
+            guard let self else { return }
+            if let index = self.messages.firstIndex(where: { $0.id == messageId }),
+               self.messages[index].content == content, self.messages[index].resolvedQuotes == nil {
+                self.messages[index].resolvedQuotes = resolved
+            }
+            self.hydratingQuotes.remove(messageId)
+        }
     }
 
     /// `message:updated` / `thread:reply_updated`: the new copy replaces the held one (edits,
@@ -415,8 +453,12 @@ final class ConversationStore {
         var updated = message.keepingQuestionCard(of: messages[index])
         if updated.channelId == nil { updated.channelId = messages[index].channelId }
         if updated.seq == nil { updated.seq = messages[index].seq }
+        if updated.resolvedQuotes == nil, updated.content == messages[index].content {
+            updated.resolvedQuotes = messages[index].resolvedQuotes
+        }
         messages[index] = updated
         absorbThreads([:], from: [updated])
+        hydrateQuotes(updated.id)
     }
 
     /// A card's new `actionMetadata` (the execute response of a question card this person
@@ -528,12 +570,15 @@ final class ConversationStore {
     /// The pending row alone, synchronously (the screen calls this on the tap, before any
     /// upload or network wait); `deliver` sends it. Nil when nothing is to be sent.
     @discardableResult
-    func enqueue(_ text: String, mentions: [MessageMention] = [], hasAttachments: Bool = false, attachmentNames: [String] = [], attachments: [MessageAttachment] = [], asTask: Bool = false, randomId: String? = nil, createdAt: Date? = nil) -> String? {
+    func enqueue(_ text: String, mentions: [MessageMention] = [], hasAttachments: Bool = false, attachmentNames: [String] = [], attachments: [MessageAttachment] = [], asTask: Bool = false, randomId: String? = nil, createdAt: Date? = nil, quote: ComposerQuote? = nil, resolvedQuotes: [String: ResolvedQuote]? = nil) -> String? {
         guard !preferences.readOnly else {
             errorMessage = StoreError.readOnly.errorDescription
             return nil
         }
-        let content = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var content = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // §24.5: the quote goes first, in the web's format; the reply may be empty.
+        let artifacts = quote?.sendArtifacts(body: content)
+        if let artifacts { content = artifacts.content }
         guard !content.isEmpty || hasAttachments else { return nil }
         guard content.count <= SendMessageBody.maxContentLength else {
             errorMessage = "That message is too long."
@@ -548,7 +593,8 @@ final class ConversationStore {
             createdAt: createdAt ?? now(),
             attachmentNames: attachmentNames,
             attachments: attachments,
-            asTask: asTask
+            asTask: asTask,
+            resolvedQuotes: artifacts?.resolved ?? resolvedQuotes
         )
         pending.append(item)
         localSendIds.insert(item.randomId)
@@ -703,7 +749,12 @@ final class ConversationStore {
         guard !incoming.isEmpty else { return }
         var byId = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
         for message in incoming where message.channelId == nil || message.channelId == channelId {
-            byId[message.id] = message.keepingQuestionCard(of: byId[message.id])
+            var message = message.keepingQuestionCard(of: byId[message.id])
+            // A socket copy (no quote targets) after the page's or the send's: the targets stay.
+            if message.resolvedQuotes == nil, let held = byId[message.id], held.content == message.content {
+                message.resolvedQuotes = held.resolvedQuotes
+            }
+            byId[message.id] = message
         }
         messages = Self.sorted(Array(byId.values))
     }

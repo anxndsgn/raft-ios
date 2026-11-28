@@ -131,6 +131,12 @@ final class LVKChatController {
     /// Back to the first row (the task page's title: its head).
     func scrollToTop(animated: Bool) { container?.scrollToTop(animated: animated) }
 
+    /// A quote's jump (§24.3): the row sprung to the middle; false when it is not a row.
+    func scrollToRow(_ id: String) -> Bool { container?.scrollToRow(id) ?? false }
+
+    /// Some of the row is on screen (Back to reply, §24.3).
+    func isRowVisible(_ id: String) -> Bool { container?.isRowVisible(id) ?? false }
+
     /// Writing begins (`LVKChatContainer.holdEndForWriting`).
     func holdEndForWriting(reach: CGFloat) { container?.holdEndForWriting(reach: reach) }
 
@@ -1350,6 +1356,27 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
             list.layoutIfNeeded()
         }
         list.scroll(to: CGPoint(x: list.contentOffset.x, y: top))
+    }
+
+    /// A quote's jump (§24.3): the row sprung to the middle of the visible area, the end let go
+    /// of. False: not a row of the list.
+    func scrollToRow(_ id: String) -> Bool {
+        guard pinnedOnce, list.content.contains(where: { $0.id == id }) else { return false }
+        followsEnd = false
+        placedLanding = nil
+        list.stopMomentum()
+        list.layoutIfNeeded()
+        list.scrollToRow(with: id, at: .middle, animated: window != nil)
+        return true
+    }
+
+    /// Some of the row is inside the visible area (between the insets).
+    func isRowVisible(_ id: String) -> Bool {
+        guard list.content.contains(where: { $0.id == id }) else { return false }
+        let row = list.rectForRow(with: id)
+        let top = list.contentOffset.y + list.adjustedContentInset.top
+        let bottom = list.contentOffset.y + list.bounds.height - list.adjustedContentInset.bottom
+        return row.maxY > top && row.minY < bottom
     }
 
     /// Writing begins (the composer takes the focus, before the keyboard's resize) on a list

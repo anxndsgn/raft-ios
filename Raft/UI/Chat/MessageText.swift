@@ -586,6 +586,11 @@ enum PlainText {
                 ? L10n.t("ios_attachment_one_a11y", "1 attachment")
                 : L10n.f("ios_attachments_count_a11y", "%1$d attachments", count)
         }
+        // §24.6: a quote reply shows its own words, marked as a reply ("↩︎ Quoted message" alone).
+        if QuoteReply.hasRef(content) {
+            let reply = QuoteReply.replyText(content)
+            return "↩\u{FE0E} " + (reply.isEmpty ? L10n.t("ios_quote_empty_excerpt", "Quoted message") : preview(reply))
+        }
         // Markers CommonMark leaves as text (bold next to CJK punctuation, a server-cut "**…").
         // A diagram reads as its type name, no brackets (§21.1, Camo b13): "Flowchart".
         let blocks = MessageMarkup.blocks(content)

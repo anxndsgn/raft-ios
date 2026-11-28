@@ -36,6 +36,8 @@ final class ComposerModel {
     }
 
     var text = ""
+    /// §24.5: the message being quoted (one at a time; a new one replaces it).
+    var quote: ComposerQuote?
     var mentions: [MessageMention] = []
     var asTask = false
     var attachments: [DraftAttachment] = []
@@ -85,12 +87,12 @@ final class ComposerModel {
 
     var canSend: Bool {
         guard !sent else { return false }
-        return !trimmedText.isEmpty || attachments.contains { if case .failed = $0.state { false } else { true } }
+        return !trimmedText.isEmpty || quote != nil || attachments.contains { if case .failed = $0.state { false } else { true } }
     }
 
     var isUploading: Bool { attachments.contains { $0.state == .uploading } }
     /// Unsent text or files: keeps the composer expanded with the keyboard down.
-    var hasDraft: Bool { !sent && (!text.isEmpty || !attachments.isEmpty) }
+    var hasDraft: Bool { !sent && (!text.isEmpty || !attachments.isEmpty || quote != nil) }
     /// Drawn empty: no text, or sent (`sent`).
     var showsEmpty: Bool { sent || text.isEmpty }
 
@@ -292,6 +294,8 @@ struct ComposerPanel: View {
     var retryUpload: (UUID) -> Void = { _ in }
     /// Set while the channel is previewed: the panel is the Join bar.
     var join: ComposerJoin?
+    /// A tap on the quote's preview (§24.5): to the quoted message.
+    var openQuote: () -> Void = {}
 
     private var placeholder: String {
         switch mode {
@@ -347,6 +351,7 @@ struct ComposerPanel: View {
             }
         }
         .animation(.raftSend, value: model.attachments.count)
+        .animation(.raftSend, value: model.quote)
     }
 
     private func setExpanded(_ target: Bool) {
@@ -375,6 +380,18 @@ struct ComposerPanel: View {
                 joinContent(join)
                     .transition(.opacity.animation(.easeOut(duration: 0.15)))
             } else {
+                if expanded, let quote = model.quote, !model.sent {
+                    // §24.5 (137): over the text, a hairline under it.
+                    VStack(spacing: 0) {
+                        ComposerQuoteBar(quote: quote, open: openQuote, remove: {
+                            withAnimation(.raftSend) { model.quote = nil }
+                        })
+                        .padding(EdgeInsets(top: 8, leading: 16, bottom: 6, trailing: 4))
+                        Rectangle().fill(Color.raftHairline).frame(height: 0.5)
+                            .padding(.horizontal, 16)
+                    }
+                    .transition(.opacity)
+                }
                 let tray = expanded && !model.attachments.isEmpty
                 if tray {
                     // Full panel width: the tray's own content margins inset the thumbnails to

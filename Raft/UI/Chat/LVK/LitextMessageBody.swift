@@ -115,11 +115,13 @@ struct LitextBodyLabel: UIViewRepresentable {
         label.setContentHuggingPriority(.defaultLow, for: .horizontal)
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         label.attributedText = text
+        context.coordinator.quote = Coordinator.quote(context.environment)
         return label
     }
 
     func updateUIView(_ label: LitextBodyView, context: Context) {
         context.coordinator.parent = self
+        context.coordinator.quote = Coordinator.quote(context.environment)
         label.topOverflow = overflow.top
         if !label.attributedText.isEqual(to: text) { label.attributedText = text }
     }
@@ -153,13 +155,40 @@ struct LitextBodyLabel: UIViewRepresentable {
         /// The system's Copy / Look Up / Translate / Share, plus the message's actions menu: a
         /// long press on the text selects (it does not open the menu), so the menu stays one
         /// tap away from the selection.
+        /// §24.5 (138): Quote the selected passage, after Copy.
+        var quote: ((String) -> Void)?
+
+        static func quote(_ environment: EnvironmentValues) -> ((String) -> Void)? {
+            guard let messageId = environment.quoteSelectionMessageId, let quote = environment.quoteActions?.quoteSelection else { return nil }
+            return { text in MainActor.assumeIsolated { quote(messageId, text) } }
+        }
+
         func textLabelView(_ textLabelView: TextLabelView, editMenuForSelection selection: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
-            guard let actions = parent.onActions else { return nil }
-            let more = UIAction(title: L10n.t("ios_lvk_message_actions", "Message actions…"), image: UIImage(systemName: "ellipsis.circle")) { [weak textLabelView] _ in
-                textLabelView?.clearSelection()
-                actions()
+            var children = suggestedActions
+            if let quote, let text = Self.selectedText(textLabelView.attributedText, selection) {
+                let action = UIAction(title: L10n.t("ios_quote_action", "Quote"), image: UIImage(systemName: "text.quote")) { [weak textLabelView] _ in
+                    textLabelView?.clearSelection()
+                    quote(text)
+                }
+                children.insert(action, at: min(1, children.count))
             }
-            return UIMenu(children: suggestedActions + [more])
+            if let actions = parent.onActions {
+                let more = UIAction(title: L10n.t("ios_lvk_message_actions", "Message actions…"), image: UIImage(systemName: "ellipsis.circle")) { [weak textLabelView] _ in
+                    textLabelView?.clearSelection()
+                    actions()
+                }
+                children.append(more)
+            }
+            return children.count == suggestedActions.count ? nil : UIMenu(children: children)
+        }
+
+        /// The selection's text without the chips' padding; nil when blank.
+        static func selectedText(_ text: NSAttributedString, _ range: NSRange) -> String? {
+            guard range.location != NSNotFound, range.length > 0, NSMaxRange(range) <= text.length else { return nil }
+            let value = text.attributedSubstring(from: range).string
+                .replacingOccurrences(of: "\u{202F}", with: "")
+                .replacingOccurrences(of: "\u{FFFC}", with: "")
+            return value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : value
         }
     }
 }

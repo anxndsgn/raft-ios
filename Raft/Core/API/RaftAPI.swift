@@ -119,6 +119,15 @@ struct RaftAPI: Sendable {
         )
     }
 
+    /// `GET messages/{id}/resolved-quotes`: the reader's quote targets of one message (§24.1),
+    /// for a message that came over the socket (broadcasts never carry them).
+    func resolvedQuotes(messageId: String) async throws -> [String: ResolvedQuote] {
+        try await client.send(
+            .get("messages/\(Self.segment(messageId))/resolved-quotes"),
+            as: ResolvedQuotesResponse.self
+        ).resolvedQuotes
+    }
+
     /// `GET messages/sync?since_seq=&limit=&channel_id=`: messages after a server-wide seq (bare array).
     func syncMessages(sinceSeq: Int64, limit: Int = 200, channelId: String? = nil) async throws -> [Message] {
         var query = [URLQueryItem(name: "since_seq", value: String(sinceSeq)), URLQueryItem(name: "limit", value: String(limit))]

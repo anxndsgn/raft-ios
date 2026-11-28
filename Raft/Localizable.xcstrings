@@ -10905,6 +10905,270 @@
         }
       }
     },
+    "ios_quote_action" : {
+      "comment" : "Quote replies (§24, b13 copy by Camo)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quote"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "引用"
+          }
+        }
+      }
+    },
+    "ios_quote_attachments" : {
+      "comment" : "Quote replies (§24, b13 copy by Camo)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 attachment"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$d attachments"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 个附件"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$d 个附件"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "ios_quote_back_to_reply" : {
+      "comment" : "Quote replies (§24, b13 copy by Camo)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Back to reply"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回到回复"
+          }
+        }
+      }
+    },
+    "ios_quote_block_a11y" : {
+      "comment" : "Quote replies (§24, b13 copy by Camo)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quote from %1$@: %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 的引用：%2$@"
+          }
+        }
+      }
+    },
+    "ios_quote_composer_a11y" : {
+      "comment" : "Quote replies (§24, b13 copy by Camo)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quoting %1$@: %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在引用 %1$@：%2$@"
+          }
+        }
+      }
+    },
+    "ios_quote_empty_excerpt" : {
+      "comment" : "Quote replies (§24, b13 copy by Camo)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quoted message"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "引用的消息"
+          }
+        }
+      }
+    },
+    "ios_quote_images" : {
+      "comment" : "Quote replies (§24, b13 copy by Camo)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 image"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$d images"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 张图片"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$d 张图片"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "ios_quote_jump_hint" : {
+      "comment" : "Quote replies (§24, b13 copy by Camo)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jumps to the original message"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳到原消息"
+          }
+        }
+      }
+    },
+    "ios_quote_one_file" : {
+      "comment" : "Quote replies (§24, b13 copy by Camo)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 file"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 个文件"
+          }
+        }
+      }
+    },
+    "ios_quote_plain_a11y" : {
+      "comment" : "Quote replies (§24, b13 copy by Camo)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quote: %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "引用：%1$@"
+          }
+        }
+      }
+    },
+    "ios_quote_remove" : {
+      "comment" : "Quote replies (§24, b13 copy by Camo)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove quote"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消引用"
+          }
+        }
+      }
+    },
+    "ios_quote_unavailable" : {
+      "comment" : "Quote replies (§24, b13 copy by Camo)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Original message isn’t available"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原消息不可用"
+          }
+        }
+      }
+    },
     "ios_reaction_including_you" : {
       "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:672",
       "extractionState" : "manual",

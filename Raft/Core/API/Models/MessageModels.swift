@@ -151,8 +151,12 @@ struct Message: Sendable, Hashable, Decodable, Identifiable {
     var forwardBundle: JSONValue?
     var externalAuthor: JSONValue?
     var delegatedBy: JSONValue?
+    /// §24.1: the reader's verified quote targets, by block index; nil when the server sent none
+    /// (socket broadcasts never carry them).
+    var resolvedQuotes: [String: ResolvedQuote]?
 
     private enum CodingKeys: String, CodingKey {
+        case resolvedQuotes
         case id, seq, channelId, senderType, senderId, senderName, senderDescription, senderMembershipStatus, senderAvatarUrl
         case messageType, content, randomId, threadId, createdAt, updatedAt, deletedAt, attachments, reactions
         case mentions, replyCount, threadSummary, conversationContext, actionMetadata, commentRef, forwardBundle
@@ -188,6 +192,7 @@ struct Message: Sendable, Hashable, Decodable, Identifiable {
         forwardBundle = c.nonNullJSON(.forwardBundle)
         externalAuthor = c.nonNullJSON(.externalAuthor)
         delegatedBy = c.nonNullJSON(.delegatedBy)
+        resolvedQuotes = try? c.decodeIfPresent([String: ResolvedQuote].self, forKey: .resolvedQuotes)
     }
 
     var isDeleted: Bool { !(deletedAt ?? "").isEmpty }

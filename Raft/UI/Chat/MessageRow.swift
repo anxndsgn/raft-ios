@@ -167,7 +167,10 @@ struct MessageRowModel: Identifiable, Equatable {
     }
 
     /// The text Copy text puts on the pasteboard.
-    var plainText: String { PlainText.from(text) }
+    var plainText: String { PlainText.from(QuoteReply.replyText(text)) }
+
+    /// The server's quote targets (§24.1), or the optimistic ones of this device's send.
+    var resolvedQuotes: [String: ResolvedQuote]? { message?.resolvedQuotes ?? pending?.resolvedQuotes }
 }
 
 /// What rows need from the conversation around them. Equal when the values are and the stores
@@ -336,6 +339,7 @@ struct MessageRowView: View {
                 // row's height never changes for it (send-flow b6 #1).
                 bodyText
                     .environment(\.mermaidMessageInfo, MermaidMessageInfo(author: row.persona.name, date: row.date))
+                    .environment(\.messageQuotes, MessageQuotes(messageId: row.message?.id, resolved: row.resolvedQuotes))
                     .environment(\.openURL, OpenURLAction { url in
                         if let model, MainActor.assumeIsolated({
                             model.handleArtifactURL(url, hostConversationId: artifactHostConversationId)
@@ -578,7 +582,7 @@ struct MessageRowView: View {
                     .padding(.top, 4)
                     .padding(.bottom, 2)
             } else if row.showsBody, litextBody {
-                LitextMessageText(
+                QuotedMessageBody(
                     content: row.text,
                     mentions: row.mentions,
                     currentUserId: context.currentUserId,
@@ -619,8 +623,10 @@ struct MessageRowView: View {
     }
 
     private var a11yBody: String {
-        let spoken = ArtifactLinkChipResolver.spoken(row.text, chips: artifactChips)
-        var parts = [PlainText.from(spoken).trimmingCharacters(in: .whitespacesAndNewlines)]
+        // §24.7: the quotes ("Quote from wenyi: …"), then the reply's own words.
+        var parts = QuoteDisplay.spokenQuotes(row.text, resolved: row.resolvedQuotes)
+        let spoken = ArtifactLinkChipResolver.spoken(QuoteReply.replyText(row.text), chips: artifactChips)
+        parts.append(PlainText.from(spoken).trimmingCharacters(in: .whitespacesAndNewlines))
         if row.attachments.count == 1 {
             parts.append(L10n.t("ios_attachment_one_a11y", "1 attachment"))
         } else if row.attachments.count > 1 {

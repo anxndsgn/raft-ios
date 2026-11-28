@@ -139,15 +139,18 @@ final class ThreadStore {
     /// here (`pendingBeforeThread`); once the thread is created it moves, same `randomId`, into
     /// the replies store, which matches the server's copy to it.
     @discardableResult
-    func enqueueReply(_ text: String, mentions: [MessageMention] = [], hasAttachments: Bool = false, attachmentNames: [String] = [], attachments: [MessageAttachment] = []) -> String? {
+    func enqueueReply(_ text: String, mentions: [MessageMention] = [], hasAttachments: Bool = false, attachmentNames: [String] = [], attachments: [MessageAttachment] = [], quote: ComposerQuote? = nil) -> String? {
         guard !preferences.readOnly else {
             errorMessage = StoreError.readOnly.errorDescription
             return nil
         }
         if let replies {
-            return replies.enqueue(text, mentions: mentions, hasAttachments: hasAttachments, attachmentNames: attachmentNames, attachments: attachments)
+            return replies.enqueue(text, mentions: mentions, hasAttachments: hasAttachments, attachmentNames: attachmentNames, attachments: attachments, quote: quote)
         }
-        let content = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var content = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // §24.5: the quote first, in the web's format.
+        let artifacts = quote?.sendArtifacts(body: content)
+        if let artifacts { content = artifacts.content }
         guard !content.isEmpty || hasAttachments else { return nil }
         guard content.count <= SendMessageBody.maxContentLength else {
             errorMessage = "That message is too long."
@@ -161,7 +164,8 @@ final class ThreadStore {
             state: .sending,
             createdAt: Date(),
             attachmentNames: attachmentNames,
-            attachments: attachments
+            attachments: attachments,
+            resolvedQuotes: artifacts?.resolved
         )
         pendingBeforeThread.append(item)
         return item.randomId
@@ -189,7 +193,8 @@ final class ThreadStore {
                 attachmentNames: item.attachmentNames,
                 attachments: item.attachments,
                 randomId: item.randomId,
-                createdAt: item.createdAt
+                createdAt: item.createdAt,
+                resolvedQuotes: item.resolvedQuotes
             )
         }
         guard let replies else { return }

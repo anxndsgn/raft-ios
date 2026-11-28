@@ -55,6 +55,8 @@ struct ThreadView: View {
     @State private var targetFrame: CGRect?
     /// VoiceOver lands on the reply the thread opened at (29c).
     @AccessibilityFocusState private var focusedEntry: String?
+    /// §24.3: after a quote's jump, the reply it came from (Back to reply).
+    @State private var backToReply: QuoteReturn?
     @State private var pickingPhotos = false
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var importingFiles = false
@@ -325,8 +327,10 @@ struct ThreadView: View {
                 focusedEntry = id
             }
         )
+        .environment(\.quoteActions, quoteActions)
+        .overlay(alignment: .bottom) { backToReplyOverlay }
         .overlay(alignment: .top) { lvkPhaseState }
-        .jumpToLatest(shown: (farFromEnd || replies?.isDetached == true) && store.phase == .loaded) {
+        .jumpToLatest(shown: backToReply == nil && (farFromEnd || replies?.isDetached == true) && store.phase == .loaded) {
             Task {
                 if let replies, replies.isDetached {
                     // A reply's window away from the newest (opened at it): the newest page
@@ -961,7 +965,8 @@ struct ThreadView: View {
                 retryUpload: { id in
                     composer.retryUpload(id, channelId: uploadChannelId, api: workspace.api, readOnly: model.preferences.readOnly)
                 },
-                join: isPreview ? joinFlow.bar(channelId: store.parentChannelId, name: parentChannelName, workspace: workspace, reduceMotion: reduceMotion) : nil
+                join: isPreview ? joinFlow.bar(channelId: store.parentChannelId, name: parentChannelName, workspace: workspace, reduceMotion: reduceMotion) : nil,
+                openQuote: { if let quote = composer.quote { jumpToQuoted(quote.messageId, from: nil) } }
             )
             .disabled(store.phase != .loaded && !isPreview)
         }
@@ -1009,7 +1014,8 @@ struct ThreadView: View {
                     mentions: draft.resolvedMentions,
                     hasAttachments: !draft.attachments.isEmpty,
                     attachmentNames: draft.attachments.map(\.filename),
-                    attachments: files
+                    attachments: files,
+                    quote: draft.quote
                 )
             }
             withAnimation(.raftSend) { draft.sent = true }
@@ -1040,7 +1046,8 @@ struct ThreadView: View {
                 mentions: draft.resolvedMentions,
                 hasAttachments: !draft.attachments.isEmpty,
                 attachmentNames: draft.attachments.map(\.filename),
-                attachments: files
+                attachments: files,
+                quote: draft.quote
             )
         }
         retire(draft)
@@ -1245,6 +1252,12 @@ struct ThreadView: View {
         ]
         QuestionCardMenu.insert(into: &items, message: message) { copy($0) }
         if !isPreview, let save = workspace.saved.menuItem(for: message) { items.insert(save, at: 0) }
+        // §24.5: Quote first in a thread (no Reply in thread here).
+        if !isPreview, QuoteReply.canQuote(message) {
+            items.insert(MessageMenuItem(id: "quote", title: L10n.t("ios_quote_action", "Quote"), systemImage: "text.quote") { [interactions] in
+                presentAfterOverlay(interactions) { startQuote(message) }
+            }, at: 0)
+        }
         interactions.present(MessageActionTarget(
             row: row,
             frame: frame,
@@ -1254,6 +1267,98 @@ struct ThreadView: View {
             react: { emoji in react(message.id, emoji) },
             moreReactions: { interactions.pickEmoji(for: message.id) }
         ))
+    }
+
+    // MARK: Quotes (§24)
+
+    /// A message of this thread (its parent or a reply).
+    private func threadMessage(_ id: String) -> Message? {
+        if store.parent?.id == id { return store.parent }
+        return replies?.message(id: id)
+    }
+
+    private func quoteRowId(_ messageId: String) -> String {
+        if store.parent?.id == messageId { return Self.lvkParentId }
+        return replyEntries(messages: replies?.messages ?? [], pending: replies?.pending ?? []).entryId(forMessage: messageId)
+    }
+
+    private var quoteActions: QuoteActions {
+        var actions = QuoteActions()
+        actions.jump = { (quote: ResolvedQuote, from: String) in jumpToQuoted(quote.messageId, from: from) }
+        actions.persona = { (quote: ResolvedQuote) -> Persona in
+            if let original = threadMessage(quote.messageId) { return workspace.directory.persona(for: original) }
+            return workspace.directory.persona(type: quote.author.type, id: "", name: quote.author.name)
+        }
+        actions.attachmentSuffix = { (quote: ResolvedQuote) -> String? in
+            guard let original = threadMessage(quote.messageId) else { return nil }
+            return QuoteDisplay.attachmentSuffix(original.attachments)
+        }
+        if !isPreview {
+            actions.quoteSelection = { (messageId: String, text: String) in
+                guard let message = threadMessage(messageId) else { return }
+                startQuote(message, selection: text)
+            }
+        }
+        actions.isHydrating = { (id: String) -> Bool in replies?.hydratingQuotes.contains(id) ?? false }
+        return actions
+    }
+
+    private func startQuote(_ message: Message, selection: String? = nil) {
+        let name = workspace.directory.persona(for: message).name
+        guard let quote = ComposerQuote.make(message: message, authorName: name, selection: selection) else { return }
+        withAnimation(.raftSend) { composer.quote = quote }
+        composerFocused = true
+    }
+
+    /// §24.3: in the thread, scrolled to and flashed (Back to reply offered); otherwise the
+    /// thread opens at it, or "isn't available".
+    private func jumpToQuoted(_ messageId: String, from sourceId: String?) {
+        let target = quoteRowId(messageId)
+        if threadMessage(messageId) != nil, lvk.scrollToRow(target) {
+            interactions.flash(target)
+            focusedEntry = target
+            if let sourceId { offerBackToReply(quoteRowId(sourceId)) }
+            return
+        }
+        Task {
+            do {
+                guard let channelId = store.threadChannelId else { throw CancellationError() }
+                _ = try await workspace.api.messageContext(messageId: messageId, channelId: channelId, before: 0, after: 0)
+                model.push(.thread(ThreadRef(
+                    parentChannelId: store.parentChannelId,
+                    parentMessageId: store.parentMessageId,
+                    threadChannelId: channelId,
+                    title: store.title,
+                    focusMessageId: messageId,
+                    parent: store.parent
+                )))
+            } catch {
+                model.showToast(L10n.t("ios_quote_unavailable", "Original message isn’t available"))
+            }
+        }
+    }
+
+    private func offerBackToReply(_ entryId: String) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !lvk.isRowVisible(entryId) else { return }
+            let back = QuoteReturn(entryId: entryId)
+            withAnimation(JumpToLatest.animation(shown: true)) { backToReply = back }
+            try? await Task.sleep(for: QuoteReturn.lifetime)
+            if backToReply == back { withAnimation(JumpToLatest.animation(shown: false)) { backToReply = nil } }
+        }
+    }
+
+    @ViewBuilder private var backToReplyOverlay: some View {
+        if let back = backToReply {
+            BackToReplyButton {
+                withAnimation(JumpToLatest.animation(shown: false)) { backToReply = nil }
+                if lvk.scrollToRow(back.entryId) { interactions.flash(back.entryId) }
+                focusedEntry = back.entryId
+            }
+            .padding(.bottom, 12)
+            .transition(.scale(scale: 0.8).combined(with: .opacity))
+        }
     }
 
     private func open(_ attachment: MessageAttachment) {
