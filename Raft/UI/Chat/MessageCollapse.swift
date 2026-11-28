@@ -1,3 +1,4 @@
+import CoreText
 import Observation
 import SwiftUI
 import UIKit
@@ -60,6 +61,8 @@ enum MessageCollapse {
         var kind: Kind
         var y: CGFloat
         var height: CGFloat
+        /// A text block's lines, top to bottom, from the block's top (none: not known).
+        var lines: [ClosedRange<CGFloat>] = []
 
         var maxY: CGFloat { y + height }
     }
@@ -85,10 +88,46 @@ enum MessageCollapse {
                 if cut < CGFloat(minLines) * L { cut = block.maxY }
             }
         }
+        // In a text block, a cut in the space between lines (a paragraph break) goes up to the
+        // last line's bottom: the fade lies on text, not on blank space.
+        if let block = blocks.first(where: { $0.y < cut - 0.5 && $0.maxY > cut + 0.5 }), block.kind == .text, !block.lines.isEmpty {
+            cut = snapToText(cut, block: block)
+        }
         cut = max(cut, 0)
         // Folding must hide at least 3 lines, or it is not worth a tap.
         guard fullHeight - cut >= CGFloat(hiddenLinesAtLeast) * L - 0.5, cut > 0 else { return nil }
         return cut
+    }
+
+    /// The cut moved up out of the space between a text block's lines (see `cut`).
+    static func snapToText(_ cut: CGFloat, block: Block) -> CGFloat {
+        let local = cut - block.y
+        if block.lines.contains(where: { $0.lowerBound < local - 0.5 && $0.upperBound > local + 0.5 }) { return cut }
+        guard let above = block.lines.last(where: { $0.upperBound <= local + 0.5 }) else { return cut }
+        return block.y + above.upperBound
+    }
+
+    /// A text's lines laid out by Core Text at `width` (as the Litext label draws it): each line's
+    /// top and bottom from the text's top.
+    static func lineRanges(_ text: NSAttributedString, width: CGFloat) -> [ClosedRange<CGFloat>] {
+        guard width > 0, width.isFinite, text.length > 0 else { return [] }
+        let setter = CTFramesetterCreateWithAttributedString(text)
+        let height: CGFloat = 100_000
+        let frame = CTFramesetterCreateFrame(setter, CFRange(location: 0, length: 0), CGPath(rect: CGRect(x: 0, y: 0, width: width, height: height), transform: nil), nil)
+        guard let lines = CTFrameGetLines(frame) as? [CTLine], !lines.isEmpty else { return [] }
+        var origins = [CGPoint](repeating: .zero, count: lines.count)
+        CTFrameGetLineOrigins(frame, CFRange(location: 0, length: 0), &origins)
+        var ranges: [ClosedRange<CGFloat>] = []
+        for (line, origin) in zip(lines, origins) {
+            var ascent: CGFloat = 0
+            var descent: CGFloat = 0
+            var leading: CGFloat = 0
+            CTLineGetTypographicBounds(line, &ascent, &descent, &leading)
+            let top = height - origin.y - ascent
+            let bottom = height - origin.y + descent
+            if bottom > top { ranges.append(top...bottom) }
+        }
+        return ranges
     }
 
     /// L: the body font's line height plus the body leading (both already scaled).
@@ -140,13 +179,10 @@ final class MessageCollapseStore {
         order.removeAll { $0 == id }
     }
 
-    /// Recorded after the layout's pass (not during it).
+    /// Called by the layout on the main queue after its pass (not during it).
     func setFoldable(_ id: String, _ value: Bool) {
         guard foldable.contains(id) != value else { return }
-        DispatchQueue.main.async { [weak self] in
-            guard let self, self.foldable.contains(id) != value else { return }
-            if value { self.foldable.insert(id) } else { self.foldable.remove(id) }
-        }
+        if value { foldable.insert(id) } else { foldable.remove(id) }
     }
 }
 
@@ -177,14 +213,26 @@ private struct CollapseBlockKey: LayoutValueKey {
     static let defaultValue = MessageCollapse.Block.Kind.text
 }
 
+/// A text block's lines at a width (`MessageCollapse.lineRanges`).
+private struct CollapseLinesKey: LayoutValueKey {
+    static let defaultValue: CollapseLines? = nil
+}
+
+/// Read only on the main thread, in the body's layout.
+struct CollapseLines: @unchecked Sendable {
+    let compute: (CGFloat) -> [ClosedRange<CGFloat>]
+}
+
 /// A body block's kind for the cut, and its clip (it is shown only as tall as it is offered).
 struct CollapseBlockModifier: ViewModifier {
     var kind: MessageCollapse.Block.Kind
+    var lines: ((CGFloat) -> [ClosedRange<CGFloat>])?
 
     func body(content: Content) -> some View {
         TopClipLayout { content }
             .clipShape(OpenTopClip())
             .layoutValue(key: CollapseBlockKey.self, value: kind)
+            .layoutValue(key: CollapseLinesKey.self, value: lines.map(CollapseLines.init))
     }
 }
 
@@ -244,7 +292,8 @@ struct CollapsibleBodyLayout: Layout {
             if index > 0 { y += MessageCollapse.blockGap }
             sizes.append(size)
             ys.append(y)
-            models.append(.init(kind: block[CollapseBlockKey.self], y: y, height: size.height))
+            let lines = block[CollapseLinesKey.self].map { $0.compute(width ?? size.width) } ?? []
+            models.append(.init(kind: block[CollapseBlockKey.self], y: y, height: size.height, lines: lines))
             y += size.height
             w = max(w, size.width)
         }
@@ -284,8 +333,9 @@ struct CollapsibleBodyLayout: Layout {
             )
         }
         box.fadeBottom = isFolded ? shown.body : nil
+        // Recorded on the main queue after this pass (never trapping if laid out elsewhere).
         let id = id, foldable = plan.cut != nil, store = store
-        MainActor.assumeIsolated { store?.setFoldable(id, foldable) }
+        DispatchQueue.main.async { MainActor.assumeIsolated { store?.setFoldable(id, foldable) } }
     }
 }
 
@@ -393,7 +443,7 @@ struct CollapsibleBody<Content: View>: View {
 
 extension View {
     /// A body block's kind for the fold's cut; only applied inside a folding body.
-    @ViewBuilder func collapseBlock(_ kind: MessageCollapse.Block.Kind, active: Bool) -> some View {
-        if active { modifier(CollapseBlockModifier(kind: kind)) } else { self }
+    @ViewBuilder func collapseBlock(_ kind: MessageCollapse.Block.Kind, active: Bool, lines: ((CGFloat) -> [ClosedRange<CGFloat>])? = nil) -> some View {
+        if active { modifier(CollapseBlockModifier(kind: kind, lines: lines)) } else { self }
     }
 }

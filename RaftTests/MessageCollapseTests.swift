@@ -78,6 +78,22 @@ struct MessageCollapseTests {
         #expect(MessageCollapse.cut(blocks: short, fullHeight: 408 + L, lines: 10, lineHeight: L) == nil)
     }
 
+    @Test func cutInAParagraphBreakMovesUpToText() {
+        // Lines of 25 down to 225, a paragraph break, then lines from 260: the cut at 250 sits in
+        // the break and goes up to the last line's bottom (225).
+        var lines = (0..<9).map { CGFloat($0) * L...CGFloat($0 + 1) * L }
+        lines += (0..<10).map { 260 + CGFloat($0) * L...260 + CGFloat($0 + 1) * L }
+        let block = MessageCollapse.Block(kind: .text, y: 0, height: 510, lines: lines)
+        #expect(MessageCollapse.cut(blocks: [block], fullHeight: 510, lines: 10, lineHeight: L) == 225)
+    }
+
+    @Test func cutThroughALineStays() {
+        let lines = (0..<20).map { CGFloat($0) * 24...CGFloat($0) * 24 + 20 }
+        let block = MessageCollapse.Block(kind: .text, y: 0, height: 480, lines: lines)
+        // 250 falls in line 10 (240–260): kept.
+        #expect(MessageCollapse.cut(blocks: [block], fullHeight: 480, lines: 10, lineHeight: L) == 250)
+    }
+
     @Test func openedSetKeepsTheNewest500() {
         let store = MessageCollapseStore()
         store.expand("a")

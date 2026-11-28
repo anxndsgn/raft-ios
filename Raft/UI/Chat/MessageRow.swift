@@ -348,6 +348,8 @@ struct MessageRowView: View {
                         return .handled
                     })
                     .sendDimmed(row.state != .sent && row.state != .deleted)
+                    // §23.5: the control row ends in 6 of its own room; what follows comes 6 nearer.
+                    .padding(.bottom, controlShown && followsBody ? -6 : 0)
                 if row.state != .deleted,
                    row.showsBody,
                    !(row.message?.questionCard.map(QuestionCardView.draws) ?? false) {
@@ -608,6 +610,16 @@ struct MessageRowView: View {
         if isFolded { return Text(L10n.t("ios_message_expand_hint", "Expands the message")) }
         if isOpenedLong { return Text(L10n.t("ios_message_collapse_hint", "Collapses the message")) }
         return artifactChips.isEmpty ? Text(verbatim: "") : Text(L10n.t("ios_artifact_card_open_hint_a11y", "Opens this Artifact"))
+    }
+
+    /// Show more or Show less stands under the body.
+    private var controlShown: Bool { isFolded || isOpenedLong }
+
+    /// Something is drawn under the body (§23.5's spacing applies to it).
+    private var followsBody: Bool {
+        !row.attachments.isEmpty || !row.pendingAttachmentNames.isEmpty || !row.reactions.isEmpty
+            || (row.thread?.replyCount ?? 0) > 0 || row.isFailed
+            || (context.taskStore?.tasks(fromMessage: row.id).isEmpty == false)
     }
 
     // MARK: Body
