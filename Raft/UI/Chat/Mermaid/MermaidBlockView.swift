@@ -179,14 +179,13 @@ struct MermaidBlockView: View {
                     .overlay(alignment: .bottom) {
                         if image != nil, fit?.clipsBottom == true {
                             ZStack(alignment: .bottom) {
-                                LinearGradient(
-                                    stops: [.init(color: Color.raftCard.opacity(0), location: 0),
-                                            .init(color: Color.raftCard, location: 0.78),
-                                            .init(color: Color.raftCard, location: 1)],
-                                    startPoint: .top, endPoint: .bottom)
-                                    .frame(height: 72)
-                                    .allowsHitTesting(false)
-                                capsule.padding(.bottom, 12)
+                                VStack(spacing: 0) {
+                                    LinearGradient(stops: Self.capFadeStops, startPoint: .top, endPoint: .bottom)
+                                        .frame(height: 56)
+                                    Color.raftCard.frame(height: 46)
+                                }
+                                .allowsHitTesting(false)
+                                capsule.padding(.bottom, 6)
                             }
                         }
                     }
@@ -276,14 +275,29 @@ struct MermaidBlockView: View {
         }
         .frame(height: height, alignment: .top)
         .frame(maxWidth: .infinity)
-        // §21.5: right 40 pt fades into the card fill, above the diagram.
+        // Nothing of the image may spill past the diagram area (an overflowing stroke left a 1 px
+        // seam just past the right fade).
+        .clipped()
+        // §21.5: right 40 pt fades into the card fill, above the diagram. The solid tail runs 2 pt
+        // past the edge so pixel rounding can't leave an unfaded column.
         .overlay(alignment: .trailing) {
             if image != nil, fit?.clipsRight == true {
-                LinearGradient(colors: [Color.raftCard.opacity(0), Color.raftCard], startPoint: .leading, endPoint: .trailing)
-                    .frame(width: 40)
-                    .allowsHitTesting(false)
+                HStack(spacing: 0) {
+                    LinearGradient(colors: [Color.raftCard.opacity(0), Color.raftCard], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: 40)
+                    Color.raftCard.frame(width: 2)
+                }
+                .padding(.trailing, -2)
+                .allowsHitTesting(false)
             }
         }
+    }
+
+    /// §21.6: top 56 pt of the cap fade, card fill 0% → 100% top to bottom, ease-in going up
+    /// from the solid 46 pt base (opacity = 1 − (1 − t)²).
+    private static let capFadeStops: [Gradient.Stop] = (0...8).map { i in
+        let t = Double(i) / 8
+        return .init(color: Color.raftCard.opacity(1 - (1 - t) * (1 - t)), location: t)
     }
 
     private var wideBand: Bool {
