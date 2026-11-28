@@ -10306,13 +10306,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Turn on View source to read the diagram as text"
+            "value" : "View source shows the diagram as text"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "打开“查看源码”即可以文字阅读图表"
+            "value" : "打开“查看源码”，以文字阅读图表"
           }
         }
       }
