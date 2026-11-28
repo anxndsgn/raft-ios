@@ -220,7 +220,7 @@ struct NewMessageSheet: View {
                 )
             }
             // After the search bar: with the vertical bar the title block goes above it.
-            .raftNavigationTitle(L10n.t("ios_new_message_title", "New message"))
+            .raftNavigationTitle(L10n.t("ios_new_message_title", "New message"), barButtons: true)
             .onChange(of: query) { failedId = nil }
         }
         .presentationDetents([.large])

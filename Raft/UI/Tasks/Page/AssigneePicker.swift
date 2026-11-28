@@ -142,7 +142,7 @@ struct AssigneePicker: View {
                 )
                 .padding(.bottom, 12)
             }
-            .raftNavigationTitle(title)
+            .raftNavigationTitle(title, barButtons: true)
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)

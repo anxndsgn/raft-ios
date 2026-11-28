@@ -300,9 +300,11 @@ final class LitextLinkMenu: NSObject, UIContextMenuInteractionDelegate {
 
     private func preview() -> UITargetedPreview? {
         guard let label, label.window != nil, !rects.isEmpty else { return nil }
-        // Just the link's own boxes (text-line rects would pull in the lines around it).
+        // Just the link's own boxes (text-line rects would pull in the lines around it). No
+        // vertical outset: it would reach the neighbouring line's glyphs, which showed as dark
+        // fragments over a wrapped link.
         let path = UIBezierPath()
-        for rect in rects { path.append(UIBezierPath(roundedRect: rect.insetBy(dx: -4, dy: -4), cornerRadius: 7)) }
+        for rect in rects { path.append(UIBezierPath(roundedRect: rect.insetBy(dx: -4, dy: 0), cornerRadius: 7)) }
         let parameters = UIPreviewParameters()
         parameters.visiblePath = path
         return UITargetedPreview(view: label, parameters: parameters)

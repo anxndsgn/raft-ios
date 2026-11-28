@@ -90,7 +90,7 @@ struct TaskEditSheet: View {
                     .accessibilityIdentifier("task-edit-save")
                 }
             }
-            .raftNavigationTitle(TaskStrings.taskNumber(request.task.number))
+            .raftNavigationTitle(TaskStrings.taskNumber(request.task.number), barButtons: true)
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)

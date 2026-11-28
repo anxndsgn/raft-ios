@@ -64,7 +64,7 @@ struct QuestionCardSheet: View {
                         .accessibilityIdentifier("question-sheet-cancel")
                 }
             }
-            .raftNavigationTitle(title)
+            .raftNavigationTitle(title, barButtons: true)
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)

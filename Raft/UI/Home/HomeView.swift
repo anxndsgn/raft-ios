@@ -384,7 +384,7 @@ struct HomeView: View {
                 try await work()
             } catch {
                 UINotificationFeedbackGenerator().notificationOccurred(.error)
-                model.showToast(RaftToastItem(text: HomeRowFailure.message(row), kind: .failure))
+                model.showToast(RaftToastItem(text: HomeRowFailure.message(row, error: error, readOnly: model.preferences.readOnly), kind: .failure))
             }
         }
     }
@@ -400,7 +400,7 @@ struct HomeView: View {
             UINotificationFeedbackGenerator().notificationOccurred(.success)
         } catch {
             UINotificationFeedbackGenerator().notificationOccurred(.error)
-            model.showToast(RaftToastItem(text: HomeRowFailure.message(row), kind: .failure))
+            model.showToast(RaftToastItem(text: HomeRowFailure.message(row, error: error, readOnly: model.preferences.readOnly), kind: .failure))
         }
     }
 
@@ -607,8 +607,12 @@ struct HomeLayout: Equatable {
 
 /// "Couldn’t update #design. Try again." / the DM's name (§19.1.5).
 enum HomeRowFailure {
-    static func message(_ row: HomeRow) -> String {
-        L10n.f("ios_home_row_update_failed", "Couldn’t update %1$@. Try again.", row.kind == .channel ? "#\(row.title)" : row.displayTitle)
+    /// In read-only mode (or a `StoreError.readOnly`) the read-only line instead: nothing was sent.
+    static func message(_ row: HomeRow, error: Error? = nil, readOnly: Bool = false) -> String {
+        if readOnly || (error as? StoreError) == .readOnly {
+            return StoreError.readOnly.errorDescription ?? ""
+        }
+        return L10n.f("ios_home_row_update_failed", "Couldn’t update %1$@. Try again.", row.kind == .channel ? "#\(row.title)" : row.displayTitle)
     }
 }
 

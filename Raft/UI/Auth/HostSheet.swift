@@ -120,7 +120,7 @@ struct HostSheet: View {
                     .accessibilityIdentifier("host-cancel")
                 }
             }
-            .raftNavigationTitle(L10n.t("ios_host_title", "Host"))
+            .raftNavigationTitle(L10n.t("ios_host_title", "Host"), barButtons: true)
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
