@@ -197,6 +197,21 @@ struct QuestionCardPlacementTests {
         let plain = card(uiCard(questions: ["a", "b"].map { uiQuestion($0) }))
         #expect(QuestionCardRules.pages(plain).map { $0.map(\.id) } == [["a"], ["b"]])
     }
+
+    /// Design (build 9 qcard review): "Question n of total" only when every page holds one
+    /// question; a page of several hides it (Back/Next stay), one page never shows it.
+    @Test func thePageCounterOnlyCountsOneQuestionPages() {
+        let grouped = card(uiCard(questions: ["a", "b", "c"].map { uiQuestion($0) }, pages: [["a", "b"], ["c"]]))
+        #expect(!QuestionCardRules.showsPageCounter(QuestionCardRules.pages(grouped)))
+        let single = card(uiCard(questions: ["a", "b", "c"].map { uiQuestion($0) }, pages: [["a"], ["b"], ["c"]]))
+        #expect(QuestionCardRules.showsPageCounter(QuestionCardRules.pages(single)))
+        let plain = card(uiCard(questions: ["a", "b"].map { uiQuestion($0) }))
+        #expect(QuestionCardRules.showsPageCounter(QuestionCardRules.pages(plain)))
+        let onePage = card(uiCard(questions: ["a", "b"].map { uiQuestion($0) }, pages: [["a", "b"]]))
+        #expect(!QuestionCardRules.showsPageCounter(QuestionCardRules.pages(onePage)))
+        let oneQuestion = card(uiCard(questions: [uiQuestion("a")]))
+        #expect(!QuestionCardRules.showsPageCounter(QuestionCardRules.pages(oneQuestion)))
+    }
 }
 
 // MARK: Answers (§4, §9)
@@ -725,6 +740,33 @@ struct QuestionCardCenterTests {
         #expect(calls.toasts.first?.text == "This question has expired.")
         #expect(store.message(id: sampleId)?.questionCard?.state == .expired)
         #expect(core.server.count("POST actions/\(sampleId)/execute") == 1)
+        // Review A: "Sending…" until the row shows the ended card, never the open card again.
+        #expect(center.session(message.id).phase == .sending)
+        center.cardChanged(message.id, state: .expired)
+        #expect(center.session(message.id).phase == .editing)
+    }
+
+    @Test func anEndedRefusalGoesBackToAnsweringIfNoRowShowsIt() async {
+        let waits = Waits(quick: [undo])
+        let calls = Calls()
+        let center = makeCenter(waits: waits, calls: calls) { _, _ in
+            throw QuestionRefusal(error: .expired, message: "This question expired before your answer arrived.")
+        }
+        let message = uiSample()
+        center.submit(message, values: ["report_style": .choice(selected: ["each_step"])])
+        #expect(await until { calls.toasts.count == 1 })
+        #expect(center.session(message.id).phase == .sending)
+        #expect(await until { center.session(message.id).phase == .editing })
+    }
+
+    @Test func aNetworkFailureIsBackToAnsweringAtOnce() async {
+        let waits = Waits(quick: [undo])
+        let calls = Calls()
+        let center = makeCenter(waits: waits, calls: calls) { _, _ in throw APIError.transport("offline") }
+        let message = uiSample()
+        center.submit(message, values: ["report_style": .choice(selected: ["each_step"])])
+        #expect(await until { calls.toasts.count == 1 })
+        #expect(center.session(message.id).phase == .editing)
     }
 
     @Test func readOnlyNeverReachesTheServer() async throws {

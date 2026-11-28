@@ -89,6 +89,10 @@ final class QuestionCardCenter {
     /// the composer (qcard-spec §4.4); a new serial each time a field takes the focus.
     private(set) var reveal: QuestionRevealRequest?
 
+    /// A card ended by a refusal goes back to answering this long after it at the latest, if no
+    /// row showed the ended card (it was off screen).
+    static let endedRefusalFallback: Duration = .seconds(1)
+
     @ObservationIgnored private weak var workspace: Workspace?
     @ObservationIgnored private var sessions: [String: QuestionCardSession] = [:]
     @ObservationIgnored var execute: Execute
@@ -195,6 +199,9 @@ final class QuestionCardCenter {
             session.timer = nil
             session.submission = nil
             session.phase = .editing
+        } else if session.phase == .sending, session.submission == nil {
+            // A refusal that ended the card here (`send`): the card shows it now.
+            session.phase = .editing
         }
         if sheet?.id == messageId { sheet = nil }
     }
@@ -214,7 +221,18 @@ final class QuestionCardCenter {
         defer { if background != .invalid { UIApplication.shared.endBackgroundTask(background) } }
         let outcome = await answer(held, values: submission.values)
         session.submission = nil
-        session.phase = .editing
+        // A refusal that ends the card here (expired, closed) keeps "Sending…" until the row
+        // shows the ended card (`cardChanged`): back to answering first, the open card came
+        // back highlighted for a frame or more before the list took the new state, at its
+        // full height over the rows that had already moved up (build 9 qcard review A).
+        if case .refused(let refusal) = outcome, QuestionCardRules.failure(refusal).localState != nil, held.actionMetadata != nil {
+            Task { [weak session] in
+                try? await Task.sleep(for: Self.endedRefusalFallback)
+                if let session, session.phase == .sending, session.submission == nil { session.phase = .editing }
+            }
+        } else {
+            session.phase = .editing
+        }
         switch outcome {
         case .answered(let answered):
             session.draft = QuestionDraft()

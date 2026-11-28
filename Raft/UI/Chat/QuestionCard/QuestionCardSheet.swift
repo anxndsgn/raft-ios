@@ -97,7 +97,7 @@ struct QuestionCardSheet: View {
     private func pageView(_ index: Int) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if pages.count > 1 {
+                if QuestionCardRules.showsPageCounter(pages) {
                     Text(verbatim: L10n.f("actionCard.question.page", "Question %1$lld of %2$lld", Int64(index + 1), Int64(pages.count)))
                         .raftFont(.monoCaption)
                         .foregroundStyle(Color.raftTextTertiary)

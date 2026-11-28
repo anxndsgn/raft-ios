@@ -210,6 +210,13 @@ enum QuestionCardRules {
         card.sheetPages.map { ids in ids.compactMap { card.question(id: $0) } }
     }
 
+    /// Whether the sheet shows "Question n of total" over a page: only with more than one page,
+    /// each of one question (design, build 9 qcard review: a page of several questions made the
+    /// count read wrong; Back/Next stay).
+    static func showsPageCounter(_ pages: [[CardQuestion]]) -> Bool {
+        pages.count > 1 && pages.allSatisfy { $0.count == 1 }
+    }
+
     // MARK: Answers
 
     /// How many items a multiple-choice answer may take (Other… counts one): `minItems…maxItems`,

@@ -44,6 +44,10 @@ struct LVKChatItem: Identifiable, Hashable {
         return false
     }
 
+    /// A question card's row: a change of its card is drawn at once and the rows around it slide
+    /// (`LVKChatContainer.slideRows`).
+    var isQuestionCard: Bool { row?.message?.questionCard != nil }
+
     /// Whether a long press opens the row's actions menu.
     var isMessage: Bool {
         guard let row else { return false }
@@ -214,6 +218,14 @@ final class LVKHostRow: ListRowView {
     override func layoutSubviews() {
         super.layoutSubviews()
         host?.view.frame = bounds
+    }
+
+    /// The hosted content drawn for what it shows now, on this frame (not on the hosting
+    /// view's next pass).
+    func drawNow() {
+        layoutIfNeeded()
+        host?.view.setNeedsLayout()
+        host?.view.layoutIfNeeded()
     }
 
     override func prepareForReuse() {
@@ -443,6 +455,13 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
     private var repinWriting = false
     /// The offset at the last `scrollViewDidScroll`.
     private var lastOffsetY: CGFloat = 0
+    /// The last keyboard frame change: when it began, its duration and curve.
+    private var keyboardMotion: LVKKeyboardMotion?
+    /// When the list last took a new height (`resizeList`).
+    private var lastResize: CFTimeInterval = 0
+    /// A row's bottom to bring above the keyboard along the keyboard's resize (`revealBottom`).
+    private var pendingReveal: (id: String, margin: CGFloat, until: CFTimeInterval)?
+    private var slideCounter = 0
     private var asideCounter = 0
     private let sizer: UIHostingController<AnyView> = {
         let host = UIHostingController(rootView: AnyView(EmptyView()))
@@ -491,7 +510,12 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         list.addGestureRecognizer(tap)
         keyboardToken = NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main) { [weak self] note in
             let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect) ?? .zero
-            MainActor.assumeIsolated { self?.keyboardWillChange(endTop: end.minY) }
+            let duration = (note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? NSNumber)?.doubleValue ?? 0.25
+            let curve = (note.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? NSNumber)?.uintValue ?? 7
+            MainActor.assumeIsolated {
+                self?.keyboardMotion = LVKKeyboardMotion(began: CACurrentMediaTime(), duration: duration, curve: curve)
+                self?.keyboardWillChange(endTop: end.minY)
+            }
         }
         follower.allowed = { [weak self] in self?.followsKeyboard ?? false }
         follower.holdsEnd = { [weak self] in self?.followsKeyboard ?? false }
@@ -531,10 +555,21 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         }
         let old = items
         items = new
+        let previous = Dictionary(old.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         // A changed row is measured afresh (its drawn height was for what it showed before).
         if !drawnHeights.isEmpty {
-            let before = Dictionary(old.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-            for item in new where before[item.id] != item { drawnHeights[item.id] = nil }
+            for item in new where previous[item.id] != item { drawnHeights[item.id] = nil }
+        }
+        // A question card on screen that changed (answered, ended, sending): drawn at once at its
+        // new size, the rows around it sliding there (`slideRows`).
+        var slide: (before: [String: CGRect], cards: Set<String>)?
+        if pinnedOnce, window != nil {
+            let shown = shownRowFrames()
+            let cards = Set(new.filter { item in
+                guard let was = previous[item.id], was != item, shown[item.id] != nil else { return false }
+                return item.isQuestionCard || was.isQuestionCard
+            }.map(\.id))
+            if !cards.isEmpty { slide = (shown, cards) }
         }
         let pinned = !pinnedOnce || keepsEnd
         if new.count > old.count, !old.isEmpty, zip(old, new).allSatisfy({ $0 == $1 }) {
@@ -554,9 +589,162 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
             layoutIfNeeded()
             return
         }
-        apply(settle, pinned: pinned)
+        if let slide, settle == nil {
+            // On the end it stays there at once (not sprung): the slide draws the move.
+            if pinned && !list.isScrollOffsetOwnedByUser {
+                list.layoutIfNeeded()
+                list.scrollToBottom(animated: false)
+            }
+            slideRows(from: slide.before, resized: slide.cards)
+        } else {
+            apply(settle, pinned: pinned)
+        }
         keepLanding()
         reportEdges()
+    }
+
+    /// The rows on screen and where they are drawn in the list's bounds (content minus offset).
+    private func shownRowFrames() -> [String: CGRect] {
+        let content = list.content
+        var frames: [String: CGRect] = [:]
+        for index in list.indicesForVisibleRows where content.indices.contains(index) {
+            let id = content[index].id
+            frames[id] = list.rectForRow(with: id).offsetBy(dx: 0, dy: -list.contentOffset.y)
+        }
+        return frames
+    }
+
+    /// How long rows slide to their new places when a question card changes size (A: 0.25–0.4s).
+    static let slideDuration: CFTimeInterval = 0.3
+
+    /// A slide's length and curve for its longest move (`travel`, pt): a short one eases out over
+    /// `slideDuration`; a long one (an answered card closing 220pt on the end, every row above it
+    /// coming down) takes 0.4s on a near-even curve, so no frame carries much more than another
+    /// (eased out over 0.3s its first 30fps frame moved 50pt). The curve's control points.
+    nonisolated static func slideMotion(travel: CGFloat) -> (duration: CFTimeInterval, curve: [Float]) {
+        travel <= 90 ? (0.3, [0, 0, 0.58, 1]) : (0.4, [0.33, 0.33, 0.9, 1])
+    }
+
+    /// Rows that moved on screen because rows in `resized` changed height (already laid out at
+    /// their new places): drawn from where they were (`before`) to there (`slideMotion`), and
+    /// the resized rows' boxes closing or opening on the same curve, their content (drawn at its
+    /// new size at once, `drawNow`) cut at the box meanwhile. No row stands over another on any
+    /// frame, and none jumps (build 9 qcard review A: the old card stood at its full height over
+    /// the rows below for ~0.9s, then they snapped).
+    private func slideRows(from before: [String: CGRect], resized: Set<String>) {
+        list.layoutIfNeeded()
+        let content = list.content
+        let rows: [(id: String, now: CGRect)] = list.indicesForVisibleRows.sorted().filter { content.indices.contains($0) }.map { index in
+            let id = content[index].id
+            return (id, list.rectForRow(with: id).offsetBy(dx: 0, dy: -list.contentOffset.y))
+        }
+        let starts = Self.slideStarts(rows: rows, before: before)
+        var slides: [(view: UIView, host: LVKHostRow?, dy: CGFloat, dh: CGFloat)] = []
+        var travel: CGFloat = 0
+        for row in rows {
+            guard let view = list.rowView(for: row.id) else { continue }
+            let host = view as? LVKHostRow
+            if resized.contains(row.id) { host?.drawNow() }
+            guard let start = starts[row.id] else { continue }
+            let from = Self.visibleStart(start, now: row.now, visibleHeight: list.bounds.height)
+            let dh = from.height - row.now.height
+            let anchor = view.layer.anchorPoint.y
+            // The box's top from `from.minY` to `now.minY` while its height goes from one to the
+            // other: the layer's position carries both.
+            let dy = (from.minY + anchor * from.height) - (row.now.minY + anchor * row.now.height)
+            guard abs(dy) >= 0.5 || abs(dh) >= 0.5 else { continue }
+            travel = max(travel, abs(from.minY - row.now.minY), abs(from.maxY - row.now.maxY))
+            slides.append((view, host, dy, dh))
+        }
+        let motion = Self.slideMotion(travel: travel)
+        let points = motion.curve
+        CATransaction.begin()
+        var clipped: [LVKHostRow] = []
+        for (view, host, dy, dh) in slides {
+            slideCounter += 1
+            let timing = CAMediaTimingFunction(controlPoints: points[0], points[1], points[2], points[3])
+            if abs(dy) >= 0.5 {
+                let slide = CABasicAnimation(keyPath: "position.y")
+                slide.fromValue = dy
+                slide.toValue = 0
+                slide.isAdditive = true
+                slide.duration = motion.duration
+                slide.timingFunction = timing
+                view.layer.add(slide, forKey: "raft.slide.\(slideCounter)")
+            }
+            if abs(dh) >= 0.5 {
+                let box = CABasicAnimation(keyPath: "bounds.size.height")
+                box.fromValue = dh
+                box.toValue = 0
+                box.isAdditive = true
+                box.duration = motion.duration
+                box.timingFunction = timing
+                view.layer.add(box, forKey: "raft.slideBox.\(slideCounter)")
+                if let host, !host.clipsToBounds {
+                    host.clipsToBounds = true
+                    clipped.append(host)
+                }
+            }
+        }
+        let moved = slides.count
+        CATransaction.setCompletionBlock {
+            MainActor.assumeIsolated {
+                for host in clipped { host.clipsToBounds = false }
+            }
+        }
+        CATransaction.commit()
+        lastOffsetY = list.contentOffset.y
+        if moved > 0 {
+            StreamLog.note(String(format: "lvk slide: %d rows, %.0fpt over %.2fs (%@ resized)", moved, travel, motion.duration, resized.map { String($0.suffix(6)) }.sorted().joined(separator: ",")))
+        }
+    }
+
+    /// A slide's start (`from`, list-visible coordinates) kept to the screen: a box's part off
+    /// screen does not travel in (build 9 qcard review: an answered card whose top stood 250pt
+    /// above the screen, the rows below it held, slid its summary down from there — a blank band
+    /// for four frames, then 100pt frames). A row's top starts at most at the screen's top, its
+    /// bottom at most at the screen's bottom; a row wholly off screen starts just past the edge.
+    /// (Not nearer than that: the rows next to it slide from where they stood, a box started
+    /// nearer its end leaves a blank band between them.)
+    nonisolated static func visibleStart(_ from: CGRect, now: CGRect, visibleHeight: CGFloat) -> CGRect {
+        if abs(from.height - now.height) < 0.5 {
+            if from.maxY < 0 { return CGRect(x: from.minX, y: max(from.minY, min(now.minY, -now.height)), width: from.width, height: from.height) }
+            if from.minY > visibleHeight { return CGRect(x: from.minX, y: min(from.minY, max(now.minY, visibleHeight)), width: from.width, height: from.height) }
+            return from
+        }
+        let top = max(from.minY, min(now.minY, 0))
+        let bottom = min(from.maxY, max(now.maxY, visibleHeight))
+        guard bottom > top else { return from }
+        return CGRect(x: from.minX, y: top, width: from.width, height: bottom - top)
+    }
+
+    /// Where each row on screen (`rows`, in order, with their frames now) is drawn from: its
+    /// frame before (`before`), else carried by the nearest row above that was there (its
+    /// bottom edge's move), else by the nearest below (its top edge's). Nil: nothing known.
+    nonisolated static func slideStarts(rows: [(id: String, now: CGRect)], before: [String: CGRect]) -> [String: CGRect] {
+        var starts: [String: CGRect] = [:]
+        for row in rows {
+            if let was = before[row.id] { starts[row.id] = CGRect(x: row.now.minX, y: was.minY, width: row.now.width, height: was.height) }
+        }
+        for (position, row) in rows.enumerated() where starts[row.id] == nil {
+            var move: CGFloat?
+            for above in stride(from: position - 1, through: 0, by: -1) {
+                if let was = before[rows[above].id] {
+                    move = was.maxY - rows[above].now.maxY
+                    break
+                }
+            }
+            if move == nil {
+                for below in rows.indices.dropFirst(position + 1) {
+                    if let was = before[rows[below].id] {
+                        move = was.minY - rows[below].now.minY
+                        break
+                    }
+                }
+            }
+            if let move { starts[row.id] = row.now.offsetBy(dx: 0, dy: move) }
+        }
+        return starts
     }
 
     /// After a content change: the page's request (`LVKChatController.Settle`), else on the end
@@ -635,7 +823,11 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
                 guard drawn else { return }
                 self?.rowDrew(item, size: size)
             }
-            .frame(maxWidth: .infinity, maxHeight: drawn ? .infinity : nil, alignment: .topLeading)
+            // `minHeight: 0`: a drawn row's content grown before the row is measured again (a
+            // card's Other… field opening) overflows below the row's top, not centred on it — the
+            // hosting view centres a root taller than itself (a 26pt blip up and back).
+            .frame(minHeight: drawn ? 0 : nil, maxHeight: drawn ? .infinity : nil, alignment: .topLeading)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
             .coordinateSpace(name: LVKRowLift.space)
             .environment(\.lvkRowLift, lift)
             .environment(\.litextMessageBody, true)
@@ -696,10 +888,14 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         guard !ids.isEmpty else { return }
         let pinned = pinnedOnce && keepsEnd && !list.isScrollOffsetOwnedByUser && repinRun == nil
         let anchor = pinned ? nil : anchorUnderCutRow(changing: ids)
+        // A question card drawn at another height than measured: slid there too (`slideRows`).
+        let shown = shownRowFrames()
+        let cards = ids.filter { id in shown[id] != nil && list.content.contains { $0.id == id && $0.isQuestionCard } }
         list.invalidateLayout(forRowsWith: Array(ids), animated: false)
         list.layoutIfNeeded()
         if pinned { list.scrollToBottom(animated: false) }
         if let anchor { restore(anchor) }
+        if window != nil, !cards.isEmpty { slideRows(from: shown, resized: cards) }
         lastOffsetY = list.contentOffset.y
     }
 
@@ -817,6 +1013,27 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
             // came in short): the row goes where the landing says in the list's real height.
             place(placed)
             StreamLog.note(String(format: "lvk landing placed again in the height %.0f→%.0f: offset %.1f", oldHeight, bounds.height, list.contentOffset.y))
+            return
+        }
+        lastResize = CACurrentMediaTime()
+        if let pending = pendingReveal, bounds.height < oldHeight - 0.5, CACurrentMediaTime() < pending.until {
+            // A question card's field took the keyboard: its bottom comes above it along the
+            // keyboard's resize, on its curve (build 9 qcard review B: sprung after it, a 40pt frame).
+            pendingReveal = nil
+            list.layoutIfNeeded()
+            if !keeps {
+                // Not held on the end (a thread opened at its top): ListViewKit's keep of the end
+                // in this layout is taken back, the reveal moves the list from where it was (build
+                // 9 qcard review B, a thread: the end kept outside the keyboard's animation, 242pt
+                // up in one frame, the card's field then in view and no reveal).
+                let kept = min(max(before, list.minimumContentOffset.y), list.maximumContentOffset.y)
+                if abs(list.contentOffset.y - kept) >= 0.5 {
+                    StreamLog.note(String(format: "lvk resize %.0f→%.0f: offset kept at %.1f for the reveal (moved to %.1f)", oldHeight, bounds.height, kept, list.contentOffset.y))
+                    list.contentOffset.y = kept
+                }
+            }
+            revealAlongKeyboard(pending.id, margin: pending.margin, remaining: nil)
+            lastOffsetY = list.contentOffset.y
             return
         }
         // Only the origin or the width (the page settling): ListViewKit's own measuring moves stand.
@@ -1061,17 +1278,102 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
     }
 
     /// A question card's field took the keyboard: its row's bottom (the field and Answer) is
-    /// sprung to `margin` above the list's bottom (the composer, over the keyboard), as the
-    /// spec's `scrollTo(cardID, anchor: .bottom)` (qcard-spec §4.4). Nothing moves when it is
-    /// in view already, or the row is not in the list.
+    /// brought to `margin` above the list's bottom (the composer, over the keyboard), as the
+    /// spec's `scrollTo(cardID, anchor: .bottom)` (qcard-spec §4.4), along the keyboard: inside
+    /// the keyboard's resize of the list when it is still to come (`resizeList`), on the rest of
+    /// its curve when it already came, sprung when the keyboard was up already. Nothing moves when
+    /// it is in view already, or the row is not in the list.
     func revealBottom(of id: String, margin: CGFloat) {
         guard pinnedOnce, list.content.contains(where: { $0.id == id }) else { return }
+        let now = CACurrentMediaTime()
+        switch Self.revealTiming(keyboardUp: KeyboardPresence.shared.up, motion: keyboardMotion, lastResize: lastResize, now: now) {
+        case .withResize:
+            pendingReveal = (id, margin, now + Self.revealWait)
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.revealWait) { [weak self] in
+                // No resize came (the keyboard was there after all): sprung now.
+                guard let self, let pending = self.pendingReveal, pending.id == id else { return }
+                self.pendingReveal = nil
+                self.springReveal(id, margin: margin)
+            }
+        case .alongRest(let remaining):
+            pendingReveal = nil
+            revealAlongKeyboard(id, margin: margin, remaining: remaining)
+        case .spring:
+            pendingReveal = nil
+            springReveal(id, margin: margin)
+        }
+    }
+
+    /// How long a reveal waits for the keyboard's resize.
+    static let revealWait: TimeInterval = 0.6
+
+    enum RevealTiming: Equatable {
+        /// The keyboard's resize is still to come: the reveal goes inside it.
+        case withResize
+        /// The resize came already and the keyboard is still moving: along the rest of its curve.
+        case alongRest(TimeInterval)
+        /// The keyboard is up and still.
+        case spring
+    }
+
+    /// When a reveal asked for `now` moves the list (`revealBottom`): `motion` the keyboard's last
+    /// frame change, `lastResize` when the list last took a new height.
+    nonisolated static func revealTiming(keyboardUp: Bool, motion: LVKKeyboardMotion?, lastResize: CFTimeInterval, now: CFTimeInterval) -> RevealTiming {
+        guard let motion, now - motion.began < motion.duration + 0.05 else {
+            // No keyboard change under way: coming (not up yet) or up and still.
+            return keyboardUp ? .spring : .withResize
+        }
+        if lastResize >= motion.began { return .alongRest(max(motion.began + motion.duration - now, 0.1)) }
+        return .withResize
+    }
+
+    /// Where the offset goes for `id`'s bottom to stand `margin` above the visible bottom; nil
+    /// when it does already.
+    nonisolated static func revealOffset(rowMaxY: CGFloat, margin: CGFloat, offset: CGFloat, visibleHeight: CGFloat, maxOffset: CGFloat) -> CGFloat? {
+        let overshoot = rowMaxY + margin - (offset + visibleHeight)
+        guard overshoot > 0.5 else { return nil }
+        let y = min(offset + overshoot, maxOffset)
+        return y - offset > 0.5 ? y : nil
+    }
+
+    private func revealTarget(_ id: String, margin: CGFloat) -> CGFloat? {
+        guard list.content.contains(where: { $0.id == id }) else { return nil }
         list.layoutIfNeeded()
         let row = list.rectForRow(with: id)
-        let visibleBottom = list.contentOffset.y + list.bounds.height - list.adjustedContentInset.bottom
-        let overshoot = row.maxY + margin - visibleBottom
-        guard overshoot > 0.5 else { return }
-        let y = min(list.contentOffset.y + overshoot, list.maximumContentOffset.y)
+        return Self.revealOffset(rowMaxY: row.maxY, margin: margin, offset: list.contentOffset.y,
+                                 visibleHeight: list.bounds.height - list.adjustedContentInset.bottom, maxOffset: list.maximumContentOffset.y)
+    }
+
+    /// Inside the resize's animation (the keyboard's, `remaining` nil) or on the keyboard's curve
+    /// over `remaining`.
+    private func revealAlongKeyboard(_ id: String, margin: CGFloat, remaining: TimeInterval?) {
+        guard let y = revealTarget(id, margin: margin) else { return }
+        placedLanding = nil
+        list.stopMomentum()
+        let from = list.contentOffset.y
+        let inherited = UIView.inheritedAnimationDuration
+        moveAlongKeyboard(to: y, remaining: remaining)
+        StreamLog.note(String(format: "lvk reveal %@ along the keyboard: +%.1f (%@)", String(id.suffix(6)), y - from, remaining.map { String(format: "rest %.2fs", $0) } ?? (inherited > 0 ? String(format: "in the resize %.2fs", inherited) : "own curve")))
+        lastOffsetY = list.contentOffset.y
+    }
+
+    /// The offset to `y` inside the animation under way (the keyboard's resize), else on the
+    /// keyboard's curve over `remaining` (nil: its whole duration).
+    private func moveAlongKeyboard(to y: CGFloat, remaining: TimeInterval?) {
+        if remaining == nil, UIView.inheritedAnimationDuration > 0 {
+            list.contentOffset.y = y
+            return
+        }
+        let motion = keyboardMotion ?? LVKKeyboardMotion(began: CACurrentMediaTime(), duration: 0.25, curve: 7)
+        let duration = remaining ?? max(motion.began + motion.duration - CACurrentMediaTime(), 0.1)
+        UIView.animate(withDuration: duration, delay: 0,
+                       options: [UIView.AnimationOptions(rawValue: motion.curve << 16), .beginFromCurrentState, .allowUserInteraction]) {
+            self.list.contentOffset.y = y
+        }
+    }
+
+    private func springReveal(_ id: String, margin: CGFloat) {
+        guard let y = revealTarget(id, margin: margin) else { return }
         StreamLog.note(String(format: "lvk reveal %@: +%.1f", String(id.suffix(6)), y - list.contentOffset.y))
         placedLanding = nil
         list.scroll(to: CGPoint(x: list.contentOffset.x, y: y))
@@ -1488,4 +1790,11 @@ struct LVKChatStream: View {
         }
         container.watchLanding()
     }
+}
+
+/// A keyboard frame change: when it began, how long it runs and its curve (the notification's).
+struct LVKKeyboardMotion: Equatable, Sendable {
+    let began: CFTimeInterval
+    let duration: TimeInterval
+    let curve: UInt
 }

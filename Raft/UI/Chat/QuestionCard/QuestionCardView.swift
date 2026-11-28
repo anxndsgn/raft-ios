@@ -135,6 +135,13 @@ private struct QuestionCardContent: View {
             if highlighted { shape.strokeBorder(Color.raftTextPrimary, lineWidth: 1.5) }
         }
         .animation(.easeOut(duration: 0.2), value: highlighted)
+        // A new state (answered, ended) is drawn at once, at its own size: the list resizes the
+        // row on that frame and slides the rows around it (`LVKChatContainer.slideRows`). Faded
+        // over, the old card stood at its old height over the rows below (build 9 qcard review A).
+        .transaction(value: card.state) { transaction in
+            transaction.animation = nil
+            transaction.disablesAnimations = true
+        }
         .accessibilityElement(children: reads ? .ignore : .contain)
         .accessibilityLabel(Text(verbatim: reads ? spokenEnded : cardLabel))
         .accessibilityIdentifier("question-card-\(message.id)")

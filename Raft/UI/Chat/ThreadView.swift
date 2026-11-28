@@ -347,15 +347,11 @@ struct ThreadView: View {
         }
     }
 
-    /// A question card's field took the focus: its bottom over the composer now (the keyboard
-    /// up already), and again once the keyboard's resize has moved the list (qcard-spec §4.4).
+    /// A question card's field took the focus: its bottom over the composer, along the
+    /// keyboard's rise (qcard-spec §4.4, `LVKChatContainer.revealBottom`).
     private func revealQuestionCard(_ request: QuestionRevealRequest) {
-        lvk.revealBottom(of: request.rowId)
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(450))
-            guard questionCards?.reveal == request else { return }
-            lvk.revealBottom(of: request.rowId)
-        }
+        // The thread's parent is its own row (`lvkParentId`), not `m:<id>`.
+        lvk.revealBottom(of: request.messageId == store.parentMessageId ? Self.lvkParentId : request.rowId)
     }
 
     /// The parent's row id in the list.
