@@ -530,6 +530,7 @@ private struct AgentInfoCard: View {
     let agent: AgentProfile
     let now: Date
     @Environment(Workspace.self) private var workspace
+    @Environment(AppModel.self) private var app
 
     private var store: AgentsStore { workspace.agents }
 
@@ -556,8 +557,15 @@ private struct AgentInfoCard: View {
             }
             if !isPrivate, !agent.isExternal, usage != .unavailable {
                 RowDivider(inset: 14)
-                row(L10n.t("ios_agent_info_today", "Today")) { today(usage) }
-                    .accessibilityIdentifier("agent-info-today")
+                // §19.3.1: the whole row opens the Usage page.
+                Button {
+                    app.push(.agentUsage(agent.id))
+                } label: {
+                    row(L10n.t("ios_agent_info_today", "Today"), chevron: true) { today(usage) }
+                }
+                .buttonStyle(AgentInfoRowPressStyle())
+                .accessibilityHint(Text(verbatim: L10n.t("ios_usage_open_hint_a11y", "Opens usage")))
+                .accessibilityIdentifier("agent-info-today")
                 if let value = usage?.value, let used = value.contextUsed, let window = value.contextWindow, window > 0 {
                     RowDivider(inset: 14)
                     row(L10n.t("ios_agent_info_context", "Context")) { context(used: used, window: window) }
@@ -669,7 +677,7 @@ private struct AgentInfoCard: View {
             .lineLimit(1)
     }
 
-    private func row<Value: View>(_ label: String, @ViewBuilder value: () -> Value) -> some View {
+    private func row<Value: View>(_ label: String, chevron: Bool = false, @ViewBuilder value: () -> Value) -> some View {
         HStack(spacing: 0) {
             Text(verbatim: label)
                 .raftFont(.grotesk(RaftFont.medium, 15, relativeTo: .subheadline))
@@ -679,9 +687,25 @@ private struct AgentInfoCard: View {
                 .frame(width: 88, alignment: .leading)
             HStack(spacing: 8) { value() }
             Spacer(minLength: 0)
+            if chevron {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.raftTextTertiary)
+                    .padding(.leading, 8)
+                    .accessibilityHidden(true)
+            }
         }
         .padding(.horizontal, 14)
         .frame(minHeight: 48)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// A tappable info row held down: ink 6% behind it.
+private struct AgentInfoRowPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(Color.raftInk.opacity(configuration.isPressed ? 0.06 : 0))
     }
 }

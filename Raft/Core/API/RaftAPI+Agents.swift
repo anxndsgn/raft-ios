@@ -65,6 +65,22 @@ extension RaftAPI {
         return AgentUsageSummary.parse(response.data, agentId: agentId, days: Set(sorted))
     }
 
+    /// `GET servers/{id}/agent-usage?from=&to=&agents=` for the Usage page (§19.3): every row of
+    /// one agent over `from...to` (UTC days). 404 (flag off / not a member) and 403 throw.
+    func agentUsageReport(serverId: String, agentId: String, from: String, to: String) async throws -> AgentUsageReport {
+        let path = "servers/\(Self.segment(serverId))/agent-usage"
+        let query = [
+            URLQueryItem(name: "from", value: from),
+            URLQueryItem(name: "to", value: to),
+            URLQueryItem(name: "agents", value: agentId),
+        ]
+        let response = try await client.send(.get(path, query: query, serverScope: .explicit(serverId)))
+        guard let report = AgentUsageReport.parse(response.data, agentId: agentId) else {
+            throw APIError.decoding(path: "servers/{id}/agent-usage", detail: "expected an object", traceId: response.traceId)
+        }
+        return report
+    }
+
     /// `GET reminders?ownerAgentId=&status=scheduled` (`{ reminders }`).
     func agentReminders(agentId: String) async throws -> [AgentReminder] {
         let query = [URLQueryItem(name: "ownerAgentId", value: agentId), URLQueryItem(name: "status", value: "scheduled")]

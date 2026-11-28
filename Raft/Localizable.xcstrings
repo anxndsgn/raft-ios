@@ -11685,6 +11685,150 @@
         }
       }
     },
+    "ios_task_chip_a11y" : {
+      "comment" : "gen-strings: Raft/UI/Chat/MessageTaskChips.swift:252",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Task %1$d, %2$@, %3$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "任务 %1$d，%2$@，%3$@"
+          }
+        }
+      }
+    },
+    "ios_task_chip_mark_done" : {
+      "comment" : "gen-strings: Raft/UI/Chat/MessageTaskChips.swift:242",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mark as done"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "标为已完成"
+          }
+        }
+      }
+    },
+    "ios_task_chip_marked_done" : {
+      "comment" : "gen-strings: Raft/UI/Chat/MessageTaskChips.swift:246",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Marked #%1$d as done"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已将 #%1$d 标为已完成"
+          }
+        }
+      }
+    },
+    "ios_task_chip_open" : {
+      "comment" : "gen-strings: Raft/UI/Chat/MessageTaskChips.swift:241",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open task"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开任务"
+          }
+        }
+      }
+    },
+    "ios_task_chip_open_hint" : {
+      "comment" : "gen-strings: Raft/UI/Chat/MessageTaskChips.swift:245",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the task"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开任务"
+          }
+        }
+      }
+    },
+    "ios_task_chip_reopen" : {
+      "comment" : "gen-strings: Raft/UI/Chat/MessageTaskChips.swift:243",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reopen task"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新打开任务"
+          }
+        }
+      }
+    },
+    "ios_task_chip_undo" : {
+      "comment" : "gen-strings: Raft/UI/Chat/MessageTaskChips.swift:244",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undo"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "撤销"
+          }
+        }
+      }
+    },
+    "ios_task_chip_update_failed" : {
+      "comment" : "gen-strings: Raft/UI/Chat/MessageTaskChips.swift:247",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t update #%1$d. Try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法更新 #%1$d，请重试。"
+          }
+        }
+      }
+    },
     "ios_task_claim" : {
       "comment" : "gen-strings: Raft/UI/Tasks/Page/TaskFacts.swift:163",
       "extractionState" : "manual",
@@ -14365,6 +14509,816 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "更新于 %1$@"
+          }
+        }
+      }
+    },
+    "ios_usage_as_of" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:813",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As of %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "截至 %1$@"
+          }
+        }
+      }
+    },
+    "ios_usage_cache_hit_rate" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:827",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cache hit rate"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "缓存命中率"
+          }
+        }
+      }
+    },
+    "ios_usage_cache_read" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:822",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cache read"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "缓存读取"
+          }
+        }
+      }
+    },
+    "ios_usage_cache_write" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:821",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cache write"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "缓存写入"
+          }
+        }
+      }
+    },
+    "ios_usage_change_day" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:811",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ vs %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "较 %2$@ %1$@"
+          }
+        }
+      }
+    },
+    "ios_usage_change_period" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:808",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ vs previous %2$d days"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "较前 %2$d 天 %1$@"
+          }
+        }
+      }
+    },
+    "ios_usage_computer_old" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:847",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ runs a version of Raft Computer that doesn’t report token usage. Usage shows up after it’s updated."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 上的 Raft Computer 版本不上报 Token 用量，更新后即可显示。"
+          }
+        }
+      }
+    },
+    "ios_usage_computer_old_title" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:845",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update Raft Computer to see usage"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新 Raft Computer 后可查看用量"
+          }
+        }
+      }
+    },
+    "ios_usage_context" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:826",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Context"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上下文"
+          }
+        }
+      }
+    },
+    "ios_usage_context_used" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:832",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ of %2$@ used · latest turn"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已用 %1$@ / %2$@ · 最近一轮"
+          }
+        }
+      }
+    },
+    "ios_usage_context_window" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:830",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Context window"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上下文窗口"
+          }
+        }
+      }
+    },
+    "ios_usage_day_title" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:806",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · Tokens"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · Token"
+          }
+        }
+      }
+    },
+    "ios_usage_days_utc" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:816",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Days in UTC"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按 UTC 分天"
+          }
+        }
+      }
+    },
+    "ios_usage_down_a11y" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:870",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "down"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下降"
+          }
+        }
+      }
+    },
+    "ios_usage_empty_never" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:843",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ hasn’t run yet. Usage shows up here after its first turn."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 还没有运行过。第一次运行后这里会显示用量。"
+          }
+        }
+      }
+    },
+    "ios_usage_empty_since" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:840",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ hasn’t taken a turn since %2$@. Usage shows up here after its next turn."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 自 %2$@ 起没有运行。下次运行后这里会显示用量。"
+          }
+        }
+      }
+    },
+    "ios_usage_empty_title" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:837",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No usage in the last %1$d days"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近 %1$d 天没有用量"
+          }
+        }
+      }
+    },
+    "ios_usage_excludes_cache_reads" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:815",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Excludes cache reads"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不含缓存读取"
+          }
+        }
+      }
+    },
+    "ios_usage_include_cache_reads" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:818",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Include cache reads"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "包含缓存读取"
+          }
+        }
+      }
+    },
+    "ios_usage_includes_reasoning" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:825",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Includes %1$@ reasoning"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "含推理 %1$@"
+          }
+        }
+      }
+    },
+    "ios_usage_its_computer" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:849",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Its computer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它所在的电脑"
+          }
+        }
+      }
+    },
+    "ios_usage_load_failed" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:860",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load usage. Try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法加载用量，请重试。"
+          }
+        }
+      }
+    },
+    "ios_usage_models" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:834",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Models"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型"
+          }
+        }
+      }
+    },
+    "ios_usage_new_input" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:820",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New input"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新输入"
+          }
+        }
+      }
+    },
+    "ios_usage_no_computer" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:858",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usage is reported by the computer %1$@ runs on. Connect one to start tracking."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用量由 %1$@ 所在的电脑上报。连接一台电脑后开始统计。"
+          }
+        }
+      }
+    },
+    "ios_usage_no_computer_title" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:856",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No computer connected"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未连接电脑"
+          }
+        }
+      }
+    },
+    "ios_usage_of_input" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:828",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "of input"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "占输入"
+          }
+        }
+      }
+    },
+    "ios_usage_open_hint_a11y" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentDetailView.swift:567",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens usage"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开用量"
+          }
+        }
+      }
+    },
+    "ios_usage_other" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:835",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Other"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他"
+          }
+        }
+      }
+    },
+    "ios_usage_output" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:823",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Output"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "输出"
+          }
+        }
+      }
+    },
+    "ios_usage_per_turn" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:829",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per turn"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每轮"
+          }
+        }
+      }
+    },
+    "ios_usage_period_title" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:804",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last %1$d days · Tokens"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近 %1$d 天 · Token"
+          }
+        }
+      }
+    },
+    "ios_usage_range_30" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:801",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "30 days"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "30 天"
+          }
+        }
+      }
+    },
+    "ios_usage_range_7" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:801",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "7 days"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "7 天"
+          }
+        }
+      }
+    },
+    "ios_usage_retry" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:861",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try again"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重试"
+          }
+        }
+      }
+    },
+    "ios_usage_runtime" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:854",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ runs on %2$@, which doesn’t report token usage to Raft, so there’s none to show."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 运行在 %2$@ 上，它不向 Raft 上报 Token 用量，因此没有数据。"
+          }
+        }
+      }
+    },
+    "ios_usage_runtime_title" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:851",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ doesn’t report usage"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 不上报用量"
+          }
+        }
+      }
+    },
+    "ios_usage_title" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:799",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usage"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用量"
+          }
+        }
+      }
+    },
+    "ios_usage_today_so_far" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:817",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "*Today so far"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "*今天截至目前"
+          }
+        }
+      }
+    },
+    "ios_usage_token_types" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:819",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Token types"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Token 类型"
+          }
+        }
+      }
+    },
+    "ios_usage_tokens_a11y" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:864",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ tokens"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 个 Token"
+          }
+        }
+      }
+    },
+    "ios_usage_tokens_so_far_a11y" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:867",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ tokens so far"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "截至目前 %1$@ 个 Token"
+          }
+        }
+      }
+    },
+    "ios_usage_total_tokens" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:824",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Total tokens"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Token 合计"
+          }
+        }
+      }
+    },
+    "ios_usage_turns" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:814",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$d turns"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$d 轮"
+          }
+        }
+      }
+    },
+    "ios_usage_up_a11y" : {
+      "comment" : "gen-strings: Raft/UI/Agents/AgentUsageView.swift:869",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "up"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上升"
           }
         }
       }

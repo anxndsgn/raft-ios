@@ -94,6 +94,8 @@ final class TaskStore {
     private(set) var missingRefs: Set<String> = []
     /// Deleted while known (`task:deleted`, a 404 on reload, or our own delete).
     private(set) var deletedIds: Set<String> = []
+    /// Source message id → the tasks made from it (§19.4 chips under the message).
+    private(set) var idsBySourceMessage: [String: [String]] = [:]
 
     private(set) var mine = TaskListResult()
     private(set) var all = TaskListResult()
@@ -145,6 +147,12 @@ final class TaskStore {
     func isDeleted(_ id: String) -> Bool { deletedIds.contains(id) }
 
     func tasks(_ ids: [String]) -> [TaskItem] { ids.compactMap { items[$0] } }
+
+    /// The tasks made from `messageId` (`sourceMessageId`), by number (§19.4).
+    func tasks(fromMessage messageId: String) -> [TaskItem] {
+        guard let ids = idsBySourceMessage[messageId] else { return [] }
+        return ids.compactMap { items[$0] }.sorted { $0.number < $1.number }
+    }
 
     /// A cached task by ref (no request).
     func cachedTask(channelId: String, number: Int) -> TaskItem? {
@@ -700,6 +708,17 @@ final class TaskStore {
             task.sourceSenderId = held.sourceSenderId
             task.sourceSenderType = task.sourceSenderType ?? held.sourceSenderType
         }
+        let heldSource = items[task.id]?.sourceMessageId
+        // A row without the source (some answers leave it out) keeps the one held: the chip
+        // under the source message stays (§19.4).
+        if task.sourceMessageId == nil, let heldSource { task.sourceMessageId = heldSource }
+        if heldSource != task.sourceMessageId, let heldSource {
+            idsBySourceMessage[heldSource]?.removeAll { $0 == task.id }
+            if idsBySourceMessage[heldSource]?.isEmpty == true { idsBySourceMessage[heldSource] = nil }
+        }
+        if let source = task.sourceMessageId, !source.isEmpty, idsBySourceMessage[source]?.contains(task.id) != true {
+            idsBySourceMessage[source, default: []].append(task.id)
+        }
         items[task.id] = task
         idsByRef[task.refKey] = task.id
         missingRefs.remove(task.refKey)
@@ -754,6 +773,10 @@ final class TaskStore {
         if let task = items[id] {
             idsByRef[task.refKey] = nil
             missingRefs.insert(task.refKey)
+            if let source = task.sourceMessageId {
+                idsBySourceMessage[source]?.removeAll { $0 == id }
+                if idsBySourceMessage[source]?.isEmpty == true { idsBySourceMessage[source] = nil }
+            }
         }
         items[id] = nil
         if mine.ids.contains(id) {
