@@ -258,6 +258,23 @@ struct MessageRowView: View {
     @Environment(\.lvkRowLift) private var rowLift
     /// The list row's reach past this row sideways (`LVKChatContainer.sideInsets`).
     @Environment(\.lvkRowSideOutset) private var rowSideOutset
+    @Environment(AppModel.self) private var model: AppModel?
+    @Environment(Workspace.self) private var workspace: Workspace?
+    /// The agent's avatar or name is held down: both dim together (§16.15).
+    @State private var agentPressed = false
+
+    /// The agent page this row's avatar and name open (§16.15): agents only, not when the agent
+    /// is deleted or gone, not on the lifted copy.
+    private var agentTarget: String? {
+        guard interactive, row.persona.kind == .agent, !row.persona.id.isEmpty, model != nil, let workspace else { return nil }
+        let store = workspace.agents
+        if store.missing.contains(row.persona.id) || store.agent(row.persona.id)?.isDeleted == true { return nil }
+        return row.persona.id
+    }
+
+    private func openAgent(_ id: String) {
+        model?.push(.agent(id))
+    }
 
     /// 12c: a sent message this person saved.
     private var isSaved: Bool { row.state == .sent && savedStore?.isSaved(row.id) == true }
@@ -285,7 +302,7 @@ struct MessageRowView: View {
                 .frame(width: column, alignment: .topTrailing)
                 .animation(.spring(duration: 0.25, bounce: 0.3), value: isSaved)
             } else {
-                AvatarView(persona: row.persona, size: .md, showsPresence: true, ringColor: .raftCanvas)
+                avatar
                     .padding(.top, 2)
             }
             VStack(alignment: .leading, spacing: 0) {
@@ -403,10 +420,36 @@ struct MessageRowView: View {
         .accessibilityLabel(Text(verbatim: a11yHeader))
     }
 
-    private var authorName: some View {
-        Text(verbatim: row.persona.name)
+    @ViewBuilder private var avatar: some View {
+        let image = AvatarView(persona: row.persona, size: .md, showsPresence: true, ringColor: .raftCanvas)
+        if let target = agentTarget {
+            Button { openAgent(target) } label: {
+                image
+                    .opacity(agentPressed ? 0.6 : 1)
+                    // 44×44 to touch.
+                    .contentShape(Rectangle().inset(by: -2))
+            }
+            .buttonStyle(PressReportingStyle(pressed: $agentPressed))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: row.persona.name))
+            .accessibilityHint(Text(verbatim: L10n.t("ios_agent_open_details_hint", "Opens agent details")))
+            .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier("message-agent-\(target)")
+        } else {
+            image
+        }
+    }
+
+    @ViewBuilder private var authorName: some View {
+        let text = Text(verbatim: row.persona.name)
             .raftFont(.author)
             .foregroundStyle(Color.raftTextPrimary)
+        if let target = agentTarget {
+            Button { openAgent(target) } label: { text.opacity(agentPressed ? 0.6 : 1) }
+                .buttonStyle(PressReportingStyle(pressed: $agentPressed))
+        } else {
+            text
+        }
     }
 
     @ViewBuilder private var runtimeLabel: some View {
@@ -569,6 +612,16 @@ struct MessageRowView: View {
 
 /// The row's long press (the actions menu); off in the ListViewKit stream, where the list row
 /// owns it (`LVKHostRow`).
+/// No look of its own: reports the press, so the avatar and the name dim together (§16.15).
+struct PressReportingStyle: ButtonStyle {
+    @Binding var pressed: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .onChange(of: configuration.isPressed) { _, value in pressed = value }
+    }
+}
+
 private struct RowLongPress: ViewModifier {
     let enabled: Bool
     let action: () -> Void

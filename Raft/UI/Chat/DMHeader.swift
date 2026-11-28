@@ -34,6 +34,11 @@ struct DMHeaderBar: View {
     /// The DM info page (the same as the toolbar's ⓘ). `nil` while there is no such page (§10-2:
     /// entries without a target are hidden): then the avatar and capsule are not a button.
     var info: (() -> Void)?
+    /// A DM with an agent (§16.15): the avatar and capsule open the agent's page instead; ⓘ stays
+    /// the DM info page.
+    var agentDetail: (() -> Void)?
+    /// Held down through the bar's clear button over the avatar (`ChatView`).
+    var pressed = false
 
     static let height: CGFloat = 86
     /// The avatar's top in the block: its centre 28 below the block's top, as the bar buttons'.
@@ -94,12 +99,14 @@ struct DMHeaderBar: View {
     // MARK: Avatar + capsule
 
     @ViewBuilder private var identity: some View {
-        if let info {
-            Button(action: info) { avatarAndCapsule(interactive: true) }
+        if let action = agentDetail ?? info {
+            Button(action: action) { avatarAndCapsule(interactive: true).opacity(pressed ? 0.6 : 1) }
                 .buttonStyle(PressDimButtonStyle())
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Text(verbatim: accessibilityName))
-                .accessibilityHint(Text(L10n.t("ios_dm_header_hint", "Shows conversation details")))
+                .accessibilityHint(agentDetail != nil
+                    ? Text(verbatim: L10n.t("ios_agent_open_details_hint", "Opens agent details"))
+                    : Text(L10n.t("ios_dm_header_hint", "Shows conversation details")))
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("dm-header")
         } else {

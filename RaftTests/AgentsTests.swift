@@ -571,3 +571,23 @@ struct ReminderRecurrenceTests {
         #expect(list[0].fireDate != nil)
     }
 }
+
+// MARK: Avatar to agent page (§16.15)
+
+@MainActor
+struct AgentEntryTests {
+    private func dm(_ id: String) -> AppRoute {
+        .conversation(ConversationRef(channelId: id, title: "Nova", kind: .directMessage))
+    }
+
+    @Test func messageFromTheAgentsOwnDMGoesBack() {
+        let peers = ["dm-nova": "a-nova", "dm-ruby": "a-ruby"]
+        let lookup: (String) -> String? = { peers[$0] }
+        #expect(AgentControlRunner.returnsToDirectMessage(path: [dm("dm-nova"), .agent("a-nova")], agentId: "a-nova", peerOf: lookup))
+        // Another agent's DM, a channel, or the Agents page: a new DM is pushed.
+        #expect(!AgentControlRunner.returnsToDirectMessage(path: [dm("dm-ruby"), .agent("a-nova")], agentId: "a-nova", peerOf: lookup))
+        #expect(!AgentControlRunner.returnsToDirectMessage(path: [.conversation(ConversationRef(channelId: "c1", title: "all", kind: .channel)), .agent("a-nova")], agentId: "a-nova", peerOf: lookup))
+        #expect(!AgentControlRunner.returnsToDirectMessage(path: [.agent("a-nova")], agentId: "a-nova", peerOf: lookup))
+        #expect(!AgentControlRunner.returnsToDirectMessage(path: [dm("dm-nova"), .agent("a-nova"), .agentLog("a-nova")], agentId: "a-nova", peerOf: lookup))
+    }
+}

@@ -222,7 +222,22 @@ enum AgentControlRunner {
     }
 
     /// Opens (or creates) the DM with the agent and pushes it.
+    /// The agent page sits right on top of a DM with that agent.
+    static func returnsToDirectMessage(path: [AppRoute], agentId: String, peerOf: (String) -> String?) -> Bool {
+        guard path.count >= 2, path[path.count - 1] == .agent(agentId),
+              case .conversation(let ref) = path[path.count - 2], ref.kind == .directMessage else { return false }
+        return peerOf(ref.channelId) == agentId
+    }
+
     static func message(agentId: String, workspace: Workspace, model: AppModel) {
+        // Pushed from this agent's DM (§16.15): back to it, not another chat on top.
+        let path = model.path(for: model.tab)
+        if returnsToDirectMessage(path: path, agentId: agentId, peerOf: { channelId in
+            workspace.channelList.directMessages.first { $0.id == channelId }.flatMap { $0.peerType == "agent" ? $0.peerId : nil }
+        }) {
+            model.pop()
+            return
+        }
         Task {
             do {
                 let dm = try await workspace.openDirectMessage(with: DirectMessagePeer(type: "agent", id: agentId))

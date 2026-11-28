@@ -1208,7 +1208,7 @@
       }
     },
     "common_cancel" : {
-      "comment" : "gen-strings: Raft/UI/Agents/AgentComponents.swift:294, Raft/UI/Auth/HostSheet.swift:116, Raft/UI/Browse/ChannelInfoView.swift:94",
+      "comment" : "gen-strings: Raft/UI/Agents/AgentComponents.swift:309, Raft/UI/Auth/HostSheet.swift:116, Raft/UI/Browse/ChannelInfoView.swift:94",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -1244,7 +1244,7 @@
       }
     },
     "common_copied" : {
-      "comment" : "gen-strings: Raft/UI/Agents/AgentDetailView.swift:56, Raft/UI/Chat/ChatView.swift:2585, Raft/UI/Chat/ChatView.swift:2597",
+      "comment" : "gen-strings: Raft/UI/Agents/AgentDetailView.swift:56, Raft/UI/Chat/ChatView.swift:2594, Raft/UI/Chat/ChatView.swift:2606",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -1280,7 +1280,7 @@
       }
     },
     "common_delete" : {
-      "comment" : "gen-strings: Raft/UI/Chat/ChatView.swift:2550, Raft/UI/Chat/ThreadView.swift:1225",
+      "comment" : "gen-strings: Raft/UI/Chat/ChatView.swift:2559, Raft/UI/Chat/ThreadView.swift:1225",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -1316,7 +1316,7 @@
       }
     },
     "common_ok" : {
-      "comment" : "gen-strings: Raft/UI/Chat/MessageActions.swift:143",
+      "comment" : "gen-strings: Raft/UI/Chat/MessageActions.swift:165",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -1442,7 +1442,7 @@
       }
     },
     "file_preview_action_copy_text" : {
-      "comment" : "gen-strings: Raft/UI/Chat/ChatView.swift:2517, Raft/UI/Chat/ChatView.swift:2549, Raft/UI/Chat/ChatView.swift:2557",
+      "comment" : "gen-strings: Raft/UI/Chat/ChatView.swift:2526, Raft/UI/Chat/ChatView.swift:2558, Raft/UI/Chat/ChatView.swift:2566",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -1928,7 +1928,7 @@
       }
     },
     "ios_agent_action_interrupt_turn" : {
-      "comment" : "gen-strings: Raft/UI/Agents/AgentComponents.swift:285, Raft/UI/Agents/AgentDetailView.swift:337, Raft/UI/Agents/AgentsView.swift:220",
+      "comment" : "gen-strings: Raft/UI/Agents/AgentComponents.swift:300, Raft/UI/Agents/AgentDetailView.swift:337, Raft/UI/Agents/AgentsView.swift:220",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -1964,7 +1964,7 @@
       }
     },
     "ios_agent_action_start_named" : {
-      "comment" : "gen-strings: Raft/UI/Agents/AgentComponents.swift:268, Raft/UI/Agents/AgentComponents.swift:291, Raft/UI/Agents/AgentDetailView.swift:284",
+      "comment" : "gen-strings: Raft/UI/Agents/AgentComponents.swift:283, Raft/UI/Agents/AgentComponents.swift:306, Raft/UI/Agents/AgentDetailView.swift:284",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -2324,7 +2324,7 @@
       }
     },
     "ios_agent_error_network" : {
-      "comment" : "gen-strings: Raft/Stores/AgentStatus.swift:243, Raft/Stores/AgentStatus.swift:259, Raft/UI/Agents/AgentComponents.swift:239",
+      "comment" : "gen-strings: Raft/Stores/AgentStatus.swift:243, Raft/Stores/AgentStatus.swift:259, Raft/UI/Agents/AgentComponents.swift:254",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -2450,7 +2450,7 @@
       }
     },
     "ios_agent_interrupt_confirm_detail" : {
-      "comment" : "gen-strings: Raft/UI/Agents/AgentComponents.swift:300",
+      "comment" : "gen-strings: Raft/UI/Agents/AgentComponents.swift:315",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -2468,7 +2468,7 @@
       }
     },
     "ios_agent_interrupt_confirm_title" : {
-      "comment" : "gen-strings: Raft/UI/Agents/AgentComponents.swift:267",
+      "comment" : "gen-strings: Raft/UI/Agents/AgentComponents.swift:282",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -2673,6 +2673,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$d 条新步骤"
+          }
+        }
+      }
+    },
+    "ios_agent_open_details_hint" : {
+      "comment" : "gen-strings: Raft/UI/Chat/DMHeader.swift:106, Raft/UI/Chat/MessageRow.swift:435",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens agent details"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 Agent 详情"
           }
         }
       }
@@ -2984,7 +3002,7 @@
       }
     },
     "ios_agent_stop_confirm_button" : {
-      "comment" : "gen-strings: Raft/UI/Agents/AgentComponents.swift:279",
+      "comment" : "gen-strings: Raft/UI/Agents/AgentComponents.swift:294",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -3002,7 +3020,7 @@
       }
     },
     "ios_agent_stop_confirm_detail" : {
-      "comment" : "gen-strings: Raft/UI/Agents/AgentComponents.swift:298",
+      "comment" : "gen-strings: Raft/UI/Agents/AgentComponents.swift:313",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -3020,7 +3038,7 @@
       }
     },
     "ios_agent_stop_confirm_title" : {
-      "comment" : "gen-strings: Raft/UI/Agents/AgentComponents.swift:266",
+      "comment" : "gen-strings: Raft/UI/Agents/AgentComponents.swift:281",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -3728,7 +3746,7 @@
       }
     },
     "ios_attachment_one_a11y" : {
-      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:501, Raft/UI/Chat/MessageText.swift:544",
+      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:544, Raft/UI/Chat/MessageText.swift:544",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -3746,7 +3764,7 @@
       }
     },
     "ios_attachments_count_a11y" : {
-      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:503, Raft/UI/Chat/MessageText.swift:545",
+      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:546, Raft/UI/Chat/MessageText.swift:545",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -4010,7 +4028,7 @@
       }
     },
     "ios_channel_empty_detail" : {
-      "comment" : "gen-strings: Raft/UI/Chat/ChatView.swift:1947",
+      "comment" : "gen-strings: Raft/UI/Chat/ChatView.swift:1956",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -4028,7 +4046,7 @@
       }
     },
     "ios_channel_empty_title" : {
-      "comment" : "gen-strings: Raft/UI/Chat/ChatView.swift:1946",
+      "comment" : "gen-strings: Raft/UI/Chat/ChatView.swift:1955",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -4064,7 +4082,7 @@
       }
     },
     "ios_channel_info_hint" : {
-      "comment" : "gen-strings: Raft/UI/Chat/ChatView.swift:902",
+      "comment" : "gen-strings: Raft/UI/Chat/ChatView.swift:911",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -4154,7 +4172,7 @@
       }
     },
     "ios_channel_info_title" : {
-      "comment" : "gen-strings: Raft/UI/Browse/ChannelInfoView.swift:87, Raft/UI/Chat/ChatMoreMenu.swift:48, Raft/UI/Chat/ChatView.swift:901",
+      "comment" : "gen-strings: Raft/UI/Browse/ChannelInfoView.swift:87, Raft/UI/Chat/ChatMoreMenu.swift:48, Raft/UI/Chat/ChatView.swift:910",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -4172,7 +4190,7 @@
       }
     },
     "ios_channel_preview_label" : {
-      "comment" : "gen-strings: Raft/UI/Chat/ChatView.swift:947, Raft/UI/Settings/SettingsView.swift:506",
+      "comment" : "gen-strings: Raft/UI/Chat/ChatView.swift:956, Raft/UI/Settings/SettingsView.swift:506",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -4190,7 +4208,7 @@
       }
     },
     "ios_channel_preview_subtitle" : {
-      "comment" : "gen-strings: Raft/UI/Chat/ChatView.swift:948",
+      "comment" : "gen-strings: Raft/UI/Chat/ChatView.swift:957",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -4208,7 +4226,7 @@
       }
     },
     "ios_chat_error_load" : {
-      "comment" : "gen-strings: Raft/UI/Chat/ChatView.swift:1607, Raft/UI/Chat/ChatView.swift:1886, Raft/UI/Chat/ChatView.swift:1907",
+      "comment" : "gen-strings: Raft/UI/Chat/ChatView.swift:1616, Raft/UI/Chat/ChatView.swift:1895, Raft/UI/Chat/ChatView.swift:1916",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -4334,7 +4352,7 @@
       }
     },
     "ios_dm_empty_title" : {
-      "comment" : "gen-strings: Raft/UI/Chat/ChatView.swift:1938",
+      "comment" : "gen-strings: Raft/UI/Chat/ChatView.swift:1947",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -4352,7 +4370,7 @@
       }
     },
     "ios_dm_header_hint" : {
-      "comment" : "gen-strings: Raft/UI/Chat/DMHeader.swift:102",
+      "comment" : "gen-strings: Raft/UI/Chat/DMHeader.swift:107",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -4370,7 +4388,7 @@
       }
     },
     "ios_dm_info" : {
-      "comment" : "gen-strings: Raft/UI/Chat/ChatView.swift:668, Raft/UI/Chat/ChatView.swift:670",
+      "comment" : "gen-strings: Raft/UI/Chat/ChatView.swift:677, Raft/UI/Chat/ChatView.swift:679",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -5246,7 +5264,7 @@
       }
     },
     "ios_mention_suggestions" : {
-      "comment" : "gen-strings: Raft/UI/Chat/ChatView.swift:798",
+      "comment" : "gen-strings: Raft/UI/Chat/ChatView.swift:807",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -5300,7 +5318,7 @@
       }
     },
     "ios_message_deleted" : {
-      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:463",
+      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:506",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -5318,7 +5336,7 @@
       }
     },
     "ios_message_sending" : {
-      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:508",
+      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:551",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -5408,7 +5426,7 @@
       }
     },
     "ios_new_message_open_failed" : {
-      "comment" : "gen-strings: Raft/UI/Agents/AgentComponents.swift:241, Raft/UI/Search/NewMessageSheet.swift:315, Raft/UI/Search/NewMessageSheet.swift:380",
+      "comment" : "gen-strings: Raft/UI/Agents/AgentComponents.swift:256, Raft/UI/Search/NewMessageSheet.swift:315, Raft/UI/Search/NewMessageSheet.swift:380",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -5564,7 +5582,7 @@
       }
     },
     "ios_not_sent" : {
-      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:507",
+      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:550",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -5582,7 +5600,7 @@
       }
     },
     "ios_not_sent_tap_to_retry" : {
-      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:812",
+      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:865",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -5744,7 +5762,7 @@
       }
     },
     "ios_reaction_including_you" : {
-      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:619",
+      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:672",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -5798,7 +5816,7 @@
       }
     },
     "ios_retry_hint" : {
-      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:493",
+      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:536",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -6428,7 +6446,7 @@
       }
     },
     "ios_tab_artifacts" : {
-      "comment" : "gen-strings: Raft/UI/Tabs/MainTabView.swift:13, Raft/UI/Tabs/MainTabView.swift:230, Raft/UI/Tabs/MainTabView.swift:235",
+      "comment" : "gen-strings: Raft/UI/Tabs/MainTabView.swift:13, Raft/UI/Tabs/MainTabView.swift:248, Raft/UI/Tabs/MainTabView.swift:253",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -6446,7 +6464,7 @@
       }
     },
     "ios_tab_coming_soon" : {
-      "comment" : "gen-strings: Raft/UI/Tabs/MainTabView.swift:230, Raft/UI/Tabs/MoreMenu.swift:524",
+      "comment" : "gen-strings: Raft/UI/Tabs/MainTabView.swift:248, Raft/UI/Tabs/MoreMenu.swift:544",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -6464,7 +6482,7 @@
       }
     },
     "ios_tab_coming_soon_a11y" : {
-      "comment" : "gen-strings: Raft/UI/Tabs/MoreMenu.swift:489",
+      "comment" : "gen-strings: Raft/UI/Tabs/MoreMenu.swift:509",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -6500,7 +6518,7 @@
       }
     },
     "ios_tab_last_slot_hint_selected_a11y" : {
-      "comment" : "gen-strings: Raft/UI/Tabs/MainTabView.swift:101",
+      "comment" : "gen-strings: Raft/UI/Tabs/MainTabView.swift:156",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -6518,7 +6536,7 @@
       }
     },
     "ios_tab_last_slot_hint_unselected_a11y" : {
-      "comment" : "gen-strings: Raft/UI/Tabs/MainTabView.swift:102",
+      "comment" : "gen-strings: Raft/UI/Tabs/MainTabView.swift:157",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -6536,7 +6554,7 @@
       }
     },
     "ios_tab_last_slot_switch_action_a11y" : {
-      "comment" : "gen-strings: Raft/UI/Tabs/MainTabView.swift:103",
+      "comment" : "gen-strings: Raft/UI/Tabs/MoreMenu.swift:236",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -6554,7 +6572,7 @@
       }
     },
     "ios_tab_more_unread_a11y" : {
-      "comment" : "gen-strings: Raft/UI/Tabs/MainTabView.swift:104",
+      "comment" : "gen-strings: Raft/UI/Tabs/MainTabView.swift:162",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -9526,7 +9544,7 @@
       }
     },
     "ios_thread_preview_a11y" : {
-      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:712",
+      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:765",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -9670,7 +9688,7 @@
       }
     },
     "member_label_agent" : {
-      "comment" : "gen-strings: Raft/UI/Browse/ChannelInfoView.swift:321, Raft/UI/Chat/Composer.swift:1219, Raft/UI/Chat/MessageRow.swift:450",
+      "comment" : "gen-strings: Raft/UI/Browse/ChannelInfoView.swift:321, Raft/UI/Chat/Composer.swift:1219, Raft/UI/Chat/MessageRow.swift:493",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -9742,7 +9760,7 @@
       }
     },
     "member_label_you_suffix" : {
-      "comment" : "gen-strings: Raft/UI/L10n.swift:14, Raft/UI/Chat/MessageRow.swift:448, Raft/UI/Tasks/Page/TaskFacts.swift:118",
+      "comment" : "gen-strings: Raft/UI/L10n.swift:14, Raft/UI/Chat/MessageRow.swift:491, Raft/UI/Tasks/Page/TaskFacts.swift:118",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -11122,7 +11140,7 @@
       }
     },
     "tab_activity_unread_dot" : {
-      "comment" : "gen-strings: Raft/UI/Tabs/MainTabView.swift:90",
+      "comment" : "gen-strings: Raft/UI/Tabs/MainTabView.swift:116",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -11320,7 +11338,7 @@
       }
     },
     "thread_action_add_reaction" : {
-      "comment" : "gen-strings: Raft/UI/Chat/ChatView.swift:2518, Raft/UI/Chat/MessageActions.swift:374, Raft/UI/Chat/MessageRow.swift:366",
+      "comment" : "gen-strings: Raft/UI/Chat/ChatView.swift:2527, Raft/UI/Chat/MessageActions.swift:396, Raft/UI/Chat/MessageRow.swift:383",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -11338,7 +11356,7 @@
       }
     },
     "thread_action_copy_link" : {
-      "comment" : "gen-strings: Raft/UI/Chat/ChatView.swift:2519, Raft/UI/Chat/MessageRow.swift:368, Raft/UI/Chat/ThreadView.swift:1245",
+      "comment" : "gen-strings: Raft/UI/Chat/ChatView.swift:2528, Raft/UI/Chat/MessageRow.swift:385, Raft/UI/Chat/ThreadView.swift:1245",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -11410,7 +11428,7 @@
       }
     },
     "thread_action_reply_in_thread" : {
-      "comment" : "gen-strings: Raft/UI/Chat/ChatView.swift:2516, Raft/UI/Chat/MessageRow.swift:360",
+      "comment" : "gen-strings: Raft/UI/Chat/ChatView.swift:2525, Raft/UI/Chat/MessageRow.swift:377",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -11482,7 +11500,7 @@
       }
     },
     "thread_agent_typing_many" : {
-      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:964",
+      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:1017",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -11500,7 +11518,7 @@
       }
     },
     "thread_agent_typing_one" : {
-      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:957, Raft/UI/Chat/StreamPin.swift:204",
+      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:1010, Raft/UI/Chat/StreamPin.swift:204",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -11518,7 +11536,7 @@
       }
     },
     "thread_agent_typing_two" : {
-      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:959",
+      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:1012",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -11824,7 +11842,7 @@
       }
     },
     "thread_inline_reply_count_many" : {
-      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:663, Raft/UI/Chat/ThreadView.swift:166",
+      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:716, Raft/UI/Chat/ThreadView.swift:166",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -11842,7 +11860,7 @@
       }
     },
     "thread_inline_reply_count_one" : {
-      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:662, Raft/UI/Chat/ThreadView.swift:165",
+      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:715, Raft/UI/Chat/ThreadView.swift:165",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -11860,7 +11878,7 @@
       }
     },
     "thread_label_saved" : {
-      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:454, Raft/UI/Chat/MessageRow.swift:506, Raft/UI/Saved/SavedMark.swift:93",
+      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:497, Raft/UI/Chat/MessageRow.swift:549, Raft/UI/Saved/SavedMark.swift:93",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -11878,7 +11896,7 @@
       }
     },
     "thread_message_a11y_add_reaction" : {
-      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:639",
+      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:692",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -11896,7 +11914,7 @@
       }
     },
     "thread_message_a11y_open_thread" : {
-      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:705",
+      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:758",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -11932,7 +11950,7 @@
       }
     },
     "thread_send_failure_details" : {
-      "comment" : "gen-strings: Raft/UI/Chat/ChatView.swift:2553, Raft/UI/Chat/MessageActions.swift:142, Raft/UI/Chat/ThreadView.swift:1231",
+      "comment" : "gen-strings: Raft/UI/Chat/ChatView.swift:2562, Raft/UI/Chat/MessageActions.swift:164, Raft/UI/Chat/ThreadView.swift:1231",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -11950,7 +11968,7 @@
       }
     },
     "thread_send_failure_retry" : {
-      "comment" : "gen-strings: Raft/UI/Chat/ChatView.swift:2546, Raft/UI/Chat/Composer.swift:1147, Raft/UI/Chat/ThreadView.swift:1222",
+      "comment" : "gen-strings: Raft/UI/Chat/ChatView.swift:2555, Raft/UI/Chat/Composer.swift:1147, Raft/UI/Chat/ThreadView.swift:1222",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -11968,7 +11986,7 @@
       }
     },
     "thread_send_failure_summary" : {
-      "comment" : "gen-strings: Raft/UI/Chat/MessageActions.swift:145",
+      "comment" : "gen-strings: Raft/UI/Chat/MessageActions.swift:167",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -11986,7 +12004,7 @@
       }
     },
     "thread_state_loading_older" : {
-      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:995",
+      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:1048",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {

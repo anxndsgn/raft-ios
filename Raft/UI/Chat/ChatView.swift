@@ -418,6 +418,8 @@ struct ChatView: View {
     let task: TaskPageContext?
     @Environment(AppModel.self) private var model
     @Environment(Workspace.self) private var workspace
+    /// The clear button over the DM header's avatar is held down: the header dims (§16.15).
+    @State private var dmHeaderPressed = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(QuestionCardCenter.self) private var questionCards: QuestionCardCenter?
     @State private var composer = ComposerModel()
@@ -601,6 +603,15 @@ struct ChatView: View {
     /// §10-2 hides entries without a target, so neither is shown as a button.
     private var dmInfo: (() -> Void)? { nil }
 
+    /// A DM with an agent: its header opens the agent's page (§16.15); not for a deleted or
+    /// gone agent.
+    private func dmAgentDetail(_ peer: Persona) -> (() -> Void)? {
+        guard peer.kind == .agent, !peer.id.isEmpty else { return nil }
+        let store = workspace.agents
+        if store.missing.contains(peer.id) || store.agent(peer.id)?.isDeleted == true { return nil }
+        return { [model] in model.push(.agent(peer.id)) }
+    }
+
     /// The DM's name in the title: "XIN (you)" for a DM with yourself.
     private var peerTitle: String? {
         guard let peer else { return nil }
@@ -654,8 +665,21 @@ struct ChatView: View {
                     // A DM shows its peer under the bar (33a); the bar keeps only back and ⓘ
                     // (vertical on Duo folded / unfolded landscape), and the title stays for
                     // VoiceOver and the back menu.
-                    ToolbarItem(placement: .principal) {
-                        Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
+                    if !verticalBar, let peer = dmHeaderPeer, let open = dmAgentDetail(peer) {
+                        // The header's avatar sits in the bar's row, where the bar takes the
+                        // touches: a clear button over it opens the agent's page (§16.15).
+                        ToolbarItem(placement: .principal) {
+                            Button(action: open) {
+                                Color.clear.frame(width: 56, height: 44).contentShape(Rectangle())
+                            }
+                            .buttonStyle(PressReportingStyle(pressed: $dmHeaderPressed))
+                            .accessibilityHidden(true)
+                        }
+                        .sharedBackgroundVisibility(.hidden)
+                    } else {
+                        ToolbarItem(placement: .principal) {
+                            Color.clear.frame(width: 1, height: 1).accessibilityHidden(true)
+                        }
                     }
                     if showsMoreMenu {
                         ToolbarItem(placement: .topBarTrailing) {
@@ -676,7 +700,7 @@ struct ChatView: View {
             .safeAreaBar(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
                     if let peer = dmHeaderPeer {
-                        DMHeaderBar(peer: peer, name: peerTitle ?? peer.name, subtitle: dmSubtitle(peer), info: dmInfo)
+                        DMHeaderBar(peer: peer, name: peerTitle ?? peer.name, subtitle: dmSubtitle(peer), info: dmInfo, agentDetail: dmAgentDetail(peer), pressed: dmHeaderPressed)
                     } else if verticalBar {
                         TopTitleBlock(bottom: 8) { title }
                     }
