@@ -50,9 +50,9 @@ struct ChipTextRenderer: TextRenderer {
                 let path = Path(roundedRect: bounds, cornerRadius: 4, style: .continuous)
                 context.fill(path, with: .color(fill(chip.kind)))
                 if chip.kind != .code {
-                    context.stroke(Path(roundedRect: bounds.insetBy(dx: 0.75, dy: 0.75), cornerRadius: 3.5, style: .continuous), with: .color(.raftInk), lineWidth: 1.5)
+                    context.stroke(Path(roundedRect: bounds.insetBy(dx: RaftLine.ink / 2, dy: RaftLine.ink / 2), cornerRadius: 3.5, style: .continuous), with: .color(.raftInk), lineWidth: RaftLine.ink)
                     if dark {
-                        context.stroke(Path(roundedRect: bounds.insetBy(dx: -0.75, dy: -0.75), cornerRadius: 4.75, style: .continuous), with: .color(Color(hex: 0xFAFAF7, alpha: 0.35)), lineWidth: 1.5)
+                        context.stroke(Path(roundedRect: bounds.insetBy(dx: -RaftLine.ink / 2, dy: -RaftLine.ink / 2), cornerRadius: 4.75, style: .continuous), with: .color(Color(hex: 0xFAFAF7, alpha: 0.35)), lineWidth: RaftLine.ink)
                     }
                 }
             }

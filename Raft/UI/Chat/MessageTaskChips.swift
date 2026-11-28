@@ -234,11 +234,11 @@ private struct MessageTaskChipStyle: ButtonStyle {
                 shape.fill(Color.raftCard)
                     .overlay(shape.fill(Color.raftInk.opacity(configuration.isPressed ? 0.06 : 0)))
             }
-            .overlay(shape.strokeBorder(Color.raftInk, lineWidth: 1.5))
+            .overlay(shape.strokeBorder(Color.raftInk, lineWidth: RaftLine.ink))
             .background {
                 if dark {
                     RoundedRectangle(cornerRadius: 7.5, style: .continuous)
-                        .stroke(Color.raftDieCut, lineWidth: 1.5)
+                        .stroke(Color.raftDieCut, lineWidth: RaftLine.ink)
                         .padding(-0.75)
                 }
             }

@@ -85,7 +85,7 @@ struct ActivityView: View {
                                 .padding(.horizontal, 16)
                                 .frame(minHeight: 44)
                                 .background(selected ? Color.raftTextPrimary.opacity(0.1) : Color.raftFill, in: Capsule())
-                                .overlay(Capsule().strokeBorder(selected ? Color.raftTextPrimary : Color.clear, lineWidth: 1.5))
+                                .overlay(Capsule().strokeBorder(selected ? Color.raftTextPrimary : Color.clear, lineWidth: RaftLine.ink))
                                 .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)
@@ -449,7 +449,7 @@ struct ActivityRowLayout<Title: View>: View {
             if unread {
                 RoundedRectangle(cornerRadius: 2, style: .continuous)
                     .fill(Color.raftPink)
-                    .overlay(RoundedRectangle(cornerRadius: 2, style: .continuous).strokeBorder(Color.raftInk, lineWidth: 1.5))
+                    .overlay(RoundedRectangle(cornerRadius: 2, style: .continuous).strokeBorder(Color.raftInk, lineWidth: RaftLine.ink))
                     .frame(width: 8, height: 8)
                     .dieCut(radius: 2)
                     .offset(x: 6, y: 24)
@@ -478,7 +478,7 @@ struct ActivityRowLayout<Title: View>: View {
         }
         let shape = RoundedRectangle(cornerRadius: 4, style: .continuous)
         return shape.fill(fill)
-            .overlay(shape.strokeBorder(Color.raftInk, lineWidth: 1.5))
+            .overlay(shape.strokeBorder(Color.raftInk, lineWidth: RaftLine.ink))
             .overlay {
                 Image(systemName: symbol)
                     .font(.system(size: badge == .thread ? 8 : 10, weight: .bold))

@@ -920,7 +920,7 @@ struct FileTypeTile: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 4, style: .continuous)
         shape.fill(color)
-            .overlay(shape.strokeBorder(Color.raftInk, lineWidth: 1.5))
+            .overlay(shape.strokeBorder(Color.raftInk, lineWidth: RaftLine.ink))
             .overlay(alignment: .bottom) {
                 Text(verbatim: Self.label(filename: filename, mimeType: mimeType))
                     .font(.custom(RaftFont.monoBold, size: small ? 8 : 10))

@@ -218,10 +218,31 @@ extension View {
         modifier(RaftGlassModifier(shape: shape, interactive: interactive))
     }
 
-    /// The 1.5pt die-cut ring stickers wear in dark mode (§1.6).
+    /// The 1.5pt die-cut ring stickers wear in dark mode (§1.6), whole device pixels wide.
     func dieCut(radius: CGFloat = 4) -> some View {
-        background(RoundedRectangle(cornerRadius: radius + 1.5, style: .continuous).fill(Color.raftDieCut).padding(-1.5))
+        background(RoundedRectangle(cornerRadius: radius + RaftLine.ink, style: .continuous).fill(Color.raftDieCut).padding(-RaftLine.ink))
     }
+
+    /// An ink-bordered tile drawn in one pass (Colo 6350/6351): the ink rounded rect, and the
+    /// content inset by the line inside it (inner radius = outer − line). No clip + stroke of the
+    /// same shape, which left a light hairline at the corners. `side`: the tile's outer side.
+    func inkFramed(side: CGFloat, radius: CGFloat) -> some View {
+        let w = RaftLine.ink
+        return frame(width: side - 2 * w, height: side - 2 * w)
+            .clipShape(RoundedRectangle(cornerRadius: max(0, radius - w), style: .continuous))
+            .padding(w)
+            .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Color.raftInk))
+    }
+}
+
+/// Line widths on whole device pixels (Colo 6350/6351): 1.5pt is 4.5px at 3x, a blurred
+/// half-pixel edge; it is drawn 5px there (3px at 2x).
+enum RaftLine {
+    /// Set at launch from the main screen (`RaftFonts.applyAppearance`).
+    nonisolated(unsafe) static var scale: CGFloat = 3
+    static func width(_ points: CGFloat) -> CGFloat { max(1, (points * scale).rounded()) / scale }
+    /// The 1.5pt ink line.
+    static var ink: CGFloat { width(1.5) }
 }
 
 private struct RaftGlassModifier<S: Shape>: ViewModifier {
@@ -252,6 +273,7 @@ enum RaftFonts {
 
     /// System controls that cannot take a SwiftUI font (segmented control labels).
     @MainActor static func applyAppearance() {
+        RaftLine.scale = UIScreen.main.scale
         if let segment = UIFont(name: RaftFont.semibold, size: 14) {
             let scaled = UIFontMetrics(forTextStyle: .subheadline).scaledFont(for: segment)
             UISegmentedControl.appearance().setTitleTextAttributes([.font: scaled], for: .normal)

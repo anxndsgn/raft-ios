@@ -307,7 +307,7 @@ struct ArtifactMessageCard: View {
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
                     .background(Color.raftPink, in: Capsule())
-                    .overlay(Capsule().strokeBorder(Color.raftInk, lineWidth: 1.5))
+                    .overlay(Capsule().strokeBorder(Color.raftInk, lineWidth: RaftLine.ink))
             }
         }
     }

@@ -209,7 +209,7 @@ struct TaskBoardEmptyColumn: View {
             .multilineTextAlignment(.center)
             .padding(.horizontal, 14)
             .frame(maxWidth: .infinity, minHeight: 88)
-            .overlay(shape.strokeBorder(Color.raftDivider, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])))
+            .overlay(shape.strokeBorder(Color.raftDivider, style: StrokeStyle(lineWidth: RaftLine.ink, dash: [4, 3])))
             .accessibilityIdentifier("tasks-column-empty")
     }
 }

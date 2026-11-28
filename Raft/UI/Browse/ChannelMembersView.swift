@@ -132,7 +132,7 @@ struct AddMembersRow: View {
         Button(action: action) {
             HStack(spacing: 12) {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .strokeBorder(Color.raftTextTertiary, style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
+                    .strokeBorder(Color.raftTextTertiary, style: StrokeStyle(lineWidth: RaftLine.ink, dash: [3, 3]))
                     .frame(width: 32, height: 32)
                     .overlay {
                         Image(systemName: "person.badge.plus")
@@ -260,7 +260,7 @@ struct ChannelMembersView: View {
                 if permissions.canAddMembers, query.isEmpty {
                     Section {
                         AddMembersRow { adding = true }
-                            .memberListRow()
+                            .memberListRow(RaftCardRowEdges(top: true, bottom: true))
                     }
                 }
                 if groups.isEmpty, !query.isEmpty {
@@ -277,14 +277,18 @@ struct ChannelMembersView: View {
                 }
                 if !groups.people.isEmpty {
                     Section {
-                        ForEach(groups.people) { row($0) }
+                        ForEach(Array(groups.people.enumerated()), id: \.element.id) { index, member in
+                            row(member).memberListRow(RaftCardRowEdges(top: index == 0, bottom: index == groups.people.count - 1))
+                        }
                     } header: {
                         groupHeader(L10n.t("ios_chmem_people", "People"), count: groups.people.count)
                     }
                 }
                 if !groups.agents.isEmpty {
                     Section {
-                        ForEach(groups.agents) { row($0) }
+                        ForEach(Array(groups.agents.enumerated()), id: \.element.id) { index, member in
+                            row(member).memberListRow(RaftCardRowEdges(top: index == 0, bottom: index == groups.agents.count - 1))
+                        }
                     } header: {
                         groupHeader(L10n.t("ios_chmem_agents", "Agents"), count: groups.agents.count)
                     }
@@ -323,8 +327,7 @@ struct ChannelMembersView: View {
             ChannelMemberRow(member: member, persona: persona(member), isSelf: member.isSelf(me), height: 52)
         }
         .buttonStyle(RowButtonStyle())
-        .memberListRow()
-        .contextMenu {
+        .raftRowContextMenu {
             Section {
                 Button { model.push(member.route) } label: {
                     Label(L10n.t("ios_chmem_view_profile", "View profile"), systemImage: "person.crop.circle")
@@ -442,9 +445,12 @@ struct ChannelMembersView: View {
 
 private extension View {
     /// A row of the members list: card background, no insets, the separator from x=58.
-    func memberListRow() -> some View {
+    /// `edges`: the row's place in its section, for the card corners its background, pressed
+    /// fill and long-press lift share (16, as Home).
+    func memberListRow(_ edges: RaftCardRowEdges) -> some View {
         listRowInsets(EdgeInsets())
-            .listRowBackground(Color.raftCard)
+            .listRowBackground(edges.shape.fill(Color.raftCard))
+            .environment(\.raftCardRowEdges, edges)
             .listRowSeparatorTint(Color.raftDivider)
             .alignmentGuide(.listRowSeparatorLeading) { _ in 58 }
     }

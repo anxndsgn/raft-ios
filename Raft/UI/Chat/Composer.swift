@@ -1087,7 +1087,7 @@ struct AttachmentTray: View {
                     .foregroundStyle(.white)
                     .frame(width: 20, height: 20)
                     .background(Color(red: 40 / 255, green: 38 / 255, blue: 36 / 255, opacity: 0.82), in: Circle())
-                    .overlay(Circle().strokeBorder(.white, lineWidth: 1.5))
+                    .overlay(Circle().strokeBorder(.white, lineWidth: RaftLine.ink))
                     .contentShape(Rectangle().inset(by: -12))
             }
             .buttonStyle(.plain)

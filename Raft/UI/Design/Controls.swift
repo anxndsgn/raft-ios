@@ -149,13 +149,25 @@ private struct RowPressStyle: ButtonStyle {
     let latched: Bool
 
     func makeBody(configuration: Configuration) -> some View {
+        RowPressBody(configuration: configuration, latched: latched)
+    }
+}
+
+/// The pressed fill takes the row's card corners (`raftCardRowEdges`): square inside a card,
+/// rounded 16 on its first / last row (Home's List rows, XIN).
+private struct RowPressBody: View {
+    let configuration: ButtonStyleConfiguration
+    let latched: Bool
+    @Environment(\.raftCardRowEdges) private var edges
+
+    var body: some View {
         configuration.label
             .contentShape(Rectangle())
             // A view, not `background(_ style:)`: a style background takes the enclosing
             // container shape (the card's 16pt corners) and would round every row on its own.
             .background {
                 if configuration.isPressed || latched {
-                    Rectangle().fill(Color.raftRowPressed)
+                    edges.shape.fill(Color.raftRowPressed)
                 }
             }
     }
@@ -478,7 +490,7 @@ struct RaftCheckbox: View {
         let shape = RoundedRectangle(cornerRadius: 4, style: .continuous)
         shape
             .fill(isOn ? Color.raftYellow : (scheme == .dark ? Color.clear : Color.white.opacity(0.6)))
-            .overlay(shape.strokeBorder(scheme == .dark && !isOn ? Color.raftTextPrimary : Color.raftInk, lineWidth: 1.5))
+            .overlay(shape.strokeBorder(scheme == .dark && !isOn ? Color.raftTextPrimary : Color.raftInk, lineWidth: RaftLine.ink))
             .overlay {
                 if isOn {
                     Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(Color.raftInk)
@@ -581,7 +593,7 @@ struct IllustrationSticker: View {
     var body: some View {
         RoundedRectangle(cornerRadius: 4, style: .continuous)
             .fill(color)
-            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Color.raftInk, lineWidth: 1.5))
+            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Color.raftInk, lineWidth: RaftLine.ink))
             .overlay { Image(systemName: systemImage).font(.system(size: symbolSize, weight: .heavy)).foregroundStyle(Color.raftInk) }
             .frame(width: side, height: side)
             .dieCut()

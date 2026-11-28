@@ -159,7 +159,7 @@ struct SelectionMark: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 4, style: .continuous)
         shape.fill(Color.raftYellow)
-            .overlay(shape.strokeBorder(Color.raftInk, lineWidth: 1.5))
+            .overlay(shape.strokeBorder(Color.raftInk, lineWidth: RaftLine.ink))
             .overlay { Image(systemName: "checkmark").font(.system(size: 12, weight: .heavy)).foregroundStyle(Color.raftInk) }
             .frame(width: 22, height: 22)
             .dieCut()
@@ -181,7 +181,7 @@ struct ServersIllustration: View {
     private func letter(_ text: String, _ color: Color) -> some View {
         let shape = RoundedRectangle(cornerRadius: 4, style: .continuous)
         return shape.fill(color)
-            .overlay(shape.strokeBorder(Color.raftInk, lineWidth: 1.5))
+            .overlay(shape.strokeBorder(Color.raftInk, lineWidth: RaftLine.ink))
             .overlay { Text(verbatim: text).font(.custom(RaftFont.bold, size: 24)).foregroundStyle(Color.raftInk) }
             .frame(width: 56, height: 56)
             .dieCut()

@@ -147,7 +147,7 @@ private struct TaskHistoryRow: View {
                 } else {
                     RoundedRectangle(cornerRadius: 14 * 0.2, style: .continuous)
                         .fill(Color.raftStone)
-                        .overlay(RoundedRectangle(cornerRadius: 14 * 0.2, style: .continuous).strokeBorder(Color.raftInk, lineWidth: 1.5))
+                        .overlay(RoundedRectangle(cornerRadius: 14 * 0.2, style: .continuous).strokeBorder(Color.raftInk, lineWidth: RaftLine.ink))
                         .frame(width: 14, height: 14)
                 }
             }

@@ -83,18 +83,16 @@ struct AgentAvatar: View {
                 .resizable()
                 .interpolation(.none)
                 .clipShape(.rect(cornerRadius: 1.5))
-                .padding(hero ? 2.5 : 1.5)
+                .padding(max(0, (hero ? 2.5 : 1.5) - RaftLine.ink))
         }
-        .frame(width: size, height: size)
-        .clipShape(shape)
-        .overlay(shape.strokeBorder(Color.raftInk, lineWidth: 1.5))
+        .inkFramed(side: size, radius: radius)
         .dieCut(radius: radius)
         .modifier(HeroShadow(on: hero))
         .overlay(alignment: .bottomTrailing) {
             let side = light * factor
             RoundedRectangle(cornerRadius: 2, style: .continuous)
                 .fill(state.lightColor(external: agent.isExternal))
-                .overlay(RoundedRectangle(cornerRadius: 2, style: .continuous).strokeBorder(Color.raftInk, lineWidth: 1.5))
+                .overlay(RoundedRectangle(cornerRadius: 2, style: .continuous).strokeBorder(Color.raftInk, lineWidth: RaftLine.ink))
                 .frame(width: side, height: side)
                 .padding(ringWidth)
                 .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(ring))

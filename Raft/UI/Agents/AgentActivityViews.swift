@@ -107,7 +107,7 @@ struct AgentStepRow: View {
                     .fill(current ? Color.raftHighlight : Color.raftFill)
                     .overlay {
                         if current {
-                            RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.raftInk, lineWidth: 1.5)
+                            RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.raftInk, lineWidth: RaftLine.ink)
                         }
                     }
                     .overlay {

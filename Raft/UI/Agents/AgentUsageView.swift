@@ -342,9 +342,13 @@ private struct AgentUsageChart: View {
             }
         }
         .chartXAxis {
-            AxisMarks(values: axisKeys) { value in
-                AxisValueLabel {
-                    if let key = value.as(String.self), let day = figures.days.first(where: { $0.key == key }) {
+            // A categorical axis draws every value it is given (`values:` did not thin it): every
+            // day gets a mark, only the 7-day stride (and the selected day) a label (Colo 6351).
+            let shown = Set(axisKeys)
+            AxisMarks(values: figures.days.map(\.key)) { value in
+                AxisValueLabel(collisionResolution: .disabled) {
+                    if let key = value.as(String.self), shown.contains(key) || key == selectedKey,
+                       let day = figures.days.first(where: { $0.key == key }) {
                         Text(verbatim: label(day))
                             .font(.custom(key == selectedKey ? RaftFont.monoBold : RaftFont.mono, size: 11, relativeTo: .caption2))
                             .foregroundStyle(key == selectedKey ? Color.raftTextPrimary : Color.raftTextTertiary)
@@ -362,11 +366,11 @@ private struct AgentUsageChart: View {
                         // The picked bar's 1.5 ink ring (and the die-cut ring in dark).
                         let height = max(0, bottom - top)
                         UnevenRoundedRectangle(topLeadingRadius: 4, topTrailingRadius: 4, style: .continuous)
-                            .strokeBorder(Color.raftInk, lineWidth: 1.5)
+                            .strokeBorder(Color.raftInk, lineWidth: RaftLine.ink)
                             .background {
                                 if scheme == .dark {
                                     UnevenRoundedRectangle(topLeadingRadius: 5, topTrailingRadius: 5, style: .continuous)
-                                        .stroke(Color.raftDieCut, lineWidth: 1.5)
+                                        .stroke(Color.raftDieCut, lineWidth: RaftLine.ink)
                                         .padding(-1.5)
                                 }
                             }
@@ -419,9 +423,10 @@ private struct AgentUsageChart: View {
 
     private var axisKeys: [String] {
         guard figures.range == .month else { return figures.days.map(\.key) }
-        // Every 7 days, ending on today.
-        let count = figures.days.count
-        return figures.days.enumerated().filter { (count - 1 - $0.offset) % 7 == 0 }.map(\.element.key)
+        // Every 7 days on the 1st, 8th, 15th, 22nd, 29th (Colo 6351: Nov 1 / Nov 8 …), UTC days.
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        return figures.days.filter { (utc.component(.day, from: $0.date) - 1) % 7 == 0 }.map(\.key)
     }
 
     private func label(_ day: AgentUsageDay) -> String {
@@ -555,7 +560,7 @@ private struct AgentUsageTypesCard: View {
         let share: Double? = value.flatMap { value in total.flatMap { $0 > 0 ? Double(value) / Double($0) : nil } }
         let swatch = RoundedRectangle(cornerRadius: 3, style: .continuous)
             .fill(kind.color)
-            .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Color.raftInk, lineWidth: 1.5))
+            .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Color.raftInk, lineWidth: RaftLine.ink))
             .frame(width: 12, height: 12)
             .accessibilityHidden(true)
         let name = VStack(alignment: .leading, spacing: 2) {

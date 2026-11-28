@@ -14,7 +14,7 @@ struct BrowseEntryRow: View {
             let size = min(side, 44)
             RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(Color.raftCard)
-                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.raftInk, lineWidth: 1.5))
+                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.raftInk, lineWidth: RaftLine.ink))
                 .overlay {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: min(glyph, 22), weight: .semibold))

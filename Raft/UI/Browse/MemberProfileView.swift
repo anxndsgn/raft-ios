@@ -344,7 +344,7 @@ struct MemberServerRoleChip: View {
             .padding(.horizontal, 8)
             .frame(minHeight: 24)
             .background(fill, in: shape)
-            .overlay(shape.strokeBorder(Color.raftInk, lineWidth: 1.5))
+            .overlay(shape.strokeBorder(Color.raftInk, lineWidth: RaftLine.ink))
             .dieCut(radius: 6)
             .fixedSize()
     }

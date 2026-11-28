@@ -274,7 +274,7 @@ struct TaskHandoffCard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(involved ? Color.raftHighlight : Color.raftTaskBlock, in: shape)
             .overlay {
-                if involved { shape.strokeBorder(Color.raftInk, lineWidth: 1.5) }
+                if involved { shape.strokeBorder(Color.raftInk, lineWidth: RaftLine.ink) }
             }
             .contentShape(shape)
         }

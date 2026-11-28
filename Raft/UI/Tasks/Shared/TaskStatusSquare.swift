@@ -15,9 +15,9 @@ struct TaskStatusSquare: View {
         ZStack {
             if let fill = status.squareFill {
                 shape.fill(fill)
-                shape.strokeBorder(Color.raftInk, lineWidth: 1.5)
+                shape.strokeBorder(Color.raftInk, lineWidth: RaftLine.ink)
             } else {
-                shape.strokeBorder(Color.raftTextTertiary, style: StrokeStyle(lineWidth: 1.5, dash: [2, 1.5]))
+                shape.strokeBorder(Color.raftTextTertiary, style: StrokeStyle(lineWidth: RaftLine.ink, dash: [2, 1.5]))
             }
             if let symbol = status.squareSymbol {
                 Image(systemName: symbol)

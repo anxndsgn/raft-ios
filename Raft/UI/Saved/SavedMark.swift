@@ -11,7 +11,7 @@ struct SavedMark: View {
             .foregroundStyle(Color.raftInk)
             .frame(width: 18, height: 18)
             .background(Color.raftYellow, in: shape)
-            .overlay(shape.strokeBorder(Color.raftInk, lineWidth: 1.5))
+            .overlay(shape.strokeBorder(Color.raftInk, lineWidth: RaftLine.ink))
             .dieCut()
             .fixedSize()
             .accessibilityHidden(true)

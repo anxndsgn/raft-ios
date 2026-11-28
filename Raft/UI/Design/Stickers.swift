@@ -190,9 +190,7 @@ struct AvatarView: View {
         let side = size.scaledSide(scale, max: maxSide)
         let shape = RoundedRectangle(cornerRadius: size.cornerRadius, style: .continuous)
         content(side: side)
-            .frame(width: side, height: side)
-            .clipShape(shape)
-            .overlay(shape.strokeBorder(Color.raftInk, lineWidth: 1.5))
+            .inkFramed(side: side, radius: size.cornerRadius)
             .dieCut(radius: size.cornerRadius)
             .overlay(alignment: .bottomTrailing) {
                 if showsPresence, persona.kind == .agent, let presence = persona.presence {
@@ -213,7 +211,7 @@ struct AvatarView: View {
                     .resizable()
                     .interpolation(.none)
                     .clipShape(.rect(cornerRadius: 1.5))
-                    .padding(size == .xs ? 0.5 : 1.5)
+                    .padding(size == .xs ? 0 : max(0, 1.5 - RaftLine.ink))
             }
         case .system:
             ZStack {
@@ -223,16 +221,17 @@ struct AvatarView: View {
                     .foregroundStyle(Color.raftTextSecondary)
             }
         case .human:
-            ZStack {
-                Color.raftLavender
-                Text(verbatim: persona.initials)
-                    .font(.custom(RaftFont.bold, size: size.initialsSize * factor))
-                    .tracking(-0.02 * size.initialsSize)
-                    .foregroundStyle(Color.raftInk)
-                if let url = persona.imageURL {
-                    AvatarImage(url: url)
-                        .clipShape(.rect(cornerRadius: 1.5))
-                        .padding(1.5)
+            // A photo fills the whole tile (no lavender behind it: its edge leaked as a light
+            // hairline, Colo); the lavender initials only without one.
+            if let url = persona.imageURL {
+                AvatarImage(url: url)
+            } else {
+                ZStack {
+                    Color.raftLavender
+                    Text(verbatim: persona.initials)
+                        .font(.custom(RaftFont.bold, size: size.initialsSize * factor))
+                        .tracking(-0.02 * size.initialsSize)
+                        .foregroundStyle(Color.raftInk)
                 }
             }
         }
@@ -246,7 +245,7 @@ struct AvatarView: View {
         let ring: CGFloat = small ? 1 : 1.5
         return RoundedRectangle(cornerRadius: 2, style: .continuous)
             .fill(presence.color)
-            .overlay(RoundedRectangle(cornerRadius: 2, style: .continuous).strokeBorder(Color.raftInk, lineWidth: small ? 1 : 1.5))
+            .overlay(RoundedRectangle(cornerRadius: 2, style: .continuous).strokeBorder(Color.raftInk, lineWidth: small ? RaftLine.width(1) : RaftLine.ink))
             .frame(width: side, height: side)
             .padding(ring)
             .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(ringColor))
@@ -382,7 +381,7 @@ struct ChannelTile: View {
             : (isPrivate ? 13 : 14) * scale
         RoundedRectangle(cornerRadius: radius, style: .continuous)
             .fill(large ? Color.raftCyan : Color.raftStone)
-            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color.raftInk, lineWidth: 1.5))
+            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color.raftInk, lineWidth: RaftLine.ink))
             .overlay {
                 Image(systemName: isPrivate ? "lock.fill" : "number")
                     .font(.system(size: glyph, weight: .bold))
@@ -434,7 +433,7 @@ struct RaftSticker: View {
         .padding(.horizontal, kind == .mention ? 0 : 4)
         .frame(minWidth: height, minHeight: height, maxHeight: height)
         .background(kind == .mention ? Color.raftYellow : Color.raftPink, in: shape)
-        .overlay(shape.strokeBorder(Color.raftInk, lineWidth: 1.5))
+        .overlay(shape.strokeBorder(Color.raftInk, lineWidth: RaftLine.ink))
         .dieCut()
         .fixedSize()
         .accessibilityHidden(true)

@@ -643,7 +643,7 @@ struct ArtifactNewsBadge: View {
         .background(Color.raftPink, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 5, style: .continuous)
-                .strokeBorder(Color.raftInk, lineWidth: 1.5)
+                .strokeBorder(Color.raftInk, lineWidth: RaftLine.ink)
         )
         .accessibilityLabel(Text(verbatim: labelText))
     }
@@ -669,7 +669,7 @@ struct ArtifactCommentBadge: View {
             .background(Color.raftPink, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .strokeBorder(Color.raftInk, lineWidth: 1.5)
+                    .strokeBorder(Color.raftInk, lineWidth: RaftLine.ink)
             )
             .accessibilityLabel(Text(verbatim: L10n.f(
                 "artifacts_dashboard_comment_badge_new_label",
@@ -711,7 +711,7 @@ struct ArtifactStickerArt: View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         shape
             .fill(color)
-            .overlay(shape.strokeBorder(Color.raftInk, lineWidth: 1.5))
+            .overlay(shape.strokeBorder(Color.raftInk, lineWidth: RaftLine.ink))
             .overlay {
                 Image(systemName: systemImage)
                     .font(.system(size: symbolSize, weight: .heavy))

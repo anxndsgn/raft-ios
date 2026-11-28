@@ -14,7 +14,7 @@ struct TaskEmptyArt: View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         shape
             .fill(color)
-            .overlay(shape.strokeBorder(Color.raftInk, lineWidth: 1.5))
+            .overlay(shape.strokeBorder(Color.raftInk, lineWidth: RaftLine.ink))
             .overlay {
                 Image(systemName: systemImage)
                     .font(.system(size: symbolSize, weight: .heavy))

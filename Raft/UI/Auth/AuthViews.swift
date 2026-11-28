@@ -470,7 +470,7 @@ private struct CodeBox: View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         ZStack {
             shape.fill(isActive ? Color.raftYellow : Color.raftFieldFill)
-            shape.strokeBorder(isError ? Color.raftRed : Color.raftInk, lineWidth: 1.5)
+            shape.strokeBorder(isError ? Color.raftRed : Color.raftInk, lineWidth: RaftLine.ink)
             if let digit {
                 Text(verbatim: digit)
                     .font(RaftFont.monoDigit.font)

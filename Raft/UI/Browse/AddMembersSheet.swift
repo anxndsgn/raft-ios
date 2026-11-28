@@ -280,7 +280,7 @@ private struct SelectBox: View {
         let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
         shape
             .fill(isOn ? Color.raftYellow : Color.clear)
-            .overlay(shape.strokeBorder(isOn ? Color.raftInk : Color.raftTextTertiary, lineWidth: 1.5))
+            .overlay(shape.strokeBorder(isOn ? Color.raftInk : Color.raftTextTertiary, lineWidth: RaftLine.ink))
             .overlay {
                 if isOn {
                     Image(systemName: "checkmark")

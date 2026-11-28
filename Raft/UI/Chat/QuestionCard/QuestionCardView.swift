@@ -134,7 +134,7 @@ private struct QuestionCardContent: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(highlighted ? Color.raftHighlight : Color.raftTaskBlock, in: shape)
         .overlay {
-            if highlighted { shape.strokeBorder(Color.raftTextPrimary, lineWidth: 1.5) }
+            if highlighted { shape.strokeBorder(Color.raftTextPrimary, lineWidth: RaftLine.ink) }
         }
         // Back to answering (Undo) eased in; a tap's "Submitted · Undo" and gray at once (designer,
         // build 9 dark: faded over 0.2s, the first frames still read yellow and waiting).
@@ -797,7 +797,7 @@ struct QuestionDoneBadge: View {
     var body: some View {
         ZStack {
             Circle().fill(Color.taskDone)
-            Circle().strokeBorder(Color.raftInk, lineWidth: 1.5)
+            Circle().strokeBorder(Color.raftInk, lineWidth: RaftLine.ink)
             Image(systemName: "checkmark")
                 .font(.system(size: side * 0.5, weight: .heavy))
                 .foregroundStyle(Color.raftInk)
