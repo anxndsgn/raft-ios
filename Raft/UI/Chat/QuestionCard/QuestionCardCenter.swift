@@ -336,17 +336,21 @@ enum QuestionCardNames {
     static func addressee(_ card: QuestionCard, directory: DirectoryStore?) -> String? {
         switch card.addressee {
         case .user(let userId, let handle):
-            if let member = directory?.members[userId] {
-                let name = [member.displayName, member.name].compactMap { $0 }.first { !$0.isEmpty }
-                if let name { return name }
-            }
-            if let handle, !handle.isEmpty { return "@" + handle }
-            return card.to
+            let member = directory?.members[userId]
+            return addresseeName(displayName: member?.displayName, name: member?.name, handle: handle, to: card.to)
         case .anyone:
             return nil
         case .unknown:
             return card.to
         }
+    }
+
+    /// A person's name for the header: the member's display name, else their name, else
+    /// `@handle` (no such member), else the card's `to`.
+    nonisolated static func addresseeName(displayName: String?, name: String?, handle: String?, to: String?) -> String? {
+        if let name = [displayName, name].compactMap({ $0 }).first(where: { !$0.isEmpty }) { return name }
+        if let handle, !handle.isEmpty { return "@" + handle }
+        return to
     }
 
     /// Who answered: `executedByUserName`, else the result's handle, else the member's name.

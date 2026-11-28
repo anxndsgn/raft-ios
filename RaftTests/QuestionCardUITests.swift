@@ -791,3 +791,17 @@ struct QuestionCardCenterTests {
         #expect(store.message(id: sampleId)?.questionCard?.state == .prepared)
     }
 }
+
+struct QuestionCardAddresseeNameTests {
+    @Test func theDisplayNameComesBeforeTheHandle() {
+        // A member with a display name: "Question for Maya Chen", not "@maya".
+        #expect(QuestionCardNames.addresseeName(displayName: "Maya Chen", name: "maya", handle: "maya", to: "@maya") == "Maya Chen")
+        // No display name: the member's name.
+        #expect(QuestionCardNames.addresseeName(displayName: nil, name: "maya", handle: "maya", to: "@maya") == "maya")
+        #expect(QuestionCardNames.addresseeName(displayName: "", name: "maya", handle: "maya", to: "@maya") == "maya")
+        // No such member: the handle.
+        #expect(QuestionCardNames.addresseeName(displayName: nil, name: nil, handle: "maya", to: "@maya") == "@maya")
+        // Nothing else: the card's `to`.
+        #expect(QuestionCardNames.addresseeName(displayName: nil, name: nil, handle: nil, to: "someone") == "someone")
+    }
+}

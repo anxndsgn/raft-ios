@@ -90,9 +90,11 @@ private struct QuestionCardContent: View {
         return false
     }
 
-    /// Asks this person and nothing is under way: yellow with an ink ring (§4.2).
+    /// Asks this person and nothing is under way: yellow with an ink ring (§4.2). A tapped chip
+    /// turns the card gray with "Submitted · Undo" at once, its settle included (designer,
+    /// build 9: in dark mode the settle's frame read as the card not taking the tap).
     private var highlighted: Bool {
-        display.canAnswer && (session.phase == .editing || session.phase == .settling)
+        display.canAnswer && session.phase == .editing
     }
 
     /// Ended cards read as one element (§12.1).
@@ -134,7 +136,9 @@ private struct QuestionCardContent: View {
         .overlay {
             if highlighted { shape.strokeBorder(Color.raftTextPrimary, lineWidth: 1.5) }
         }
-        .animation(.easeOut(duration: 0.2), value: highlighted)
+        // Back to answering (Undo) eased in; a tap's "Submitted · Undo" and gray at once (designer,
+        // build 9 dark: faded over 0.2s, the first frames still read yellow and waiting).
+        .animation(highlighted ? .easeOut(duration: 0.2) : nil, value: highlighted)
         // A new state (answered, ended) is drawn at once, at its own size: the list resizes the
         // row on that frame and slides the rows around it (`LVKChatContainer.slideRows`). Faded
         // over, the old card stood at its old height over the rows below (build 9 qcard review A).
@@ -493,7 +497,7 @@ private struct QuestionOpenBody: View {
     // MARK: Footer (§4.2, §7.3, §8)
 
     @ViewBuilder private var footer: some View {
-        if answers, session.phase == .undo {
+        if answers, session.phase == .undo || session.phase == .settling {
             QuestionUndoRow(focus: undoFocused) { center?.undo(message.id) }
         } else if answers, session.phase == .sending {
             QuestionSendingRow()
