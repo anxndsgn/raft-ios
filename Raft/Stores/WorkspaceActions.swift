@@ -88,14 +88,25 @@ extension Workspace {
     /// Throws `StoreError.readOnly` or `QuestionAnswerError`.
     @discardableResult
     func answerQuestion(_ message: Message, values: [String: QuestionAnswerValue]) async throws -> QuestionCard? {
+        do {
+            return try await answerQuestionReporting(message, values: values)
+        } catch let refusal as QuestionRefusal {
+            throw refusal.error
+        }
+    }
+
+    /// `answerQuestion`, throwing `QuestionRefusal` (the server's message kept for the toast)
+    /// instead of `QuestionAnswerError`.
+    @discardableResult
+    func answerQuestionReporting(_ message: Message, values: [String: QuestionAnswerValue]) async throws -> QuestionCard? {
         guard !preferences.readOnly else { throw StoreError.readOnly }
         let version = message.questionCard?.confirmationVersion
-        do throws(QuestionAnswerError) {
-            let result = try await api.answerQuestion(messageId: message.id, values: values, expectedConfirmationVersion: version)
+        do throws(QuestionRefusal) {
+            let result = try await api.answerQuestionReporting(messageId: message.id, values: values, expectedConfirmationVersion: version)
             applyActionMetadata(messageId: message.id, metadata: result.metadata)
             return QuestionCard(metadata: result.metadata)
         } catch {
-            if let current = error.currentMetadata { applyActionMetadata(messageId: message.id, metadata: current) }
+            if let current = error.error.currentMetadata { applyActionMetadata(messageId: message.id, metadata: current) }
             throw error
         }
     }

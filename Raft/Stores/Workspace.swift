@@ -166,6 +166,11 @@ final class Workspace {
             preferences: preferences
         )
         store.isPreview = channelList.isPreview(ref.channelId)
+        #if DEBUG
+        if QuestionCardFixtures.enabled, ref.kind == .channel, (channelList.channel(id: ref.channelId)?.name ?? ref.title) == "all" {
+            store.debugFixtures = QuestionCardFixtures.messages(channelId: ref.channelId, serverId: serverId, currentUserId: currentUserId, directory: directory)
+        }
+        #endif
         register(store)
         return store
     }
@@ -353,6 +358,18 @@ final class Workspace {
         default:
             break
         }
+    }
+
+    /// The copy of a message this workspace holds (an open conversation, or a thread's parent),
+    /// the newest it has.
+    func heldMessage(id: String) -> Message? {
+        for store in conversations.values {
+            if let message = store.message(id: id) { return message }
+        }
+        for store in threads.values where store.parentMessageId == id {
+            if let parent = store.parent { return parent }
+        }
+        return nil
     }
 
     /// A card's new `actionMetadata` (a question card's execute answer) on every held copy of the

@@ -459,7 +459,13 @@ struct MessageRowView: View {
                 .messageFont()
                 .foregroundStyle(Color.raftTextTertiary)
         default:
-            if row.showsBody, litextBody {
+            // A question card stands in for the carrier message's text (qcard-spec D1); a state
+            // the card does not know keeps the text (§10).
+            if let message = row.message, let card = message.questionCard, QuestionCardView.draws(card) {
+                QuestionCardView(message: message, card: card, context: context)
+                    .padding(.top, 4)
+                    .padding(.bottom, 2)
+            } else if row.showsBody, litextBody {
                 LitextMessageText(
                     content: row.text,
                     mentions: row.mentions,

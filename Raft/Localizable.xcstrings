@@ -163,6 +163,600 @@
         }
       }
     },
+    "actionCard.blocked.archived" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardView.swift:513",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This channel is archived, so its actions can no longer be run."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个频道已归档，卡片上的操作不能再执行了。"
+          }
+        }
+      }
+    },
+    "actionCard.blocked.guest" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardView.swift:512",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guests can’t run channel actions."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "访客不能执行频道里的操作。"
+          }
+        }
+      }
+    },
+    "actionCard.blocked.notMember" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardView.swift:514",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Join #%1$@ to run this."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入 #%1$@ 后才能执行。"
+          }
+        }
+      }
+    },
+    "actionCard.frozen" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardSheet.swift:249, Raft/UI/Chat/QuestionCard/QuestionCardView.swift:150",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Frozen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已冻结"
+          }
+        }
+      }
+    },
+    "actionCard.person.status.expired" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardSheet.swift:253, Raft/UI/Chat/QuestionCard/QuestionCardView.swift:149",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expired"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已过期"
+          }
+        }
+      }
+    },
+    "actionCard.question.answer.one" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardView.swift:471",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Answer Question"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答问题"
+          }
+        }
+      }
+    },
+    "actionCard.question.answer.other" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardView.swift:472",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Answer Questions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答问题"
+          }
+        }
+      }
+    },
+    "actionCard.question.answeredBy" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardSheet.swift:243",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Answered by %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 已回答"
+          }
+        }
+      }
+    },
+    "actionCard.question.back" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardSheet.swift:195",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Back"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上一步"
+          }
+        }
+      }
+    },
+    "actionCard.question.choicesAndOwnAnswer" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardLogic.swift:370",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@, own answer: %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@，自己填写：%2$@"
+          }
+        }
+      }
+    },
+    "actionCard.question.chooseFirst" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardView.swift:563",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose an option first."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先选择一个选项。"
+          }
+        }
+      }
+    },
+    "actionCard.question.expiredLine" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardView.swift:158",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ didn’t answer within %2$@. %3$@ was told."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 在 %2$@ 内没有回答，已告知 %3$@。"
+          }
+        }
+      }
+    },
+    "actionCard.question.expiredLineAnyone" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardView.swift:160",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nobody answered within %1$@. %2$@ was told."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 内无人回答，已告知 %2$@。"
+          }
+        }
+      }
+    },
+    "actionCard.question.form.submit" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardSheet.swift:184, Raft/UI/Chat/QuestionCard/QuestionCardView.swift:436",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Answer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答"
+          }
+        }
+      }
+    },
+    "actionCard.question.form.title.one" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardSheet.swift:41",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Answer Question"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答问题"
+          }
+        }
+      }
+    },
+    "actionCard.question.form.title.other" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardSheet.swift:42",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Answer Questions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答问题"
+          }
+        }
+      }
+    },
+    "actionCard.question.form.visibility" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardSheet.swift:111",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ and everyone who can read this conversation will see your answers."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 和能看到这段对话的人都会看到你的回答。"
+          }
+        }
+      }
+    },
+    "actionCard.question.next" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardSheet.swift:184",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下一步"
+          }
+        }
+      }
+    },
+    "actionCard.question.notAddressee" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardView.swift:504",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This question is for %1$@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个问题是问 %1$@ 的。"
+          }
+        }
+      }
+    },
+    "actionCard.question.notSent" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardLogic.swift:286",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not sent: the card changed. Answer again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未发送：卡片已变更。请重新回答。"
+          }
+        }
+      }
+    },
+    "actionCard.question.other" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardControls.swift:156, Raft/UI/Chat/QuestionCard/QuestionCardView.swift:342",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Other…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他…"
+          }
+        }
+      }
+    },
+    "actionCard.question.otherPlaceholder" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardControls.swift:324, Raft/UI/Chat/QuestionCard/QuestionCardSheet.swift:271",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Write your answer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "写下你的回答"
+          }
+        }
+      }
+    },
+    "actionCard.question.ownAnswer" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardLogic.swift:368",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Own answer: %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自己填写：%1$@"
+          }
+        }
+      }
+    },
+    "actionCard.question.page" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardSheet.swift:101",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Question %1$lld of %2$lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第 %1$lld 题，共 %2$lld 题"
+          }
+        }
+      }
+    },
+    "actionCard.question.skipped" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardLogic.swift:403, Raft/UI/Chat/QuestionCard/QuestionCardView.swift:725, Raft/UI/Chat/QuestionCard/QuestionCardView.swift:755",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No answer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未作答"
+          }
+        }
+      }
+    },
+    "actionCard.question.status.withdrawn" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardView.swift:111, Raft/UI/Chat/QuestionCard/QuestionCardView.swift:212",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Withdrawn"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已撤回"
+          }
+        }
+      }
+    },
+    "actionCard.question.submitted" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardView.swift:643",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Submitted"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已提交"
+          }
+        }
+      }
+    },
+    "actionCard.question.undo" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardView.swift:648",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undo"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "撤销"
+          }
+        }
+      }
+    },
+    "actionCard.question.waiting" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardView.swift:525",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for %1$@ to answer."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等待 %1$@ 回答。"
+          }
+        }
+      }
+    },
+    "actionCard.question.withdrawnLine.one" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardSheet.swift:246, Raft/UI/Chat/QuestionCard/QuestionCardView.swift:165",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ withdrew this question."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 撤回了问题。"
+          }
+        }
+      }
+    },
+    "actionCard.question.withdrawnLine.other" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardSheet.swift:247, Raft/UI/Chat/QuestionCard/QuestionCardView.swift:166",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ withdrew these questions."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 撤回了问题。"
+          }
+        }
+      }
+    },
+    "actionCard.question.writeFirst" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardView.swift:564",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Write your answer first."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先写下你的回答。"
+          }
+        }
+      }
+    },
+    "actionCard.reason" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardView.swift:584",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reason"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原因"
+          }
+        }
+      }
+    },
     "activity_action_mute_activity" : {
       "comment" : "gen-strings: Raft/UI/Activity/ActivityView.swift:248",
       "extractionState" : "manual",
@@ -7049,6 +7643,576 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@提到了你"
+          }
+        }
+      }
+    },
+    "qcard_a11y_card_anyone" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardView.swift:199",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%#@questions@ from %1$@ for anyone here"
+          },
+          "substitutions" : {
+            "questions" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "Question"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "Questions"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 给所有人的问题"
+          }
+        }
+      }
+    },
+    "qcard_a11y_card_person" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardView.swift:202",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%#@questions@ from %1$@ for %2$@"
+          },
+          "substitutions" : {
+            "questions" : {
+              "argNum" : 3,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "Question"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "Questions"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 给 %2$@ 的问题"
+          }
+        }
+      }
+    },
+    "qcard_a11y_card_you" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardView.swift:196",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%#@questions@ from %1$@ for you"
+          },
+          "substitutions" : {
+            "questions" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "Question"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "Questions"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 给你的问题"
+          }
+        }
+      }
+    },
+    "qcard_a11y_chip_hint" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardView.swift:366",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Submits this answer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提交这个回答"
+          }
+        }
+      }
+    },
+    "qcard_a11y_other_hint" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardControls.swift:161, Raft/UI/Chat/QuestionCard/QuestionCardView.swift:365",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lets you write your own answer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "填写自己的回答"
+          }
+        }
+      }
+    },
+    "qcard_a11y_submitted" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardCenter.swift:138",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Submitted. Undo available."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已提交，可以撤销。"
+          }
+        }
+      }
+    },
+    "qcard_answered_person" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardView.swift:741",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ answered"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 已回答"
+          }
+        }
+      }
+    },
+    "qcard_answered_you" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardView.swift:740",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You answered"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你已回答"
+          }
+        }
+      }
+    },
+    "qcard_copy_answers" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardView.swift:786",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy answers"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制回答"
+          }
+        }
+      }
+    },
+    "qcard_discard" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardSheet.swift:83",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放弃"
+          }
+        }
+      }
+    },
+    "qcard_discard_title" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardSheet.swift:74",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard your answers?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放弃回答？"
+          }
+        }
+      }
+    },
+    "qcard_keep_editing" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardSheet.swift:86",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep editing"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "继续编辑"
+          }
+        }
+      }
+    },
+    "qcard_left_days" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardLogic.swift:324",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld day left"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld days left"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还剩 %lld 天"
+          }
+        }
+      }
+    },
+    "qcard_left_hours" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardLogic.swift:327",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld hour left"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld hours left"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还剩 %lld 小时"
+          }
+        }
+      }
+    },
+    "qcard_left_min" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardLogic.swift:329",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld min left"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还剩 %lld 分钟"
+          }
+        }
+      }
+    },
+    "qcard_optional" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardView.swift:623",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Optional"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选填"
+          }
+        }
+      }
+    },
+    "qcard_send_failed" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardLogic.swift:285",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t send your answer. Try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法发送回答，请重试。"
+          }
+        }
+      }
+    },
+    "qcard_sending" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardView.swift:675",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sending…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发送中…"
+          }
+        }
+      }
+    },
+    "qcard_sent_toast" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardCenter.swift:197",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Answer sent to %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回答已发送给 %1$@"
+          }
+        }
+      }
+    },
+    "qcard_title_anyone" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardView.swift:304",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%#@questions@ for anyone here"
+          },
+          "substitutions" : {
+            "questions" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "Question"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "Questions"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "给所有人的问题"
+          }
+        }
+      }
+    },
+    "qcard_title_person" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardView.swift:306",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%#@questions@ for %1$@"
+          },
+          "substitutions" : {
+            "questions" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "Question"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "Questions"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "给 %1$@ 的问题"
+          }
+        }
+      }
+    },
+    "qcard_title_you" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardView.swift:301",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%#@questions@ for you"
+          },
+          "substitutions" : {
+            "questions" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "Question"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "Questions"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "给你的问题"
+          }
+        }
+      }
+    },
+    "qcard_waiting_you" : {
+      "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardView.swift:522",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ is waiting for your answer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 在等你回答"
           }
         }
       }

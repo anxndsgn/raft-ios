@@ -9,6 +9,7 @@ struct ThreadView: View {
     @Environment(AppModel.self) private var model
     @Environment(Workspace.self) private var workspace
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(QuestionCardCenter.self) private var questionCards: QuestionCardCenter?
     @State private var composer = ComposerModel()
     @State private var interactions = MessageInteractions()
     @FocusState private var composerFocused: Bool
@@ -499,6 +500,8 @@ struct ThreadView: View {
             }
         }
         .messageInteractions(interactions) { messageId, emoji in react(messageId, emoji) }
+        // Cards here follow the parent's channel (archived, previewed).
+        .environment(\.questionCardChannelId, store.parentChannelId)
         .photosPicker(isPresented: $pickingPhotos, selection: $photoItems, maxSelectionCount: 10, matching: .images)
         .onChange(of: photoItems) { _, items in
             guard !items.isEmpty else { return }
@@ -552,6 +555,8 @@ struct ThreadView: View {
             replies?.isVisible = false
             KeyboardMotion.shared.stopListening(keyboard.listener)
             keyboard.follower.detach()
+            // Answers waiting out their Undo go now (qcard-spec §8.1).
+            questionCards?.flush()
         }
         .onChange(of: holdsBottom && !landing) { _, follows in keyboard.follows = follows }
         .onChange(of: composerFocused) { _, focused in
@@ -1230,6 +1235,7 @@ struct ThreadView: View {
             MessageMenuItem(id: "link", title: L10n.t("thread_action_copy_link", "Copy link"), systemImage: "link") { copyLink(message, isReply: isReply) },
         ]
         if isPreview { items.removeAll { $0.id == "react" } }
+        QuestionCardMenu.insert(into: &items, message: message) { copy($0) }
         if !isPreview, let save = workspace.saved.menuItem(for: message) { items.insert(save, at: 0) }
         interactions.present(MessageActionTarget(
             row: row,

@@ -14,6 +14,9 @@ enum ActionCardState: Sendable, Hashable {
     case expired
     case withdrawn
     case frozen
+    /// Prod 1.38 (not in 1.33.1, unverified): the answerer closed the card with its ✕. Drawn as
+    /// ended, like expired, with "Closed".
+    case closed
     case reconfirmRequired
     case unknown(String)
 
@@ -25,6 +28,7 @@ enum ActionCardState: Sendable, Hashable {
         case "expired", "declined": self = .expired
         case "withdrawn": self = .withdrawn
         case "frozen": self = .frozen
+        case "closed": self = .closed
         case "reconfirm_required": self = .reconfirmRequired
         default: self = .unknown(wire)
         }
@@ -37,6 +41,7 @@ enum ActionCardState: Sendable, Hashable {
         case .expired: "expired"
         case .withdrawn: "withdrawn"
         case .frozen: "frozen"
+        case .closed: "closed"
         case .reconfirmRequired: "reconfirm_required"
         case .unknown(let value): value
         }
@@ -357,6 +362,36 @@ extension Message {
     }
 }
 
+// MARK: Stale copies
+
+extension QuestionCard {
+    /// Whether the held copy of a card message keeps its card over an incoming copy (a
+    /// `message:updated`, a page loaded again): an ended card (answered, withdrawn, expired...)
+    /// never goes back to open — an out-of-order `message:updated`, or a page read before the
+    /// answer, cannot bring an answered card back — and an older copy (by `updatedAt`) never
+    /// replaces a newer one. A copy without any metadata (an update that left it out) keeps the
+    /// held card too.
+    static func keepsHeld(_ held: Message, over incoming: Message) -> Bool {
+        guard let heldCard = held.questionCard else { return false }
+        guard let incomingCard = incoming.questionCard else { return incoming.actionMetadata == nil }
+        if heldCard.state != .prepared, incomingCard.state == .prepared { return true }
+        if let heldAt = held.updatedAt.flatMap(parseDate), let incomingAt = incoming.updatedAt.flatMap(parseDate), incomingAt < heldAt {
+            return true
+        }
+        return false
+    }
+}
+
+extension Message {
+    /// This copy, with the held copy's card when that one is newer (`QuestionCard.keepsHeld`).
+    func keepingQuestionCard(of held: Message?) -> Message {
+        guard let held, QuestionCard.keepsHeld(held, over: self) else { return self }
+        var copy = self
+        copy.actionMetadata = held.actionMetadata
+        return copy
+    }
+}
+
 // MARK: Answering
 
 /// One answer as the execute form sends it (`ActionCardFormValue`). A question left out of the
@@ -485,6 +520,24 @@ enum QuestionAnswerError: Error, Sendable, Equatable {
     }
 }
 
+/// A refused answer with the server's own words (`error`, or the first form issue's message),
+/// which the card's toast shows as they are.
+struct QuestionRefusal: Error, Sendable, Equatable {
+    var error: QuestionAnswerError
+    var message: String?
+
+    static func from(response: HTTPResponse, path: String) -> QuestionRefusal {
+        let error = QuestionAnswerError.from(response: response, path: path)
+        let body = JSONValue.parse(response.data)
+        var message = body?["error"]?.stringValue ?? body?["message"]?.stringValue
+        if case .formInvalid(let issues) = error, let first = issues.first?.message, !first.isEmpty { message = first }
+        if let text = message?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+            return QuestionRefusal(error: error, message: text)
+        }
+        return QuestionRefusal(error: error, message: nil)
+    }
+}
+
 extension RaftAPI {
     /// `POST actions/{messageId}/execute` with the answers form. `messageId` is the carrier
     /// message's id. Throws `QuestionAnswerError`.
@@ -493,23 +546,36 @@ extension RaftAPI {
         values: [String: QuestionAnswerValue],
         expectedConfirmationVersion: Int? = nil
     ) async throws(QuestionAnswerError) -> ActionExecuteResult {
+        do throws(QuestionRefusal) {
+            return try await answerQuestionReporting(messageId: messageId, values: values, expectedConfirmationVersion: expectedConfirmationVersion)
+        } catch {
+            throw error.error
+        }
+    }
+
+    /// `answerQuestion`, keeping the server's message of a refusal.
+    func answerQuestionReporting(
+        messageId: String,
+        values: [String: QuestionAnswerValue],
+        expectedConfirmationVersion: Int? = nil
+    ) async throws(QuestionRefusal) -> ActionExecuteResult {
         let path = "actions/\(Self.segment(messageId))/execute"
         let body = QuestionExecuteBody(values: values, expectedConfirmationVersion: expectedConfirmationVersion)
         let response: HTTPResponse
         do {
             response = try await client.response(for: .json("POST", path, body: body))
         } catch let error as APIError {
-            throw .other(error)
+            throw QuestionRefusal(error: .other(error))
         } catch is CancellationError {
-            throw .cancelled
+            throw QuestionRefusal(error: .cancelled)
         } catch {
-            throw .other(.transport(String(describing: error)))
+            throw QuestionRefusal(error: .other(.transport(String(describing: error))))
         }
-        guard response.isSuccess else { throw QuestionAnswerError.from(response: response, path: path) }
+        guard response.isSuccess else { throw QuestionRefusal.from(response: response, path: path) }
         do {
             return try RaftJSON.decode(ActionExecuteResult.self, from: response.data)
         } catch {
-            throw .other(.decoding(path: path, detail: RaftHTTPClient.describe(error), traceId: response.traceId))
+            throw QuestionRefusal(error: .other(.decoding(path: path, detail: RaftHTTPClient.describe(error), traceId: response.traceId)))
         }
     }
 }

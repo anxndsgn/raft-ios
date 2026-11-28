@@ -127,6 +127,11 @@ final class ConversationStore {
         #endif
     }
     @ObservationIgnored var now: () -> Date = { Date() }
+    #if DEBUG
+    /// `RAFT_QCARD_FIXTURES=1`: sample question cards kept at the end of this channel (#all),
+    /// on this device only (`QuestionCardFixtures`).
+    @ObservationIgnored var debugFixtures: [Message] = []
+    #endif
     /// Called after a read receipt was accepted (`channelId`, `seq`).
     @ObservationIgnored var onRead: ((String, Int64) -> Void)?
     @ObservationIgnored let markReadCoalescer = Coalescer(delay: .seconds(1))
@@ -218,7 +223,11 @@ final class ConversationStore {
         if messages.isEmpty { phase = .loading }
         do {
             let page = try await api.messages(channelId: channelId, limit: pageSize)
-            messages = Self.sorted(page.messages)
+            #if DEBUG
+            messages = Self.sorted(keepingCards(page.messages + debugFixtures))
+            #else
+            messages = Self.sorted(keepingCards(page.messages))
+            #endif
             hasOlder = page.messages.count >= pageSize
             hasNewer = false
             historyLimited = page.historyLimited
@@ -240,7 +249,7 @@ final class ConversationStore {
         if messages.isEmpty { phase = .loading }
         do {
             let page = try await api.messages(channelId: channelId, limit: pageSize, after: 0)
-            messages = Self.sorted(page.messages)
+            messages = Self.sorted(keepingCards(page.messages))
             hasOlder = false
             hasNewer = page.messages.count >= pageSize
             historyLimited = page.historyLimited
@@ -303,7 +312,7 @@ final class ConversationStore {
     func loadAround(messageId: String) async {
         do {
             let page = try await api.messageContext(messageId: messageId, channelId: channelId)
-            messages = Self.sorted(page.messages)
+            messages = Self.sorted(keepingCards(page.messages))
             hasOlder = page.hasOlder
             hasNewer = false
             historyLimited = page.historyLimited
@@ -403,7 +412,7 @@ final class ConversationStore {
             return
         }
         deferredUpdates[message.id] = nil
-        var updated = message
+        var updated = message.keepingQuestionCard(of: messages[index])
         if updated.channelId == nil { updated.channelId = messages[index].channelId }
         if updated.seq == nil { updated.seq = messages[index].seq }
         messages[index] = updated
@@ -682,11 +691,19 @@ final class ConversationStore {
 
     // MARK: Helpers
 
+    /// A page read again: a card held here that is newer than the page's copy stays
+    /// (`QuestionCard.keepsHeld`).
+    private func keepingCards(_ incoming: [Message]) -> [Message] {
+        guard messages.contains(where: { $0.actionMetadata != nil }) else { return incoming }
+        let held = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+        return incoming.map { $0.keepingQuestionCard(of: held[$0.id]) }
+    }
+
     private func merge(_ incoming: [Message]) {
         guard !incoming.isEmpty else { return }
         var byId = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
         for message in incoming where message.channelId == nil || message.channelId == channelId {
-            byId[message.id] = message
+            byId[message.id] = message.keepingQuestionCard(of: byId[message.id])
         }
         messages = Self.sorted(Array(byId.values))
     }

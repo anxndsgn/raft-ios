@@ -405,6 +405,7 @@ struct ChatView: View {
     @Environment(AppModel.self) private var model
     @Environment(Workspace.self) private var workspace
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(QuestionCardCenter.self) private var questionCards: QuestionCardCenter?
     @State private var composer = ComposerModel()
     @State private var interactions = MessageInteractions()
     @FocusState private var composerFocused: Bool
@@ -675,6 +676,8 @@ struct ChatView: View {
             .topTitleOverlay(verticalBar && dmHeaderPeer == nil) { title }
             .floatingGlassHeader(floatsHeader(verticalBar: verticalBar), topInset: $headerInset, title: { title }, trailing: { taskMenu }, accessory: { banner })
             .messageInteractions(interactions) { messageId, emoji in react(messageId, emoji) }
+            // A task discussion's cards follow the task's channel (archived, previewed).
+            .environment(\.questionCardChannelId, isTask ? taskScopeChannelId : nil)
             .taskChat(newTaskFrom: $newTaskFrom, channelId: store.channelId, taskStore: workspace.taskStore, model: model)
             .photosPicker(isPresented: $pickingPhotos, selection: $photoItems, maxSelectionCount: 10, matching: .images)
             .onChange(of: photoItems) { _, items in
@@ -767,6 +770,8 @@ struct ChatView: View {
                 store.isVisible = false
                 KeyboardMotion.shared.stopListening(keyboardListener)
                 track.keyboardFollower.detach()
+                // Answers waiting out their Undo go now (qcard-spec §8.1).
+                questionCards?.flush()
             }
             .onChange(of: scenePhase) { _, phase in store.isVisible = phase == .active }
             .onChange(of: store.errorMessage) { _, message in
@@ -2492,6 +2497,7 @@ struct ChatView: View {
         ]
         if isTask { items.removeAll { $0.id == "reply" || $0.id == "link" } }
         if isPreview { items.removeAll { $0.id == "reply" || $0.id == "react" } }
+        QuestionCardMenu.insert(into: &items, message: message) { copy($0) }
         TaskMessageMenu.insert(
             into: &items,
             offered: TaskMessageMenu.offersCreateTask(kind: store.kind, isPreview: isPreview, canWrite: workspace.taskStore.canWrite(channelId: store.channelId), message: message)
