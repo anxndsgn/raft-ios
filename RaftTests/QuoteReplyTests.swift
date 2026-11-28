@@ -82,12 +82,14 @@ import Testing
     }
 
     @Test func trailingBareMarkerFullUUIDAndCase() {
-        let content = "> quoted\n> MSG=54A733DE-0001-4000-8000-000000000001\n>\n\nbody"
+        let content = "> quoted\n> msg=54A733DE-0001-4000-8000-000000000001\n>\n\nbody"
         let blocks = QuoteReply.blocks(content)
         #expect(blocks.count == 1)
         #expect(blocks.first?.refId == "54a733de-0001-4000-8000-000000000001")
         #expect(blocks.first?.excerpt == "quoted")
         #expect(QuoteReply.replyText(content) == "body")
+        // Like the web's `includes("msg=")` pre-check, an upper-case key is plain text.
+        #expect(QuoteReply.blocks("> quoted\n> MSG=54a733de\n\nbody").isEmpty)
     }
 
     @Test func needsAnExcerptLine() {
