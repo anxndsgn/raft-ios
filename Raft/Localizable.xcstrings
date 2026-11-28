@@ -8223,6 +8223,60 @@
         }
       }
     },
+    "ios_link_menu_copy" : {
+      "comment" : "Long-press menu on a link in a message: copy its URL",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy Link"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拷贝链接"
+          }
+        }
+      }
+    },
+    "ios_link_menu_open" : {
+      "comment" : "Long-press menu on a link in a message: open it",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开"
+          }
+        }
+      }
+    },
+    "ios_link_menu_share" : {
+      "comment" : "Long-press menu on a link in a message: share its URL",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共享…"
+          }
+        }
+      }
+    },
     "ios_loading" : {
       "comment" : "gen-strings: Raft/UI/Agents/AgentActivityViews.swift:210, Raft/UI/Agents/AgentActivityViews.swift:364, Raft/UI/Agents/AgentDetailView.swift:30",
       "extractionState" : "manual",

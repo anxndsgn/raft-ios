@@ -105,7 +105,9 @@ struct LitextBodyLabel: UIViewRepresentable {
         label.isOpaque = false
         label.lineRenderer = ChipLineRenderer.shared
         label.delegate = context.coordinator
-        label.linkHighlightColor = UIColor.label.withAlphaComponent(0.12)
+        label.linkHighlightColor = LitextBodyView.linkPressColor
+        context.coordinator.linkMenu.label = label
+        label.addInteraction(UIContextMenuInteraction(delegate: context.coordinator.linkMenu))
         label.setContentHuggingPriority(.required, for: .vertical)
         label.setContentCompressionResistancePriority(.required, for: .vertical)
         label.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -133,7 +135,13 @@ struct LitextBodyLabel: UIViewRepresentable {
     final class Coordinator: NSObject, TextLabelViewDelegate {
         var parent: LitextBodyLabel
 
-        init(parent: LitextBodyLabel) { self.parent = parent }
+        let linkMenu = LitextLinkMenu()
+
+        init(parent: LitextBodyLabel) {
+            self.parent = parent
+            super.init()
+            linkMenu.open = { [weak self] url in self?.parent.onLink(url) }
+        }
 
         func textLabelView(_ textLabelView: TextLabelView, didTapHighlightRegion region: TextLabel.HighlightRegion, at location: CGPoint) {
             guard let url = region.linkURL else { return }
@@ -162,6 +170,62 @@ final class LitextBodyView: TextLabelView {
         didSet { if topOverflow != oldValue { setNeedsLayout() } }
     }
 
+    /// Litext's press highlight on an ordinary link.
+    static let linkPressColor = UIColor.label.withAlphaComponent(0.12)
+
+    /// The chip being pressed: drawn in its pressed fill (§18.3) instead of under Litext's
+    /// highlight, which is off for the press.
+    private var pressedChip: LitextChip? {
+        didSet {
+            guard pressedChip !== oldValue else { return }
+            oldValue?.isPressed = false
+            pressedChip?.isPressed = true
+            setNeedsDisplay()
+        }
+    }
+
+    private func pressableChip(at point: CGPoint) -> LitextChip? {
+        guard let region = highlightRegion(at: point), region.kind == .link,
+              let chip = region.attributes[.raftChip] as? LitextChip, chip.pressedFill != nil
+        else { return nil }
+        return chip
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        let chip = touches.count == 1 ? touches.first.flatMap { pressableChip(at: $0.location(in: self)) } : nil
+        linkHighlightColor = chip == nil ? Self.linkPressColor : .clear
+        pressedChip = chip
+        super.touchesBegan(touches, with: event)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        super.touchesMoved(touches, with: event)
+        if let chip = pressedChip, let touch = touches.first, pressableChip(at: touch.location(in: self)) !== chip {
+            pressedChip = nil
+        }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        super.touchesEnded(touches, with: event)
+        pressedChip = nil
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        super.touchesCancelled(touches, with: event)
+        pressedChip = nil
+    }
+
+    /// A long press on a web link opens the link menu (`LitextLinkMenu`), not a selection;
+    /// elsewhere on the text it still selects.
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        if gestureRecognizer.view === self,
+           String(describing: type(of: gestureRecognizer)).contains("LongPressSelection"),
+           LitextLinkMenu.webLink(in: self, at: gestureRecognizer.location(in: self)) != nil {
+            return false
+        }
+        return super.gestureRecognizerShouldBegin(gestureRecognizer)
+    }
+
     override func layoutSubviews() {
         if bounds.origin.y != -topOverflow { bounds.origin.y = -topOverflow }
         super.layoutSubviews()
@@ -178,11 +242,82 @@ final class LitextChip: NSObject {
     let id: Int
     /// Dark mode's outer light ring (§18.2), drawn outside the ink ring.
     let halo: UIColor?
-    init(fill: UIColor, ring: Bool, id: Int, halo: UIColor? = nil) {
+    /// The fill while pressed (an Artifact chip, §18.3); nil: not pressable.
+    let pressedFill: UIColor?
+    var isPressed = false
+    init(fill: UIColor, ring: Bool, id: Int, halo: UIColor? = nil, pressedFill: UIColor? = nil) {
         self.fill = fill
         self.ring = ring
         self.id = id
         self.halo = halo
+        self.pressedFill = pressedFill
+    }
+
+    var currentFill: UIColor { isPressed ? pressedFill ?? fill : fill }
+}
+
+/// The system's link menu for a long press on a web link in a message body: Open, Copy Link,
+/// Share, over a preview of the link.
+@MainActor
+final class LitextLinkMenu: NSObject, UIContextMenuInteractionDelegate {
+    weak var label: TextLabelView?
+    var open: (URL) -> Void = { _ in }
+    private var rects: [CGRect] = []
+
+    static func webLink(in label: TextLabelView, at point: CGPoint) -> (url: URL, rects: [CGRect])? {
+        guard let region = label.highlightRegion(at: point), region.kind == .link,
+              let url = region.linkURL, ["http", "https"].contains(url.scheme?.lowercased() ?? "")
+        else { return nil }
+        return (url, region.rects.map { label.viewRect(fromLayoutRect: $0) })
+    }
+
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+        guard let label, let link = Self.webLink(in: label, at: location) else { return nil }
+        rects = link.rects
+        let url = link.url
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+            UIMenu(children: [
+                UIAction(title: L10n.t("ios_link_menu_open", "Open"), image: UIImage(systemName: "safari")) { _ in
+                    self?.open(url)
+                },
+                UIAction(title: L10n.t("ios_link_menu_copy", "Copy Link"), image: UIImage(systemName: "doc.on.doc")) { _ in
+                    UIPasteboard.general.url = url
+                },
+                UIAction(title: L10n.t("ios_link_menu_share", "Share…"), image: UIImage(systemName: "square.and.arrow.up")) { _ in
+                    self?.share(url)
+                },
+            ])
+        }
+    }
+
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, previewForHighlightingMenuWithConfiguration configuration: UIContextMenuConfiguration) -> UITargetedPreview? {
+        preview()
+    }
+
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, previewForDismissingMenuWithConfiguration configuration: UIContextMenuConfiguration) -> UITargetedPreview? {
+        preview()
+    }
+
+    private func preview() -> UITargetedPreview? {
+        guard let label, label.window != nil, !rects.isEmpty else { return nil }
+        // Just the link's own boxes (text-line rects would pull in the lines around it).
+        let path = UIBezierPath()
+        for rect in rects { path.append(UIBezierPath(roundedRect: rect.insetBy(dx: -4, dy: -4), cornerRadius: 7)) }
+        let parameters = UIPreviewParameters()
+        parameters.visiblePath = path
+        return UITargetedPreview(view: label, parameters: parameters)
+    }
+
+    private func share(_ url: URL) {
+        guard let label else { return }
+        var responder: UIResponder? = label
+        while let next = responder, !(next is UIViewController) { responder = next.next }
+        guard var controller = responder as? UIViewController else { return }
+        while let presented = controller.presentedViewController { controller = presented }
+        let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        sheet.popoverPresentationController?.sourceView = label
+        sheet.popoverPresentationController?.sourceRect = rects.reduce(CGRect.null) { $0.union($1) }
+        controller.present(sheet, animated: true)
     }
 }
 
@@ -249,7 +384,7 @@ enum LitextMarkup {
             let base = run.strong ? bold : body
             if let link = run.link {
                 if let artifact = ArtifactLinkChipResolver.chip(text: run.text, link: link, in: artifactChips) {
-                    let box = LitextChip(fill: resolved(.raftArtifactChip), ring: true, id: chips, halo: dark ? UIColor(Color(hex: 0xFAFAF7, alpha: 0.35)) : nil)
+                    let box = LitextChip(fill: resolved(.raftArtifactChip), ring: true, id: chips, halo: dark ? UIColor(Color(hex: 0xFAFAF7, alpha: 0.35)) : nil, pressedFill: resolved(.raftArtifactChipPressed))
                     chips += 1
                     add(thin, channelFont, color: ink, link: link, chip: box)
                     let symbolConfig = UIImage.SymbolConfiguration(pointSize: channelFont.pointSize, weight: .medium)
@@ -339,7 +474,7 @@ final class ChipLineRenderer: TextLabel.LineRenderer {
         for box in boxes where box.rect.width >= 8 {
             let path = UIBezierPath(roundedRect: box.rect, cornerRadius: 4).cgPath
             context.addPath(path)
-            context.setFillColor(box.chip.fill.cgColor)
+            context.setFillColor(box.chip.currentFill.cgColor)
             context.fillPath()
             if let halo = box.chip.halo {
                 context.addPath(UIBezierPath(roundedRect: box.rect.insetBy(dx: -0.75, dy: -0.75), cornerRadius: 4.75).cgPath)

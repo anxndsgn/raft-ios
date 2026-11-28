@@ -156,19 +156,22 @@ struct ArtifactViewerView: View {
                 .opacity(webOpacity)
             }
 
-            if showsLoadingCover {
-                loadingOverlay
-                    .background {
-                        // Handed off: the page's body colour under its own top bar, so the web
-                        // app's splash never shows; before, the canvas is already behind.
-                        if phase == .ready {
-                            (coverColor ?? Color.raftCanvas)
-                                .padding(.top, coverTop)
-                                .ignoresSafeArea(edges: .bottom)
-                        }
+            // Always in the tree and faded by opacity: removing it (an `if` with a transition)
+            // cut from the spinner to the page in one frame instead of fading.
+            loadingOverlay
+                .background {
+                    // Handed off: the page's body colour under its own top bar, so the web
+                    // app's splash never shows; before, the canvas is already behind.
+                    if phase == .ready {
+                        (coverColor ?? Color.raftCanvas)
+                            .padding(.top, coverTop)
+                            .ignoresSafeArea(edges: .bottom)
                     }
-                    .transition(.opacity)
-            }
+                }
+                .opacity(showsLoadingCover ? 1 : 0)
+                .animation(.easeOut(duration: 0.2), value: pageContentShown)
+                .allowsHitTesting(showsLoadingCover)
+                .accessibilityHidden(!showsLoadingCover)
 
             if phase == .error {
                 errorStateView

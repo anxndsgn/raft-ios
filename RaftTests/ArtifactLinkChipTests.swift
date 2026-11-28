@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import SwiftUI
 import UIKit
 @testable import Raft
 
@@ -74,6 +75,26 @@ struct ArtifactLinkChipTests {
         let named = text("see [the draft](\(url))")
         #expect(named.contains("the draft"))
         #expect(!named.contains("Pricing"))
+    }
+
+    @Test @MainActor func artifactChipFillsWithThePressedColourWhilePressed() throws {
+        let chips: ArtifactLinkChips = [url: ArtifactLinkChip(fullTitle: "Pricing", kind: .html)]
+        let text = LitextMarkup.attributed("see <\(url)>", mentions: [], currentUserId: nil, channelNames: [], taskRefs: nil, artifactChips: chips, size: 17, leading: 5, dark: false)
+        var found: LitextChip?
+        text.enumerateAttribute(.raftChip, in: NSRange(location: 0, length: text.length)) { value, _, stop in
+            if let value = value as? LitextChip { found = value; stop.pointee = true }
+        }
+        let chip = try #require(found)
+        let pressed = UIColor(Color.raftArtifactChipPressed)
+        #expect(chip.currentFill == chip.fill)
+        chip.isPressed = true
+        #expect(chip.currentFill.cgColor.components == pressed.cgColor.components)
+    }
+
+    @Test @MainActor func onlyWebLinksGetTheLinkMenu() {
+        let label = LitextBodyView()
+        label.attributedText = NSAttributedString(string: "x")
+        #expect(LitextLinkMenu.webLink(in: label, at: .zero) == nil)
     }
 
     @Test func spokenLabelReadsTheFullTitle() {
