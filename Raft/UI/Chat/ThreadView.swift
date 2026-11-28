@@ -1241,10 +1241,8 @@ struct ThreadView: View {
         composerFocused = false
         var items = [
             MessageMenuItem(id: "copy", title: L10n.t("file_preview_action_copy_text", "Copy text"), systemImage: "doc.on.doc") { copy(row.plainText) },
-            MessageMenuItem(id: "react", title: L10n.t("thread_action_add_reaction", "Add reaction"), systemImage: "face.smiling") { interactions.pickEmoji(for: message.id) },
             MessageMenuItem(id: "link", title: L10n.t("thread_action_copy_link", "Copy link"), systemImage: "link") { copyLink(message, isReply: isReply) },
         ]
-        if isPreview { items.removeAll { $0.id == "react" } }
         QuestionCardMenu.insert(into: &items, message: message) { copy($0) }
         if !isPreview, let save = workspace.saved.menuItem(for: message) { items.insert(save, at: 0) }
         interactions.present(MessageActionTarget(

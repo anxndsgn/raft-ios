@@ -2515,11 +2515,10 @@ struct ChatView: View {
         var items = [
             MessageMenuItem(id: "reply", title: L10n.t("thread_action_reply_in_thread", "Reply in thread"), systemImage: "text.bubble") { openThread(message) },
             MessageMenuItem(id: "copy", title: L10n.t("file_preview_action_copy_text", "Copy text"), systemImage: "doc.on.doc") { copy(row.plainText) },
-            MessageMenuItem(id: "react", title: L10n.t("thread_action_add_reaction", "Add reaction"), systemImage: "face.smiling") { interactions.pickEmoji(for: message.id) },
             MessageMenuItem(id: "link", title: L10n.t("thread_action_copy_link", "Copy link"), systemImage: "link") { copyLink(message) },
         ]
         if isTask { items.removeAll { $0.id == "reply" || $0.id == "link" } }
-        if isPreview { items.removeAll { $0.id == "reply" || $0.id == "react" } }
+        if isPreview { items.removeAll { $0.id == "reply" } }
         QuestionCardMenu.insert(into: &items, message: message) { copy($0) }
         TaskMessageMenu.insert(
             into: &items,
