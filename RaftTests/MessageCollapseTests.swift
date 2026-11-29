@@ -235,4 +235,32 @@ struct MessageCollapseTests {
         #expect(!store.isFoldable("f"))
         #expect(!store.isFoldable("g"))
     }
+
+    @Test func recordMeasuredIsSafeOffMainThread() async {
+        let store = MessageCollapseStore()
+        let changed = await Task.detached(priority: .userInitiated) {
+            store.recordMeasured("off-main", true)
+        }.value
+        #expect(changed)
+        #expect(store.measuredFoldable("off-main") == true)
+        store.setFoldable("off-main", true)
+        let unchanged = await Task.detached(priority: .userInitiated) {
+            store.recordMeasured("off-main", true)
+        }.value
+        #expect(!unchanged)
+    }
+
+    @Test func messageRowEqualityIsSafeOffMainThread() async {
+        let core = TestCore(session: sampleSession())
+        let directory = DirectoryStore(api: core.api, serverId: "srv-1")
+        let attachments = AttachmentStore(api: core.api)
+        let context = ChatContext(currentUserId: "u-1", channelNames: [], directory: directory, attachments: attachments)
+        let row = MessageRowModel(id: "m-1", persona: .human(id: "u-1", name: "Me"), isMine: true, date: nil, text: "hello", mentions: [])
+        let lhs = MessageRowView(row: row, context: context)
+        let rhs = MessageRowView(row: row, context: context)
+        let equal = await Task.detached(priority: .userInitiated) {
+            lhs == rhs
+        }.value
+        #expect(equal)
+    }
 }

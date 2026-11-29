@@ -223,25 +223,26 @@ final class FrameBox {
 /// Equal rows skip their body when the chat page is evaluated again (a typing agent, a store
 /// change elsewhere): the actions are closures and never compare equal, so they are left out.
 /// They capture only the row (compared) and the page's stores, read when they run.
+///
+/// Compared without `MainActor.assumeIsolated` so SwiftUI async rendering (iOS 27+) never traps
+/// with `EXC_BREAKPOINT` when diffing rows off the main thread.
 extension MessageRowView: Equatable {
     nonisolated static func == (lhs: MessageRowView, rhs: MessageRowView) -> Bool {
-        MainActor.assumeIsolated {
-            lhs.row == rhs.row && lhs.context == rhs.context && lhs.continuation == rhs.continuation
-                && lhs.showsAddReaction == rhs.showsAddReaction && lhs.highlighted == rhs.highlighted
-                && lhs.interactive == rhs.interactive && lhs.horizontalPadding == rhs.horizontalPadding
-        }
+        lhs.row == rhs.row && lhs.context == rhs.context && lhs.continuation == rhs.continuation
+            && lhs.showsAddReaction == rhs.showsAddReaction && lhs.highlighted == rhs.highlighted
+            && lhs.interactive == rhs.interactive && lhs.horizontalPadding == rhs.horizontalPadding
     }
 }
 
 struct MessageRowView: View {
-    let row: MessageRowModel
-    let context: ChatContext
-    var continuation = false
+    nonisolated let row: MessageRowModel
+    nonisolated let context: ChatContext
+    nonisolated var continuation = false
     /// The lifted copy in the actions overlay drops the add-reaction chip.
-    var showsAddReaction = true
-    var highlighted = false
-    var interactive = true
-    var horizontalPadding: CGFloat = 16
+    nonisolated var showsAddReaction = true
+    nonisolated var highlighted = false
+    nonisolated var interactive = true
+    nonisolated var horizontalPadding: CGFloat = 16
     var actions = MessageRowActions()
 
     @State private var frameBox = FrameBox()

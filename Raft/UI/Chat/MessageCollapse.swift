@@ -1,5 +1,6 @@
 import CoreText
 import Observation
+import os
 import SwiftUI
 import UIKit
 
@@ -136,7 +137,7 @@ enum MessageCollapse {
     static func lineRanges(_ text: NSAttributedString, width: CGFloat) -> [ClosedRange<CGFloat>] {
         guard width > 0, width.isFinite, text.length > 0 else { return [] }
         #if RAFT_PERF
-        MainActor.assumeIsolated { PerfMonitor.count("collapse_lines") }
+        if Thread.isMainThread { MainActor.assumeIsolated { PerfMonitor.count("collapse_lines") } }
         #endif
         let setter = CTFramesetterCreateWithAttributedString(text)
         let height: CGFloat = 100_000
@@ -258,9 +259,15 @@ final class MessageCollapseStore {
     /// Messages whose body is taller than the trigger at the width shown (not observed; rows read
     /// `isFoldable`).
     private(set) var foldable: Set<String> = []
-    /// What the layout last measured, written in its pass (not observed): read with the observed
-    /// flag so a row drawn after the sizer measured it knows at once.
-    private var measured: [String: Bool] = [:]
+    /// Thread-safe mirror of the non-observed measurement cache and current foldable set so
+    /// `CollapsibleBodyLayout` can call `recordMeasured` from any thread without trapping on
+    /// `MainActor.assumeIsolated` under SwiftUI async rendering (iOS 27+).
+    private struct MeasuredState: Sendable {
+        var measured: [String: Bool] = [:]
+        var foldable: Set<String> = []
+    }
+
+    private let measuredLock = OSAllocatedUnfairLock(initialState: MeasuredState())
 
     private func entry(_ id: String) -> Entry {
         if let entry = entries[id] { return entry }
@@ -279,7 +286,8 @@ final class MessageCollapseStore {
     /// Whether the body folds as last measured (nil: not measured yet); observes this id only.
     func measuredFoldable(_ id: String) -> Bool? {
         let observed = entry(id).foldable
-        return measured[id] ?? (observed ? true : nil)
+        let recorded = measuredLock.withLock { $0.measured[id] }
+        return recorded ?? (observed ? true : nil)
     }
 
     func expand(_ id: String) {
@@ -303,17 +311,22 @@ final class MessageCollapseStore {
         if entries[id]?.expanded == true { entries[id]?.expanded = false }
     }
 
-    /// Recorded by the layout during its pass (not observed). True when the observed flag
-    /// differs, and the layout should post `setFoldable` after the pass.
-    func recordMeasured(_ id: String, _ value: Bool) -> Bool {
-        measured[id] = value
-        return foldable.contains(id) != value
+    /// Recorded by the layout during its pass (not observed, thread-safe). True when the observed
+    /// flag differs, and the layout should post `setFoldable` on the main queue after the pass.
+    nonisolated func recordMeasured(_ id: String, _ value: Bool) -> Bool {
+        measuredLock.withLock { state in
+            state.measured[id] = value
+            return state.foldable.contains(id) != value
+        }
     }
 
     /// Called by the layout on the main queue after its pass (not during it), on a change only.
     func setFoldable(_ id: String, _ value: Bool) {
         guard foldable.contains(id) != value else { return }
         if value { foldable.insert(id) } else { foldable.remove(id) }
+        measuredLock.withLock { state in
+            if value { state.foldable.insert(id) } else { state.foldable.remove(id) }
+        }
         entry(id).foldable = value
     }
 }
@@ -461,7 +474,7 @@ struct CollapsibleBodyLayout: Layout {
         cache.plan = plan
         if let store, let width, width.isFinite, width > 0 {
             let id = id, foldable = plan.cut != nil
-            if MainActor.assumeIsolated({ store.recordMeasured(id, foldable) }) {
+            if store.recordMeasured(id, foldable) {
                 // Recorded on the main queue after this pass (never trapping if laid out elsewhere).
                 DispatchQueue.main.async { MainActor.assumeIsolated { store.setFoldable(id, foldable) } }
             }
@@ -471,7 +484,7 @@ struct CollapsibleBodyLayout: Layout {
 
     private func plan(width: CGFloat?, subviews: Subviews) -> Plan {
         #if RAFT_PERF
-        MainActor.assumeIsolated { PerfMonitor.count("collapse_plan") }
+        if Thread.isMainThread { MainActor.assumeIsolated { PerfMonitor.count("collapse_plan") } }
         #endif
         let blocks = subviews.dropLast()
         var sizes: [CGSize] = []
