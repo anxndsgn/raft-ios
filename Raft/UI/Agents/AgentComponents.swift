@@ -70,20 +70,31 @@ struct AgentAvatar: View {
     var ringWidth: CGFloat = 1.5
     var ring: Color = .raftCard
     var hero = false
+    @Environment(Workspace.self) private var workspace: Workspace?
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+
+    private var photoURL: URL? {
+        guard agent.pixelKey == nil else { return nil }
+        return Persona.httpURL(agent.avatarUrl, relativeTo: workspace?.api.client.transport.environment().apiBaseURL)
+    }
 
     var body: some View {
         let factor = min(max(scale, 1), 1.5)
         let size = side * factor
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        let key = AgentFace.key(agent.pixelKey)
-        ZStack {
-            AgentFace.background(key)
-            Image("Agents/\(key)")
-                .resizable()
-                .interpolation(.none)
-                .clipShape(.rect(cornerRadius: 1.5))
-                .padding(max(0, (hero ? 2.5 : 1.5) - RaftLine.ink))
+        Group {
+            if let url = photoURL {
+                AvatarImage(url: url)
+            } else {
+                let key = AgentFace.key(agent.pixelKey)
+                ZStack {
+                    AgentFace.background(key)
+                    Image("Agents/\(key)")
+                        .resizable()
+                        .interpolation(.none)
+                        .clipShape(.rect(cornerRadius: 1.5))
+                        .padding(max(0, (hero ? 2.5 : 1.5) - RaftLine.ink))
+                }
+            }
         }
         .inkFramed(side: size, radius: radius)
         .dieCut(radius: radius)

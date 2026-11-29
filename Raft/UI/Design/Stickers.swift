@@ -49,12 +49,22 @@ struct Persona: Hashable, Sendable {
     var presence: Presence?
     var runtime: String?
 
-    static func human(id: String, name: String, avatarURL: String? = nil) -> Persona {
-        Persona(id: id, name: name, kind: .human, imageURL: Persona.httpURL(avatarURL))
+    static func human(id: String, name: String, avatarURL: String? = nil, relativeTo baseURL: URL? = nil) -> Persona {
+        Persona(id: id, name: name, kind: .human, imageURL: Persona.httpURL(avatarURL, relativeTo: baseURL))
     }
 
-    static func agent(id: String, name: String, pixelKey: String? = nil, presence: Presence? = nil, runtime: String? = nil) -> Persona {
-        Persona(id: id, name: name, kind: .agent, pixelKey: pixelKey, presence: presence, runtime: runtime)
+    static func agent(
+        id: String,
+        name: String,
+        avatarURL: String? = nil,
+        pixelKey: String? = nil,
+        presence: Presence? = nil,
+        runtime: String? = nil,
+        relativeTo baseURL: URL? = nil
+    ) -> Persona {
+        let resolvedPixel = pixelKey ?? DirectoryStore.pixelKey(avatarURL)
+        let resolvedImage = resolvedPixel == nil ? Persona.httpURL(avatarURL, relativeTo: baseURL) : nil
+        return Persona(id: id, name: name, kind: .agent, imageURL: resolvedImage, pixelKey: resolvedPixel, presence: presence, runtime: runtime)
     }
 
     /// Server notices: no person behind them, so no initials.
@@ -62,9 +72,17 @@ struct Persona: Hashable, Sendable {
         Persona(id: "system", name: name, kind: .system)
     }
 
-    static func httpURL(_ text: String?) -> URL? {
-        guard let text, text.hasPrefix("https://") || text.hasPrefix("http://") else { return nil }
-        return URL(string: text)
+    static func httpURL(_ text: String?, relativeTo baseURL: URL? = nil) -> URL? {
+        guard let text, !text.isEmpty else { return nil }
+        if text.hasPrefix("https://") || text.hasPrefix("http://") {
+            return URL(string: text)
+        }
+        if text.hasPrefix("/"), !text.hasPrefix("//"), let baseURL,
+           let resolved = URL(string: text, relativeTo: baseURL)?.absoluteURL,
+           let scheme = resolved.scheme?.lowercased(), scheme == "https" || scheme == "http" {
+            return resolved
+        }
+        return nil
     }
 
     /// Up to two initials (first and last name), uppercased.
@@ -204,14 +222,18 @@ struct AvatarView: View {
     private func content(side: CGFloat) -> some View {
         switch persona.kind {
         case .agent:
-            let key = AgentFace.key(persona.pixelKey)
-            ZStack {
-                AgentFace.background(key)
-                Image("Agents/\(key)")
-                    .resizable()
-                    .interpolation(.none)
-                    .clipShape(.rect(cornerRadius: 1.5))
-                    .padding(size == .xs ? 0 : max(0, 1.5 - RaftLine.ink))
+            if let url = persona.imageURL {
+                AvatarImage(url: url)
+            } else {
+                let key = AgentFace.key(persona.pixelKey)
+                ZStack {
+                    AgentFace.background(key)
+                    Image("Agents/\(key)")
+                        .resizable()
+                        .interpolation(.none)
+                        .clipShape(.rect(cornerRadius: 1.5))
+                        .padding(size == .xs ? 0 : max(0, 1.5 - RaftLine.ink))
+                }
             }
         case .system:
             ZStack {
@@ -256,6 +278,11 @@ struct AvatarView: View {
 /// A face photo, from memory when it was seen before: a row that appears (a message just sent,
 /// a row scrolled in) shows it in its first frame, not the initials for a frame while it loads.
 struct AvatarImage: View {
+    private struct LoadKey: Hashable {
+        let url: URL
+        let version: Int
+    }
+
     let url: URL
     @State private var image: UIImage?
 
@@ -265,6 +292,7 @@ struct AvatarImage: View {
     }
 
     var body: some View {
+        let version = AvatarImageCache.shared.version(for: url)
         ZStack {
             if let image {
                 Image(uiImage: image).resizable().scaledToFill()
@@ -272,7 +300,7 @@ struct AvatarImage: View {
                 Color.clear
             }
         }
-        .task(id: url) {
+        .task(id: LoadKey(url: url, version: version)) {
             if let cached = AvatarImageCache.shared.image(for: url) {
                 image = cached
             } else {
@@ -284,28 +312,64 @@ struct AvatarImage: View {
 
 /// Decoded avatars in memory (evicted under pressure); one download per URL at a time.
 @MainActor
+@Observable
 final class AvatarImageCache {
     static let shared = AvatarImageCache()
 
-    private let images = NSCache<NSURL, UIImage>()
-    private var loads: [URL: Task<UIImage?, Never>] = [:]
+    @ObservationIgnored private let images = NSCache<NSURL, UIImage>()
+    @ObservationIgnored private var loads: [URL: (version: Int, task: Task<UIImage?, Never>)] = [:]
+    @ObservationIgnored private var bypassURLCache: Set<URL> = []
+    @ObservationIgnored var fetch: @Sendable (URLRequest) async throws -> (Data, URLResponse) = {
+        try await URLSession.shared.data(for: $0)
+    }
+    /// Bumped per URL on `invalidate` so live `AvatarImage` views reload even when the URL string
+    /// stayed the same.
+    private var versions: [URL: Int] = [:]
+
+    func version(for url: URL) -> Int {
+        versions[url] ?? 0
+    }
 
     func image(for url: URL) -> UIImage? {
         images.object(forKey: url as NSURL)
     }
 
+    /// Drops the cached bitmap and `URLCache` entry for `url`, and marks the next load to bypass
+    /// local HTTP cache.
+    func invalidate(_ url: URL) {
+        images.removeObject(forKey: url as NSURL)
+        loads[url]?.task.cancel()
+        loads[url] = nil
+        URLCache.shared.removeCachedResponse(for: URLRequest(url: url))
+        bypassURLCache.insert(url)
+        versions[url, default: 0] += 1
+    }
+
+    func invalidate(avatarURL: String?, relativeTo baseURL: URL? = nil) {
+        guard let url = Persona.httpURL(avatarURL, relativeTo: baseURL) else { return }
+        invalidate(url)
+    }
+
     func load(_ url: URL) async -> UIImage? {
         if let image = image(for: url) { return image }
-        if let load = loads[url] { return await load.value }
-        let load = Task<UIImage?, Never>.detached(priority: .utility) {
-            guard let (data, response) = try? await URLSession.shared.data(from: url) else { return nil }
+        let startVersion = versions[url] ?? 0
+        if let existing = loads[url], existing.version == startVersion {
+            return await existing.task.value
+        }
+        let ignoreCache = bypassURLCache.remove(url) != nil
+        var request = URLRequest(url: url)
+        if ignoreCache { request.cachePolicy = .reloadIgnoringLocalCacheData }
+        let fetch = self.fetch
+        let task = Task<UIImage?, Never>.detached(priority: .utility) {
+            guard let (data, response) = try? await fetch(request) else { return nil }
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return nil }
             guard let image = UIImage(data: data) else { return nil }
             return await image.byPreparingForDisplay() ?? image
         }
-        loads[url] = load
-        let image = await load.value
-        loads[url] = nil
+        loads[url] = (startVersion, task)
+        let image = await task.value
+        if loads[url]?.version == startVersion { loads[url] = nil }
+        guard (versions[url] ?? 0) == startVersion else { return nil }
         if let image { images.setObject(image, forKey: url as NSURL) }
         return image
     }

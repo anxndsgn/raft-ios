@@ -428,7 +428,7 @@ enum ArtifactFormatting {
             return directory.persona(type: actor.type, id: id, name: display, avatarURL: actor.avatarUrl)
         }
         if actor.type == "agent" {
-            return .agent(id: actor.id ?? display, name: display, pixelKey: DirectoryStore.pixelKey(actor.avatarUrl))
+            return .agent(id: actor.id ?? display, name: display, avatarURL: actor.avatarUrl)
         }
         return .human(id: actor.id ?? display, name: display, avatarURL: actor.avatarUrl)
     }

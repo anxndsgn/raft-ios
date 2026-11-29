@@ -419,6 +419,10 @@ final class Workspace {
                 Task { await refreshChannel(channelId) }
                 noteMembersChanged(channelId)
             }
+            if name == SocketEventName.agentCreated || name == SocketEventName.agentUpdated || name == SocketEventName.agentDeleted {
+                directory.scheduleAgentsRefresh(updatedAgentId: payload["agentId"]?.stringValue)
+                channelList.scheduleDirectMessageRefresh()
+            }
             agents.handle(name: name, payload: payload)
         default:
             break
@@ -482,6 +486,7 @@ final class Workspace {
             await store.catchUp()
         }
         await taskStore.refreshLoaded()
+        await directory.load()
         if agents.phase == .loaded { await agents.load() }
     }
 }

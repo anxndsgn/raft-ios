@@ -30,12 +30,15 @@ final class DirectoryStore {
 
     @ObservationIgnored let serverId: String
     @ObservationIgnored private let api: RaftAPI?
+    @ObservationIgnored private var agentsRefreshTask: Task<Void, Never>?
     /// Channels whose roster was read (or is being read) for avatars.
     @ObservationIgnored private var rostersAsked: Set<String> = []
     /// People whose profile was asked for (or is being asked for).
     @ObservationIgnored private var profilesAsked: Set<String> = []
     /// Profile requests at once.
     @ObservationIgnored var profileConcurrency = 4
+
+    private var baseURL: URL? { api?.client.transport.environment().apiBaseURL }
 
     init(api: RaftAPI?, serverId: String) {
         self.api = api
@@ -49,12 +52,48 @@ final class DirectoryStore {
         async let membersResult = captureResult { try await api.members(serverId: serverId) }
         let (loadedAgents, loadedMembers) = await (agentsResult, membersResult)
         if case .success(let list) = loadedAgents {
-            agents = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            applyAgents(list)
         }
         if case .success(let list) = loadedMembers {
             members = Dictionary(list.map { ($0.userId, $0) }, uniquingKeysWith: { first, _ in first })
         }
         loaded = true
+    }
+
+    /// Refreshes the agent directory after `agent:created`, `agent:updated` or `agent:deleted`.
+    func scheduleAgentsRefresh(updatedAgentId: String? = nil) {
+        if let updatedAgentId {
+            AvatarImageCache.shared.invalidate(avatarURL: agents[updatedAgentId]?.avatarUrl, relativeTo: baseURL)
+        }
+        agentsRefreshTask?.cancel()
+        agentsRefreshTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            await self?.refreshAgents(updatedAgentId: updatedAgentId)
+        }
+    }
+
+    func refreshAgents(updatedAgentId: String? = nil) async {
+        guard let api else { return }
+        if let updatedAgentId {
+            AvatarImageCache.shared.invalidate(avatarURL: agents[updatedAgentId]?.avatarUrl, relativeTo: baseURL)
+        }
+        if let list = try? await api.agents() {
+            applyAgents(list, forceInvalidateId: updatedAgentId)
+        }
+    }
+
+    private func applyAgents(_ list: [AgentProfile], forceInvalidateId: String? = nil) {
+        let next = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let base = baseURL
+        for (id, updated) in next {
+            let previous = agents[id]
+            if id == forceInvalidateId || previous?.avatarUrl != updated.avatarUrl {
+                AvatarImageCache.shared.invalidate(avatarURL: previous?.avatarUrl, relativeTo: base)
+                AvatarImageCache.shared.invalidate(avatarURL: updated.avatarUrl, relativeTo: base)
+            }
+        }
+        agents = next
     }
 
     /// Both lists in parallel, applied together only when both arrive (New message, 28: people
@@ -67,7 +106,7 @@ final class DirectoryStore {
         let (loadedAgents, loadedMembers) = await (agentsResult, membersResult)
         let agentList = try loadedAgents.get()
         let memberList = try loadedMembers.get()
-        agents = Dictionary(agentList.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        applyAgents(agentList)
         members = Dictionary(memberList.map { ($0.userId, $0) }, uniquingKeysWith: { first, _ in first })
         loaded = true
     }
@@ -86,26 +125,33 @@ final class DirectoryStore {
         if type == "agent" {
             let agent = agents[id]
             let display = agent?.visibleName ?? name ?? L10n.t("thread_agent_typing_agent_fallback", "Agent")
-            let key = agent?.pixelKey ?? Self.pixelKey(avatarURL)
-            return .agent(id: id, name: display, pixelKey: key, presence: Presence(activity: agent?.activity), runtime: agent?.runtimeName)
+            let rawAvatar = agent != nil ? agent?.avatarUrl : avatarURL
+            return .agent(
+                id: id,
+                name: display,
+                avatarURL: rawAvatar,
+                presence: Presence(activity: agent?.activity),
+                runtime: agent?.runtimeName,
+                relativeTo: baseURL
+            )
         }
         let member = members[id]
         let display = [member?.displayName, member?.name, name].compactMap { $0 }.first { !$0.isEmpty } ?? "?"
-        return .human(id: id, name: display, avatarURL: self.avatarURL(forUser: id, given: avatarURL))
+        return .human(id: id, name: display, avatarURL: self.avatarURL(forUser: id, given: avatarURL), relativeTo: baseURL)
     }
 
     // MARK: People's avatars
 
     /// A person's photo: the one the payload gave, else the member list's, else a learned one.
-    /// Only `http(s)` URLs count; nil when none is known.
+    /// Only `http(s)` URLs (or server-relative `/...` paths) count; nil when none is known.
     func avatarURL(forUser id: String, given: String? = nil) -> String? {
-        Self.firstAvatar([given, members[id]?.avatarUrl, learnedAvatars[id]])
+        Self.firstAvatar([given, members[id]?.avatarUrl, learnedAvatars[id]], relativeTo: baseURL)
     }
 
     /// The first candidate that is a usable photo URL.
-    nonisolated static func firstAvatar(_ candidates: [String?]) -> String? {
+    nonisolated static func firstAvatar(_ candidates: [String?], relativeTo baseURL: URL? = nil) -> String? {
         for candidate in candidates {
-            if let candidate, Persona.httpURL(candidate) != nil { return candidate }
+            if let candidate, Persona.httpURL(candidate, relativeTo: baseURL) != nil { return candidate }
         }
         return nil
     }
@@ -198,7 +244,7 @@ final class DirectoryStore {
         if next != learnedAvatars { learnedAvatars = next }
     }
 
-    static func pixelKey(_ avatarURL: String?) -> String? {
+    nonisolated static func pixelKey(_ avatarURL: String?) -> String? {
         guard let avatarURL, avatarURL.hasPrefix("pixel:") else { return nil }
         return String(avatarURL.dropFirst("pixel:".count))
     }
@@ -210,7 +256,7 @@ final class DirectoryStore {
             .map { agent in
                 MentionCandidate(
                     id: agent.id, type: "agent", name: agent.visibleName, handle: agent.name,
-                    persona: .agent(id: agent.id, name: agent.visibleName, pixelKey: agent.pixelKey, presence: Presence(activity: agent.activity), runtime: agent.runtimeName)
+                    persona: .agent(id: agent.id, name: agent.visibleName, avatarURL: agent.avatarUrl, presence: Presence(activity: agent.activity), runtime: agent.runtimeName, relativeTo: baseURL)
                 )
             }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
@@ -218,7 +264,7 @@ final class DirectoryStore {
             .filter { ($0.membershipStatus ?? "active") == "active" }
             .map { member in
                 let name = [member.displayName, member.name].compactMap { $0 }.first { !$0.isEmpty } ?? member.userId
-                return MentionCandidate(id: member.userId, type: "user", name: name, handle: member.name, persona: .human(id: member.userId, name: name, avatarURL: member.avatarUrl))
+                return MentionCandidate(id: member.userId, type: "user", name: name, handle: member.name, persona: .human(id: member.userId, name: name, avatarURL: member.avatarUrl, relativeTo: baseURL))
             }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         return agentRows + people

@@ -307,10 +307,19 @@ final class AgentsStore {
         isForbidden(error) ? .forbidden : .failed(offline: isOffline(error))
     }
 
+    private var baseURL: URL? { api?.client.transport.environment().apiBaseURL }
+
     private func apply(list: [AgentProfile]) {
         var next: [String: AgentProfile] = [:]
         for agent in list where next[agent.id] == nil {
             next[agent.id] = agent
+        }
+        let base = baseURL
+        for (id, updated) in next {
+            if let previous = agents[id], previous.avatarUrl != updated.avatarUrl {
+                AvatarImageCache.shared.invalidate(avatarURL: previous.avatarUrl, relativeTo: base)
+                AvatarImageCache.shared.invalidate(avatarURL: updated.avatarUrl, relativeTo: base)
+            }
         }
         let date = now()
         for agent in next.values {
@@ -328,7 +337,13 @@ final class AgentsStore {
     }
 
     private func update(_ agent: AgentProfile) {
-        let wasBusy = agents[agent.id].map { state(of: $0).isBusy } ?? false
+        let previous = agents[agent.id]
+        if previous?.avatarUrl != agent.avatarUrl {
+            let base = baseURL
+            AvatarImageCache.shared.invalidate(avatarURL: previous?.avatarUrl, relativeTo: base)
+            AvatarImageCache.shared.invalidate(avatarURL: agent.avatarUrl, relativeTo: base)
+        }
+        let wasBusy = previous.map { state(of: $0).isBusy } ?? false
         agents[agent.id] = agent
         let busy = state(of: agent).isBusy
         if busy {
@@ -378,6 +393,9 @@ final class AgentsStore {
             }
             scheduleRefresh()
         case SocketEventName.agentCreated, SocketEventName.agentUpdated, SocketEventName.agentDeleted, SocketEventName.machineUpdated:
+            if name == SocketEventName.agentUpdated, let id = payload["agentId"]?.stringValue {
+                AvatarImageCache.shared.invalidate(avatarURL: agents[id]?.avatarUrl, relativeTo: baseURL)
+            }
             scheduleRefresh()
         case SocketEventName.reminderFired, SocketEventName.reminderScheduled, SocketEventName.reminderCanceled:
             if let owner = payload["ownerAgentId"]?.stringValue, reminders[owner] != nil {

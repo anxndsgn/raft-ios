@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UIKit
 @testable import Raft
 
 // A server like Raft Community: `hideHumansFromMembers` lists only the caller in
@@ -174,5 +175,127 @@ struct DirectoryAvatarTests {
         #expect(persona.kind == .agent)
         #expect(persona.pixelKey == "robot")
         #expect(persona.imageURL == nil)
+    }
+
+    @Test func agentsUseUploadedPhotoURLsAndRelativePaths() async throws {
+        let photoURL = "https://cdn.example.invalid/avatars/srv-1/deadbeef.webp"
+        let relativePath = "/api/avatars/srv-1/cafebabe.webp"
+        let core = TestCore(session: sampleSession())
+        core.server.on("GET agents", .json(200, """
+        [
+            {"id":"a-photo","name":"nova","displayName":"Nova","avatarUrl":"\(photoURL)"},
+            {"id":"a-rel","name":"pico","displayName":"Pico","avatarUrl":"\(relativePath)"},
+            {"id":"a-pixel","name":"ruby","displayName":"Ruby","avatarUrl":"pixel:fox"}
+        ]
+        """))
+        core.server.on("GET servers/srv-1/members", .json(200, "[]"))
+        let directory = await loadedDirectory(core)
+
+        // Uploaded CDN photo overrides a stale pixel avatar on an older message.
+        let stalePixelMsg = try message(id: "m1", sender: "a-photo", type: "agent", avatar: "pixel:robot")
+        let photoPersona = directory.persona(for: stalePixelMsg)
+        #expect(photoPersona.kind == .agent)
+        #expect(photoPersona.imageURL?.absoluteString == photoURL)
+        #expect(photoPersona.pixelKey == nil)
+
+        // Relative /api/avatars/... path resolves against the environment's API origin.
+        let relPersona = directory.persona(type: "agent", id: "a-rel", name: "Pico")
+        #expect(relPersona.imageURL?.path == relativePath)
+        #expect(relPersona.imageURL?.scheme == "https")
+        #expect(relPersona.pixelKey == nil)
+
+        // Pixel face overrides a stale photo URL on an older message once switched back on web.
+        let stalePhotoMsg = try message(id: "m2", sender: "a-pixel", type: "agent", avatar: photoURL)
+        let pixelPersona = directory.persona(for: stalePhotoMsg)
+        #expect(pixelPersona.pixelKey == "fox")
+        #expect(pixelPersona.imageURL == nil)
+
+        // Mention candidates carry the agent's uploaded photo URL too.
+        let novaMention = directory.mentionCandidates.first { $0.id == "a-photo" }
+        #expect(novaMention?.persona.imageURL?.absoluteString == photoURL)
+    }
+
+    @Test func relativeURLHelperRejectsProtocolRelativeAndNonHTTP() {
+        let base = URL(string: "https://raft.example.invalid/api")!
+        #expect(Persona.httpURL("/api/avatars/srv-1/abc.webp", relativeTo: base)?.absoluteString == "https://raft.example.invalid/api/avatars/srv-1/abc.webp")
+        #expect(Persona.httpURL("//evil.example.invalid/a.webp", relativeTo: base) == nil)
+        #expect(Persona.httpURL("pixel:robot", relativeTo: base) == nil)
+        #expect(Persona.httpURL("/api/avatars/srv-1/abc.webp", relativeTo: nil) == nil)
+    }
+
+    @Test func agentUpdatedRefreshesDirectoryAndInvalidatesAvatarCache() async throws {
+        let oldPhoto = "https://cdn.example.invalid/avatars/srv-1/old.webp"
+        let newPhoto = "https://cdn.example.invalid/avatars/srv-1/new.webp"
+        let core = TestCore(session: sampleSession())
+        core.server.on("GET agents", replies: [
+            .json(200, #"[{"id":"a-1","name":"ruby","displayName":"Ruby","avatarUrl":"\#(oldPhoto)"}]"#),
+            .json(200, #"[{"id":"a-1","name":"ruby","displayName":"Ruby","avatarUrl":"\#(newPhoto)"}]"#),
+        ])
+        core.server.on("GET servers/srv-1/members", .json(200, "[]"))
+        let directory = await loadedDirectory(core)
+        #expect(directory.persona(type: "agent", id: "a-1", name: "Ruby").imageURL?.absoluteString == oldPhoto)
+
+        let oldURL = URL(string: oldPhoto)!
+        let newURL = URL(string: newPhoto)!
+        let oldBefore = AvatarImageCache.shared.version(for: oldURL)
+        let newBefore = AvatarImageCache.shared.version(for: newURL)
+
+        await directory.refreshAgents(updatedAgentId: "a-1")
+
+        #expect(directory.persona(type: "agent", id: "a-1", name: "Ruby").imageURL?.absoluteString == newPhoto)
+        #expect(AvatarImageCache.shared.version(for: oldURL) > oldBefore)
+        #expect(AvatarImageCache.shared.version(for: newURL) > newBefore)
+    }
+
+    @Test func avatarImageCacheInvalidateClearsCacheAndBypassesURLCache() async throws {
+        let cache = AvatarImageCache()
+        let url = URL(string: "https://cdn.example.invalid/avatars/srv-1/same.webp")!
+        let png = UIGraphicsImageRenderer(size: CGSize(width: 2, height: 2)).pngData { ctx in
+            UIColor.red.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 2, height: 2))
+        }
+        let policies = LockedPolicies()
+        cache.fetch = { request in
+            policies.append(request.cachePolicy)
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (png, response)
+        }
+
+        let first = await cache.load(url)
+        #expect(first != nil)
+        #expect(cache.image(for: url) != nil)
+        #expect(policies.values == [.useProtocolCachePolicy])
+
+        // Cache hit does not fetch again.
+        let hit = await cache.load(url)
+        #expect(hit != nil)
+        #expect(policies.values.count == 1)
+
+        // Invalidate drops memory cache, bumps version, and forces reload ignoring local URLCache.
+        let v0 = cache.version(for: url)
+        cache.invalidate(url)
+        #expect(cache.image(for: url) == nil)
+        #expect(cache.version(for: url) == v0 + 1)
+
+        let reloaded = await cache.load(url)
+        #expect(reloaded != nil)
+        #expect(policies.values == [.useProtocolCachePolicy, .reloadIgnoringLocalCacheData])
+    }
+}
+
+private final class LockedPolicies: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: [URLRequest.CachePolicy] = []
+
+    var values: [URLRequest.CachePolicy] {
+        lock.lock()
+        defer { lock.unlock() }
+        return storage
+    }
+
+    func append(_ policy: URLRequest.CachePolicy) {
+        lock.lock()
+        storage.append(policy)
+        lock.unlock()
     }
 }

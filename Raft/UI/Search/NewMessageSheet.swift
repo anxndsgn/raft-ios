@@ -41,7 +41,7 @@ extension Workspace {
                     name: agent.visibleName,
                     handle: agent.name,
                     runtime: agent.runtimeName,
-                    persona: .agent(id: agent.id, name: agent.visibleName, pixelKey: agent.pixelKey, presence: Presence(activity: agent.activity), runtime: agent.runtimeName)
+                    persona: .agent(id: agent.id, name: agent.visibleName, avatarURL: agent.avatarUrl, presence: Presence(activity: agent.activity), runtime: agent.runtimeName, relativeTo: api.client.transport.environment().apiBaseURL)
                 )
             }
         let memberRows = directory.members.values
@@ -52,7 +52,7 @@ extension Workspace {
                     peer: DirectMessagePeer(type: "user", id: member.userId),
                     name: name,
                     handle: member.name.isEmpty ? nil : member.name,
-                    persona: .human(id: member.userId, name: name, avatarURL: member.avatarUrl)
+                    persona: .human(id: member.userId, name: name, avatarURL: member.avatarUrl, relativeTo: api.client.transport.environment().apiBaseURL)
                 )
             }
         return (agentRows + memberRows).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }

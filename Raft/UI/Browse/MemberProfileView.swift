@@ -138,7 +138,12 @@ struct MemberProfileView: View {
     }
 
     private var persona: Persona {
-        .human(id: userId, name: name, avatarURL: workspace.directory.avatarURL(forUser: userId, given: shown?.avatarUrl))
+        .human(
+            id: userId,
+            name: name,
+            avatarURL: workspace.directory.avatarURL(forUser: userId, given: shown?.avatarUrl),
+            relativeTo: workspace.api.client.transport.environment().apiBaseURL
+        )
     }
 
     var body: some View {
@@ -440,12 +445,20 @@ private struct MemberProfileInfoCard: View {
 private struct CreatedAgentRow: View {
     let agent: AgentProfile
     let open: () -> Void
+    @Environment(Workspace.self) private var workspace: Workspace?
 
     var body: some View {
         Button(action: open) {
             HStack(spacing: 12) {
                 AvatarView(
-                    persona: .agent(id: agent.id, name: agent.visibleName, pixelKey: agent.pixelKey, presence: Presence(activity: agent.activity), runtime: agent.runtimeName),
+                    persona: .agent(
+                        id: agent.id,
+                        name: agent.visibleName,
+                        avatarURL: agent.avatarUrl,
+                        presence: Presence(activity: agent.activity),
+                        runtime: agent.runtimeName,
+                        relativeTo: workspace?.api.client.transport.environment().apiBaseURL
+                    ),
                     size: .row,
                     showsPresence: true,
                     ringColor: .raftCard
