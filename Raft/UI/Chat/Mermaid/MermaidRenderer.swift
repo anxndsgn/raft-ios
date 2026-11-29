@@ -254,6 +254,13 @@ final class MermaidRenderer: NSObject {
         webView.backgroundColor = .clear
         webView.scrollView.backgroundColor = .clear
         webView.scrollView.contentInsetAdjustmentBehavior = .never
+        // Build 14 (b13 review, iOS 27.2): the web view's own scroll edge effects blurred the
+        // diagram's top band — baked into the card's snapshot (the first node blurred in every
+        // card) and drawn live in the viewer. A diagram has no bar over it: none at any edge.
+        for edge in [webView.scrollView.topEdgeEffect, webView.scrollView.bottomEdgeEffect,
+                     webView.scrollView.leftEdgeEffect, webView.scrollView.rightEdgeEffect] {
+            edge.isHidden = true
+        }
         webView.allowsLinkPreview = false
         if !viewer {
             webView.isOpaque = true

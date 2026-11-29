@@ -131,7 +131,13 @@ struct MermaidBlockView: View {
             if let failure = failure ?? (source.count > mermaidSourceLimit ? .tooLarge : nil) {
                 fallback(failure)
             } else {
-                card
+                // The card's height from the width offered, not from `cardWidth` read back a
+                // pass later: the row's sizer (a fresh view, `cardWidth` 0) measured the estimate
+                // while the row drew the fit — rows laid out at one height and drawn at another,
+                // and the fold's cut planned on the wrong card height (build 14, b13 review).
+                MermaidCardHeightLayout(height: { width in Self.cardHeight(source: source, fontSize: fontSize, width: width, maxHeight: maxHeight) }) {
+                    card
+                }
             }
         }
         // Whole points only: the width settled to sub-point jitter (305 ↔ 305.000…1) in a message with a
@@ -198,7 +204,7 @@ struct MermaidBlockView: View {
                     .frame(height: 44)
                 }
             }
-            .frame(maxWidth: .infinity)
+            .frame(minWidth: 0, maxWidth: .infinity)
             .background(Color.raftCard)
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(
@@ -261,7 +267,7 @@ struct MermaidBlockView: View {
                     .resizable()
                     .interpolation(.high)
                     .frame(width: fit?.displaySize.width ?? image.size.width, height: fit?.displaySize.height ?? image.size.height)
-                    .frame(maxWidth: .infinity, alignment: fit?.clipsRight == true ? .leading : .center)
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: fit?.clipsRight == true ? .leading : .center)
                     .transition(.opacity)
                     .id(shownKey)
                     .accessibilityHidden(true)
@@ -274,7 +280,11 @@ struct MermaidBlockView: View {
             }
         }
         .frame(height: height, alignment: .top)
-        .frame(maxWidth: .infinity)
+        // `minWidth: 0`: the area takes the width offered, never its image's. Build 14 (b13
+        // review, Pro Max): drawn before the card's width was known (no fit yet), a wide
+        // diagram's natural width made the card 506pt on a 440pt screen, and that width, read
+        // back as the card's, kept it there.
+        .frame(minWidth: 0, maxWidth: .infinity)
         // Nothing of the image may spill past the diagram area (an overflowing stroke left a 1 px
         // seam just past the right fade).
         .clipped()
@@ -303,6 +313,20 @@ struct MermaidBlockView: View {
     private static let capFadeStops: [Gradient.Stop] = (0...8).map { i in
         let t = Double(i) / 8
         return .init(color: Color.raftCard.opacity(1 - (1 - t) * (1 - t)), location: t)
+    }
+
+    /// The card's height at `width` (its outer width): the header, the diagram area as fitted
+    /// from the size cache (else the estimate) and its bottom (the wide band or 12).
+    static func cardHeight(source: String, fontSize: CGFloat, width: CGFloat, maxHeight: CGFloat) -> CGFloat {
+        let inner = max(0, width - 24)
+        var area = MermaidFit.estimatedHeight(source: source, maxHeight: maxHeight)
+        var band = false
+        if inner > 0, let known = MermaidRenderer.shared.cachedMetrics(MermaidKey(source: source, fontSize: fontSize, maxWidth: inner)) {
+            let fit = MermaidFit.fit(size: CGSize(width: known.width, height: known.height), innerWidth: inner, maxHeight: maxHeight)
+            area = fit.displaySize.height
+            band = fit.clipsRight && !fit.clipsBottom
+        }
+        return 30 + 2 + area + (band ? 44 : 12)
     }
 
     private var wideBand: Bool {
@@ -445,5 +469,24 @@ private struct MermaidCardPressStyle: ButtonStyle {
                         .allowsHitTesting(false)
                 }
             }
+    }
+}
+
+
+/// Its child offered the width given and the height `height(width)` — the card's size never
+/// taken from what it drew before.
+struct MermaidCardHeightLayout: Layout {
+    var height: (CGFloat) -> CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let child = subviews.first else { return .zero }
+        guard let width = proposal.width, width.isFinite, width > 0 else {
+            return child.sizeThatFits(proposal)
+        }
+        return CGSize(width: width, height: ceil(height(width)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))
     }
 }

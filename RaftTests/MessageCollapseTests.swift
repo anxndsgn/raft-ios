@@ -70,13 +70,49 @@ struct MessageCollapseTests {
             .init(kind: .solid, y: 0, height: 400),
             .init(kind: .text, y: 408, height: 15 * L),
         ]
-        #expect(MessageCollapse.cut(blocks: blocks, fullHeight: 408 + 15 * L, lines: 10, lineHeight: L) == 400)
+        #expect(MessageCollapse.cut(blocks: blocks, fullHeight: 408 + 15 * L, lines: 10, lineHeight: L) == 408)
         // A card and one line of text: not folded.
         let short: [MessageCollapse.Block] = [
             .init(kind: .solid, y: 0, height: 400),
             .init(kind: .text, y: 408, height: L),
         ]
         #expect(MessageCollapse.cut(blocks: short, fullHeight: 408 + L, lines: 10, lineHeight: L) == nil)
+    }
+
+    @Test func oneLineAndADiagramCardDoesNotFold() {
+        // Build 14 (Colo 6480 ⑤): "[Pluso test b13] Mermaid" — a line, then a card: the cut
+        // would land in the card, moved up it leaves one line, so the card shows whole and
+        // nothing is left to hide.
+        let blocks: [MessageCollapse.Block] = [
+            .init(kind: .text, y: 0, height: L),
+            .init(kind: .solid, y: L + 8, height: 400),
+        ]
+        #expect(MessageCollapse.cut(blocks: blocks, fullHeight: L + 408, lines: 10, lineHeight: L) == nil)
+        // Two more lines after the card: still under 3, not folded.
+        let two: [MessageCollapse.Block] = blocks + [.init(kind: .text, y: L + 416, height: 2 * L)]
+        #expect(MessageCollapse.cut(blocks: two, fullHeight: 3 * L + 416, lines: 10, lineHeight: L) == nil)
+    }
+
+    @Test func cutNeverLandsInsideACard() {
+        // "Mermaid wide + unsupported": text, a tall card, more text and cards. Every cut is
+        // outside every solid block, and no fade lies on a card's edge.
+        let blocks: [MessageCollapse.Block] = [
+            .init(kind: .text, y: 0, height: 2 * L),
+            .init(kind: .solid, y: 2 * L + 8, height: 522),
+            .init(kind: .text, y: 2 * L + 538, height: L),
+            .init(kind: .solid, y: 3 * L + 546, height: 216),
+            .init(kind: .text, y: 3 * L + 770, height: 6 * L),
+        ]
+        let full = 9 * L + 770
+        let cut = MessageCollapse.cut(blocks: blocks, fullHeight: full, lines: 10, lineHeight: L)
+        #expect(cut == 2 * L + 538)
+        for block in blocks where block.kind == .solid {
+            #expect(!(block.y < cut! - 0.5 && block.maxY > cut! + 0.5))
+        }
+        #expect(!MessageCollapse.fades(blocks: blocks, cut: cut!))
+        // A cut in plain text keeps its fade.
+        let text: [MessageCollapse.Block] = [.init(kind: .text, y: 0, height: 20 * L)]
+        #expect(MessageCollapse.fades(blocks: text, cut: 10 * L))
     }
 
     @Test func cutInAParagraphBreakMovesUpToText() {

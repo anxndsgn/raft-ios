@@ -185,3 +185,15 @@ import Testing
         #expect(!QuoteReturn.movedAScreen(from: 0, to: 10, screen: 0))
     }
 }
+
+@MainActor
+struct QuotePassageFirstMatchTests {
+    @Test func onlyTheFirstTextBlockHoldingTheNeedle() {
+        // Build 14 (Colo 6480 ④): "the" before and after a code block — highlighted once.
+        let blocks = MessageMarkup.blocks("Line 2 of the intro.\n```\nlet a = 1\n```\nAfter the code, line 1.")
+        let index = LitextMessageText.passageBlock(blocks, needle: "the")
+        #expect(index == 0)
+        #expect(LitextMessageText.passageBlock(blocks, needle: "After the code") == blocks.lastIndex { if case .text = $0 { return true }; return false })
+        #expect(LitextMessageText.passageBlock(blocks, needle: "nowhere") == nil)
+    }
+}

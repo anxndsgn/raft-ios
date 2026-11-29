@@ -656,6 +656,7 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
             let anchor = pinned || !pinnedOnce ? nil : readingAnchor(before: items)
             self.styleKey = styleKey
             drawnHeights = [:]
+            lastDrawn = [:]
             list.reloadData()
             if pinned { pinAfterLayout() }
             if let anchor {
@@ -970,6 +971,7 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         if drawnWidth != width {
             drawnWidth = width
             drawnHeights = [:]
+            lastDrawn = [:]
         }
         if let drawn = drawnHeights[item.id] { return drawn }
         sizer.rootView = hosted(item, lift: nil)
@@ -986,10 +988,14 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
     private var drawnHeights: [String: CGFloat] = [:]
     private var drawnWidth: CGFloat = 0
     private var remeasure: Set<String> = []
+    /// Every row's content height as last drawn at the list's width (`rowDrew`), kept even when
+    /// it matched the laid-out height then: `verifyShownRows` compares it again after a fold.
+    private var lastDrawn: [String: CGFloat] = [:]
 
     private func rowDrew(_ item: LVKChatItem, size: CGSize) {
         let id = item.id
         let drawn = max(1, ceil(size.height))
+        if drawnWidth > 0, abs(size.width - drawnWidth) < 1 { lastDrawn[id] = drawn }
         // Laid out at the list's width only (a row view mounting is sized from zero). Only a
         // view of the row's current item: the view of the item it replaced, still on screen
         // while the row reloads, reported its old height after the new one was measured (build
@@ -1061,6 +1067,31 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         }
         lastOffsetY = list.contentOffset.y
         reportEdges()
+        // Build 14 (b13 review, Duo): after Show more/less and a scroll, rows stood over each
+        // other — a row laid out at a height its content no longer had (a diagram card inside
+        // a fold drawn after the measure, the sizer's fresh view). Once the slide is over,
+        // every row on screen is checked against its drawn height and laid out again if off.
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.slideMotion(travel: .greatestFiniteMagnitude).duration + 0.05) { [weak self] in
+            self?.verifyShownRows()
+        }
+    }
+
+    /// Rows on screen laid out at another height than their content was last drawn at: measured
+    /// again at the drawn height (`remeasureDrawnRows`). After a fold and when a scroll settles.
+    func verifyShownRows() {
+        guard drawnWidth > 0 else { return }
+        let content = list.content
+        for index in list.indicesForVisibleRows where content.indices.contains(index) {
+            let id = content[index].id
+            guard let drawn = lastDrawn[id] else { continue }
+            let laid = list.rectForRow(with: id).height
+            guard laid > 0, abs(drawn - laid) >= 1 else { continue }
+            drawnHeights[id] = drawn
+            remeasure.insert(id)
+        }
+        guard !remeasure.isEmpty else { return }
+        StreamLog.note("lvk verify: \(remeasure.count) rows off their drawn height")
+        remeasureDrawnRows()
     }
 
     /// The first row on screen changing height while cut by the top (a question card going to
@@ -1741,6 +1772,7 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
 
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
         cameToRest()
+        verifyShownRows()
     }
 
     func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset: UnsafeMutablePointer<CGPoint>) {
@@ -1777,7 +1809,10 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
 
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
         lastDragEnd = CACurrentMediaTime()
-        if !decelerate { cameToRest() }
+        if !decelerate {
+            cameToRest()
+            verifyShownRows()
+        }
     }
 
     private func keyboardWillChange(endTop: CGFloat) {

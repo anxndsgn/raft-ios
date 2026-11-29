@@ -42,12 +42,23 @@ struct LitextMessageText: View {
         return 10 + 3 * (mono.lineHeight + 3)
     }
 
+    /// The text block a partial quote's passage is highlighted in: the first, in source order,
+    /// holding it (nil: none holds it as written — each block tries its own text).
+    nonisolated static func passageBlock(_ blocks: [MessageBlock], needle: String) -> Int? {
+        blocks.firstIndex { block in
+            if case .text(let text) = block { return text.contains(needle) }
+            return false
+        }
+    }
+
     var body: some View {
         let font = level.bodyFont(scale: scaledBody / 17)
         let blocks = MessageMarkup.blocks(content)
         let folds = collapse != nil
+        let needle = QuotePassage.shared.needle(for: messageId)
+        let passageBlock = needle.flatMap { Self.passageBlock(blocks, needle: $0) }
         CollapsibleBody(font: font, leading: bodyLeading) {
-            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+            ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
                 switch block {
                 case .text(let text):
                     let attributed = LitextMarkup.attributed(
@@ -63,7 +74,9 @@ struct LitextMessageText: View {
                     )
                     LitextBodyLabel(
                         text: attributed,
-                        passage: QuotePassage.shared.needle(for: messageId),
+                        // Only the first match in the message (build 14, Colo 6480 ④): one
+                        // block, its first match — not the first match of every text block.
+                        passage: passageBlock == nil || passageBlock == index ? needle : nil,
                         onLink: { openURL($0) },
                         onActions: rowLift == nil ? nil : { rowLift?.lift?() },
                         overflow: LitextBodyLabel.overflow(size: font.size * (font.systemScale ?? 1))

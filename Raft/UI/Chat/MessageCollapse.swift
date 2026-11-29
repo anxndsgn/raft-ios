@@ -84,8 +84,10 @@ enum MessageCollapse {
                     if cut < CGFloat(minLines) * L { cut = min(block.y + minVisible, block.maxY) }
                 }
             case .solid:
+                // §23.4 #2/#3: never inside a card — 8 above its top, else (under 4 lines left
+                // above) the card whole and the cut 8 below it.
                 cut = block.y - blockGap
-                if cut < CGFloat(minLines) * L { cut = block.maxY }
+                if cut < CGFloat(minLines) * L { cut = block.maxY + blockGap }
             }
         }
         // In a text block, a cut in the space between lines (a paragraph break) goes up to the
@@ -97,6 +99,17 @@ enum MessageCollapse {
         // Folding must hide at least 3 lines, or it is not worth a tap.
         guard fullHeight - cut >= CGFloat(hiddenLinesAtLeast) * L - 0.5, cut > 0 else { return nil }
         return cut
+    }
+
+    /// Whether the fold's fade is drawn at `cut`: not when the cut is the gap next to a card,
+    /// image or table (the fade would wash out its bottom edge; there is only blank there).
+    static func fades(blocks: [Block], cut: CGFloat) -> Bool {
+        !blocks.contains { block in
+            guard block.kind == .solid else { return false }
+            let below = cut - block.maxY
+            let above = block.y - cut
+            return (below >= -0.5 && below <= blockGap + 0.5) || (above >= -0.5 && above <= blockGap + 0.5)
+        }
     }
 
     /// The cut moved up out of the space between a text block's lines (see `cut`).
@@ -283,6 +296,7 @@ struct CollapsibleBodyLayout: Layout {
         var ys: [CGFloat]
         var full: CGFloat
         var cut: CGFloat?
+        var fades = true
     }
 
     private func plan(width: CGFloat?, subviews: Subviews) -> Plan {
@@ -303,7 +317,7 @@ struct CollapsibleBodyLayout: Layout {
             w = max(w, size.width)
         }
         let cut = MessageCollapse.cut(blocks: models, fullHeight: y, lines: lines, lineHeight: lineHeight)
-        return Plan(width: width ?? w, sizes: sizes, ys: ys, full: y, cut: cut)
+        return Plan(width: width ?? w, sizes: sizes, ys: ys, full: y, cut: cut, fades: cut.map { MessageCollapse.fades(blocks: models, cut: $0) } ?? true)
     }
 
     private func shownHeight(_ plan: Plan) -> (body: CGFloat, control: Bool) {
@@ -337,7 +351,7 @@ struct CollapsibleBodyLayout: Layout {
                 proposal: shown.control ? ProposedViewSize(width: bounds.width, height: controlHeight) : .zero
             )
         }
-        box.fadeBottom = isFolded ? shown.body : nil
+        box.fadeBottom = isFolded && plan.fades ? shown.body : nil
         // Recorded on the main queue after this pass (never trapping if laid out elsewhere).
         let id = id, foldable = plan.cut != nil, store = store
         DispatchQueue.main.async { MainActor.assumeIsolated { store?.setFoldable(id, foldable) } }
