@@ -10,6 +10,7 @@ extension AppTab {
         case .activity: L10n.t("tab_activity", "Activity")
         case .tasks: L10n.t("ios_tab_tasks", "Tasks")
         case .agents: L10n.t("ios_tab_agents", "Agents")
+        case .computers: L10n.t("ios_tab_computers", "Computers")
         case .artifacts: L10n.t("ios_tab_artifacts", "Artifacts")
         case .saved: L10n.t("saved_title", "Saved")
         case .settings: L10n.t("tab_settings", "Settings")
@@ -24,6 +25,7 @@ extension AppTab {
         case .activity: "waveform.path.ecg"
         case .tasks: selected ? "checkmark.square.fill" : "checkmark.square"
         case .agents: selected ? "cpu.fill" : "cpu"
+        case .computers: "desktopcomputer"
         case .artifacts: selected ? "doc.richtext.fill" : "doc.richtext"
         case .saved: selected ? "bookmark.fill" : "bookmark"
         case .settings: selected ? "gearshape.fill" : "gearshape"
@@ -67,9 +69,20 @@ struct MainTabView: View {
         return workspace.channelList.attentionCount > 0
     }
 
-    /// Pages under More that want attention (Activity's unread dot).
+    private var computersAttentionCount: Int {
+        workspace.computers.canViewMachines ? workspace.computers.actionableAttentionCount : 0
+    }
+
+    /// Pages under More visible to this person (Guests don't have `viewMachines`, §22.1.1).
+    private var visibleMoreRows: [AppTab] {
+        layout.more.filter { $0 != .computers || workspace.computers.canViewMachines }
+    }
+
+    /// Pages under More that want attention (Activity's unread dot, Computers' attention count).
     private var moreAttention: [AppTab] {
-        layout.more.filter { $0 == .activity && activityUnread }
+        visibleMoreRows.filter {
+            ($0 == .activity && activityUnread) || ($0 == .computers && computersAttentionCount > 0)
+        }
     }
 
     private var selection: Binding<TabSlot> {
@@ -89,17 +102,13 @@ struct MainTabView: View {
     }
 
     var body: some View {
-        tabs
-            .tint(.raftTextPrimary)
-            .background {
-                MoreSlotHook(controller: menu)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-            .overlay {
-                MoreMenuOverlay(controller: menu, attention: Set(moreAttention))
-            }
+        tabShell
             .onAppear { configureMenu() }
+            .task(id: workspace.serverId) {
+                if workspace.computers.canViewMachines, workspace.computers.phase == .idle {
+                    await workspace.computers.load()
+                }
+            }
             .task(id: me.imageURL) {
                 guard let url = me.imageURL else {
                     avatarPhoto = nil
@@ -110,6 +119,7 @@ struct MainTabView: View {
             }
             .onChange(of: slotAvatar) { menu.settingsAvatar = slotAvatar }
             .onChange(of: layout) { configureMenu() }
+            .onChange(of: workspace.computers.serverRole) { configureMenu() }
             .onChange(of: model.tab) {
                 menu.syncSelected(model.tab)
                 syncSlot()
@@ -120,24 +130,41 @@ struct MainTabView: View {
                 if !open, menu.isOpen { menu.close() }
             }
             .task(id: artifactPrewarmKey) {
-                guard workspace.artifactFlags.isArtifactsEnabled,
-                      let accessToken = model.session.session?.tokens.accessToken,
-                      !accessToken.isEmpty else { return }
-                let scope = ArtifactViewerScope(
-                    webBaseURL: model.core.environment.webURL,
-                    environmentId: model.core.environment.id,
-                    accountId: workspace.currentUserId,
-                    serverId: workspace.serverId,
-                    isDark: scheme == .dark
-                )
-                ArtifactViewerKeepAlivePool.shared.prewarmIfNeeded(
-                    scope: scope,
-                    webBaseURL: model.core.environment.webURL,
-                    lang: Locale.current.identifier,
-                    accessToken: accessToken,
-                    serverSlug: model.servers.selectedServer?.slug
-                )
+                prewarmArtifactViewerIfNeeded()
             }
+    }
+
+    private var tabShell: some View {
+        tabs
+            .tint(.raftTextPrimary)
+            .background {
+                MoreSlotHook(controller: menu)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            .overlay {
+                MoreMenuOverlay(controller: menu, attention: Set(moreAttention), computersAttentionCount: computersAttentionCount)
+            }
+    }
+
+    private func prewarmArtifactViewerIfNeeded() {
+        guard workspace.artifactFlags.isArtifactsEnabled,
+              let accessToken = model.session.session?.tokens.accessToken,
+              !accessToken.isEmpty else { return }
+        let scope = ArtifactViewerScope(
+            webBaseURL: model.core.environment.webURL,
+            environmentId: model.core.environment.id,
+            accountId: workspace.currentUserId,
+            serverId: workspace.serverId,
+            isDark: scheme == .dark
+        )
+        ArtifactViewerKeepAlivePool.shared.prewarmIfNeeded(
+            scope: scope,
+            webBaseURL: model.core.environment.webURL,
+            lang: Locale.current.identifier,
+            accessToken: accessToken,
+            serverSlug: model.servers.selectedServer?.slug
+        )
     }
 
     private var artifactPrewarmKey: String {
@@ -208,7 +235,7 @@ struct MainTabView: View {
     private func configureMenu() {
         syncSlot()
         menu.settingsAvatar = slotAvatar
-        menu.rows = layout.more
+        menu.rows = visibleMoreRows
         menu.selected = model.tab
         menu.onSelect = { [model] page in model.select(page) }
         menu.onSelectSlot = { [model] slot in
@@ -286,6 +313,7 @@ private struct PageStack: View {
         case .activity: ActivityView()
         case .tasks: TasksView()
         case .agents: AgentsView()
+        case .computers: ComputersView()
         case .artifacts: ArtifactsHomeView()
         case .saved: SavedView()
         case .settings: SettingsView()

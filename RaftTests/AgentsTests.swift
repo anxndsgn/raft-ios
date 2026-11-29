@@ -8,7 +8,7 @@ struct TabLayoutTests {
     @Test func defaultBarIsHomeActivityTasksAndMoreHoldsTheRest() {
         let layout = TabLayout.default
         #expect(layout.bar == [.home, .activity, .tasks])
-        #expect(layout.more == [.agents, .artifacts, .saved, .settings])
+        #expect(layout.more == [.agents, .computers, .artifacts, .saved, .settings])
         #expect(layout.isDefault)
         #expect(layout.normalized() == layout)
     }
@@ -16,7 +16,7 @@ struct TabLayoutTests {
     @Test func normalizedDropsDuplicatesAndAppendsMissingPages() {
         let layout = TabLayout(bar: [.home, .home, .agents], more: [.agents, .saved]).normalized()
         #expect(layout.bar == [.home, .agents, .saved])
-        #expect(layout.more == [.activity, .tasks, .artifacts, .settings])
+        #expect(layout.more == [.activity, .tasks, .computers, .artifacts, .settings])
         #expect(Set(layout.bar + layout.more) == Set(AppTab.allCases))
         #expect(layout.bar.count + layout.more.count == AppTab.allCases.count)
     }
@@ -24,34 +24,34 @@ struct TabLayoutTests {
     @Test func normalizedKeepsTheBarAtThree() {
         let over = TabLayout(bar: [.settings, .home, .activity, .tasks], more: [.agents, .artifacts, .saved]).normalized()
         #expect(over.bar == [.settings, .home, .activity])
-        #expect(over.more == [.tasks, .agents, .artifacts, .saved])
+        #expect(over.more == [.tasks, .agents, .computers, .artifacts, .saved])
         let under = TabLayout(bar: [.saved], more: [.agents, .home, .activity, .tasks, .artifacts, .settings]).normalized()
-        #expect(under.bar == [.saved, .agents, .home])
-        #expect(under.more.first == .activity)
+        #expect(under.bar == [.saved, .agents, .computers])
+        #expect(under.more.first == .home)
         let empty = TabLayout(bar: [], more: []).normalized()
         #expect(empty.bar.count == 3)
-        #expect(empty.more.count == 4)
+        #expect(empty.more.count == 5)
     }
 
     @Test func dragFromMoreOntoTheBarPushesTheLastBarPageToTheTopOfMore() {
         // 53b: Agents dropped under Activity; Tasks goes to the top of In More.
         let result = TabLayout.default.moving(from: .init(section: .more, index: 0), to: .init(section: .bar, index: 2))
         #expect(result.layout.bar == [.home, .activity, .agents])
-        #expect(result.layout.more == [.tasks, .artifacts, .saved, .settings])
+        #expect(result.layout.more == [.tasks, .computers, .artifacts, .saved, .settings])
         #expect(result.displaced == .pushedToMore(.tasks))
     }
 
     @Test func dropInTheLastBarSlotPushesTheOriginalThird() {
-        let result = TabLayout.default.moving(from: .init(section: .more, index: 2), to: .init(section: .bar, index: 3))
+        let result = TabLayout.default.moving(from: .init(section: .more, index: 3), to: .init(section: .bar, index: 3))
         #expect(result.layout.bar == [.home, .activity, .saved])
-        #expect(result.layout.more == [.tasks, .agents, .artifacts, .settings])
+        #expect(result.layout.more == [.tasks, .agents, .computers, .artifacts, .settings])
         #expect(result.displaced == .pushedToMore(.tasks))
     }
 
     @Test func dragOffTheBarPullsTheTopOfMoreOn() {
         let result = TabLayout.default.moving(from: .init(section: .bar, index: 0), to: .init(section: .more, index: 2))
         #expect(result.layout.bar == [.activity, .tasks, .agents])
-        #expect(result.layout.more == [.artifacts, .home, .saved, .settings])
+        #expect(result.layout.more == [.computers, .home, .artifacts, .saved, .settings])
         #expect(result.displaced == .pulledToBar(.agents))
         #expect(result.layout.bar.count == 3)
     }
@@ -59,7 +59,7 @@ struct TabLayoutTests {
     @Test func dragOffTheBarToTheTopOfMoreDoesNotPullItselfBack() {
         let result = TabLayout.default.moving(from: .init(section: .bar, index: 2), to: .init(section: .more, index: 0))
         #expect(result.layout.bar == [.home, .activity, .agents])
-        #expect(result.layout.more == [.tasks, .artifacts, .saved, .settings])
+        #expect(result.layout.more == [.tasks, .computers, .artifacts, .saved, .settings])
     }
 
     @Test func reorderWithinASectionOnlyChangesOrder() {
@@ -67,8 +67,8 @@ struct TabLayoutTests {
         #expect(bar.layout.bar == [.activity, .tasks, .home])
         #expect(bar.layout.more == TabLayout.default.more)
         #expect(bar.displaced == .none)
-        let more = TabLayout.default.moving(from: .init(section: .more, index: 3), to: .init(section: .more, index: 0))
-        #expect(more.layout.more == [.settings, .agents, .artifacts, .saved])
+        let more = TabLayout.default.moving(from: .init(section: .more, index: 4), to: .init(section: .more, index: 0))
+        #expect(more.layout.more == [.settings, .agents, .computers, .artifacts, .saved])
         #expect(more.layout.bar == TabLayout.default.bar)
     }
 
@@ -81,7 +81,7 @@ struct TabLayoutTests {
         #expect(layout.movingToBar(.home) == nil)
         #expect(layout.movingToMore(.agents) == nil)
         #expect(layout.movingUp(.activity)?.bar == [.activity, .home, .tasks])
-        #expect(layout.movingDown(.agents)?.more == [.artifacts, .agents, .saved, .settings])
+        #expect(layout.movingDown(.agents)?.more == [.computers, .agents, .artifacts, .saved, .settings])
         let toBar = layout.movingToBar(.saved)
         #expect(toBar?.layout.bar == [.home, .activity, .saved])
         #expect(toBar?.displaced == .pushedToMore(.tasks))
@@ -96,7 +96,7 @@ struct TabLayoutTests {
         #expect(TabLayout.decode("not json") == .default)
         let decoded = TabLayout.decode(#"{"bar":["agents","hologram","home"],"more":["settings"]}"#)
         #expect(decoded.bar == [.agents, .home, .settings])
-        #expect(decoded.more == [.activity, .tasks, .artifacts, .saved])
+        #expect(decoded.more == [.activity, .tasks, .computers, .artifacts, .saved])
         #expect(TabLayout.decode(TabLayout.default.jsonText) == .default)
     }
 }

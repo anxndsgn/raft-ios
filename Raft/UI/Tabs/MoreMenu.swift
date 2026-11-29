@@ -506,6 +506,7 @@ struct MoreSlotHook: UIViewRepresentable {
 struct MoreMenuOverlay: View {
     let controller: MoreMenuController
     var attention: Set<AppTab> = []
+    var computersAttentionCount: Int = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
     @ScaledMetric(relativeTo: .body) private var scaledRow: CGFloat = 48
@@ -604,6 +605,9 @@ struct MoreMenuOverlay: View {
                         .foregroundStyle(Color.raftTextSecondary)
                         .padding(.trailing, 16)
                         .accessibilityHidden(true)
+                } else if tab == .computers && computersAttentionCount > 0 {
+                    RaftSticker(kind: .count(computersAttentionCount))
+                        .padding(.trailing, 16)
                 } else if attention.contains(tab) {
                     RoundedRectangle(cornerRadius: 2, style: .continuous)
                         .fill(Color.raftPink)
@@ -636,9 +640,19 @@ struct MoreMenuOverlay: View {
             value: open
         )
         .accessibilityIdentifier(tab.identifier)
-        .accessibilityLabel(Text(verbatim: available ? tab.title : L10n.f("ios_tab_coming_soon_a11y", "%1$@, coming soon", tab.title)))
+        .accessibilityLabel(Text(verbatim: rowAccessibilityLabel(tab, available: available)))
         .accessibilityAddTraits(current ? .isSelected : [])
         .accessibilityFocused($focused, equals: tab)
+    }
+
+    private func rowAccessibilityLabel(_ tab: AppTab, available: Bool) -> String {
+        if !available {
+            return L10n.f("ios_tab_coming_soon_a11y", "%1$@, coming soon", tab.title)
+        }
+        if tab == .computers && computersAttentionCount > 0 {
+            return L10n.f("ios_computers_tab_attention_a11y", "%1$@, %2$d need attention", tab.title, computersAttentionCount)
+        }
+        return tab.title
     }
 }
 

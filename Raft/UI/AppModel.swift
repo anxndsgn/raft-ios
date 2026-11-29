@@ -29,6 +29,7 @@ final class AppModel {
     var activityPath: [AppRoute] = []
     var tasksPath: [AppRoute] = []
     var agentsPath: [AppRoute] = []
+    var computersPath: [AppRoute] = []
     var artifactsPath: [AppRoute] = []
     var savedPath: [AppRoute] = []
     var settingsPath: [AppRoute] = []
@@ -200,6 +201,7 @@ final class AppModel {
         activityPath = []
         tasksPath = []
         agentsPath = []
+        computersPath = []
         artifactsPath = []
         savedPath = []
         guard let user, let serverId else {
@@ -215,6 +217,7 @@ final class AppModel {
         )
         next.taskStore.serverRole = servers.selectedServer?.role
         next.agents.serverRole = servers.selectedServer?.role
+        next.computers.serverRole = servers.selectedServer?.role
         #if DEBUG
         AgentFixtures.seedIfEnabled(next.agents, currentUserId: user.id)
         #endif
@@ -252,6 +255,7 @@ final class AppModel {
         case .activity: activityPath
         case .tasks: tasksPath
         case .agents: agentsPath
+        case .computers: computersPath
         case .artifacts: artifactsPath
         case .saved: savedPath
         case .settings: settingsPath
@@ -264,6 +268,7 @@ final class AppModel {
         case .activity: activityPath = path
         case .tasks: tasksPath = path
         case .agents: agentsPath = path
+        case .computers: computersPath = path
         case .artifacts: artifactsPath = path
         case .saved: savedPath = path
         case .settings: settingsPath = path

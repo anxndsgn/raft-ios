@@ -169,6 +169,9 @@ struct RouteView: View {
         case .agentReminders(let agentId):
             AgentRemindersView(agentId: agentId)
                 .hidesTabBarWhenPushed()
+        case .computer(let machineId):
+            ComputerDetailView(machineId: machineId)
+                .hidesTabBarWhenPushed()
         case .tabBarSettings:
             TabBarSettingsView()
         case .artifactViewer(let request):

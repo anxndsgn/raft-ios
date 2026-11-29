@@ -591,23 +591,41 @@ private struct AgentInfoCard: View {
         } else {
             let machine = store.machine(for: agent)
             let online = store.state(of: agent) != .computerOffline
-            row(label) {
-                if let name = store.computerName(for: agent) {
-                    ComputerDot(online: online)
-                    Text(verbatim: name)
-                        .font(.custom(RaftFont.monoBold, size: 14, relativeTo: .subheadline))
-                        .foregroundStyle(Color.raftTextPrimary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+            let machineId = agent.machineId ?? agent.computerId
+            if workspace.computers.canViewMachines, let machineId {
+                Button {
+                    app.push(.computer(machineId))
+                } label: {
+                    row(label, chevron: true) {
+                        computerRowContent(online: online, machine: machine)
+                    }
                 }
-                Text(verbatim: status(online: online, machine: machine))
-                    .raftFont(.callout)
-                    .foregroundStyle(Color.raftTextTertiary)
-                    .lineLimit(1)
-                    .fixedSize()
+                .buttonStyle(AgentInfoRowPressStyle())
+                .accessibilityHint(Text(verbatim: L10n.t("ios_computer_row_hint_a11y", "Opens computer details")))
+                .accessibilityIdentifier("agent-info-computer")
+            } else {
+                row(label) {
+                    computerRowContent(online: online, machine: machine)
+                }
+                .accessibilityIdentifier("agent-info-computer")
             }
-            .accessibilityIdentifier("agent-info-computer")
         }
+    }
+
+    @ViewBuilder private func computerRowContent(online: Bool, machine: AgentMachine?) -> some View {
+        if let name = store.computerName(for: agent) {
+            ComputerDot(online: online)
+            Text(verbatim: name)
+                .font(.custom(RaftFont.monoBold, size: 14, relativeTo: .subheadline))
+                .foregroundStyle(Color.raftTextPrimary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        Text(verbatim: status(online: online, machine: machine))
+            .raftFont(.callout)
+            .foregroundStyle(Color.raftTextTertiary)
+            .lineLimit(1)
+            .fixedSize()
     }
 
     private func status(online: Bool, machine: AgentMachine?) -> String {
