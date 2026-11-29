@@ -395,7 +395,7 @@ struct CreateAgentSheet: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-            .frame(minHeight: 48)
+            .frame(maxWidth: .infinity, minHeight: 48)
             .contentShape(Rectangle())
         }
         .buttonStyle(RowButtonStyle())
@@ -432,7 +432,7 @@ struct CreateAgentSheet: View {
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
-                .frame(minHeight: 48)
+                .frame(maxWidth: .infinity, minHeight: 48)
                 .contentShape(Rectangle())
             }
             .buttonStyle(RowButtonStyle())
@@ -454,6 +454,7 @@ struct CreateAgentSheet: View {
                     .padding(.bottom, 10)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var unsupportedRuntimeRow: some View {
@@ -474,7 +475,7 @@ struct CreateAgentSheet: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
-            .frame(minHeight: 48)
+            .frame(maxWidth: .infinity, minHeight: 48)
             .contentShape(Rectangle())
         }
         .buttonStyle(RowButtonStyle())
@@ -516,7 +517,7 @@ struct CreateAgentSheet: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .frame(minHeight: 48)
+        .frame(maxWidth: .infinity, minHeight: 48)
         .contentShape(Rectangle())
 
         if locked {
@@ -627,6 +628,7 @@ struct CreateAgentSheet: View {
                         .accessibilityIdentifier("create-agent-field-error-\(fieldKey)")
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .id("field-\(fieldKey)")
         }
     }
@@ -664,7 +666,7 @@ struct CreateAgentSheet: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-            .frame(minHeight: 48)
+            .frame(maxWidth: .infinity, minHeight: 48)
         } else if resolved.choices.isEmpty && resolved.customValueAllowed {
             // Degenerates to single-line input when customValueAllowed and no options (§23.7).
             textFieldView(store, fieldKey: fieldKey, label: label, placeholder: placeholder, required: false, isURI: false, isMono: false)
@@ -697,7 +699,7 @@ struct CreateAgentSheet: View {
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
-                .frame(minHeight: 48)
+                .frame(maxWidth: .infinity, minHeight: 48)
                 .contentShape(Rectangle())
             }
             .buttonStyle(RowButtonStyle())
@@ -725,7 +727,7 @@ struct CreateAgentSheet: View {
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
-                .frame(minHeight: 48)
+                .frame(maxWidth: .infinity, minHeight: 48)
                 .contentShape(Rectangle())
             }
             .buttonStyle(RowButtonStyle())
@@ -776,6 +778,7 @@ struct CreateAgentSheet: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func textFieldView(
@@ -820,6 +823,7 @@ struct CreateAgentSheet: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func booleanFieldView(_ store: CreateAgentStore, fieldKey: String, label: String) -> some View {
@@ -834,7 +838,7 @@ struct CreateAgentSheet: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .frame(minHeight: 48)
+        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
         .accessibilityIdentifier("create-agent-field-\(fieldKey)")
     }
 
@@ -911,6 +915,7 @@ struct CreateAgentSheet: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: Small Helpers

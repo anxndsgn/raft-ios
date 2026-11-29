@@ -175,6 +175,46 @@ private struct Fixtures {
                 .messageSearch,
                 .conversation(ConversationRef(channelId: "c-mobile", title: "ship-mobile", kind: .channel, focusMessageId: "m4")),
             ]
+        case "computer-upgrade-failed":
+            workspace.computers.serverRole = "owner"
+            let machine = ComputerMachine(
+                id: "m-xinande-mac-mini",
+                serverId: "s-design",
+                name: "xinandeMac-mini",
+                status: "online",
+                runtimes: ["claude", "pi"],
+                hostname: "xinandeMac-mini-3.local",
+                os: "macOS",
+                osRelease: "27.2.1",
+                deviceClass: "mac_mini",
+                computerVersion: "1.25.18",
+                isComputer: true,
+                controlledByCurrentUser: true,
+                agentCount: 2,
+                diskStatus: ComputerResourceStatus(availableBytes: 696_050_000_000, totalBytes: 1_000_000_000_000),
+                memoryStatus: ComputerResourceStatus(availableBytes: 3_500_000_000, totalBytes: 17_179_869_184),
+                computerUpgradeAvailable: true,
+                computerBroadcastPolicy: ComputerBroadcastPolicy(
+                    eligibility: "eligible",
+                    targetVersion: "1.25.20"
+                ),
+                upgradeScope: ComputerUpgradeScope(ok: true),
+                upgradeRequest: ComputerUpgradeRequest(
+                    id: "upg-preview-failed",
+                    targetVersion: "1.25.20",
+                    requestedAt: iso(12),
+                    state: "failed",
+                    observedVersion: "1.25.18",
+                    reason: "install_failed",
+                    resolvedAt: iso(10)
+                ),
+                remoteUpgradeSupported: true
+            )
+            workspace.computers.applyLoaded(
+                ComputersListResponse(machines: [machine], latestComputerVersion: "1.25.20")
+            )
+            model.tab = .computers
+            model.computersPath = [.computer(machine.id)]
         case _ where TaskPreviewGalleryWP4.screens.contains(screen):
             TaskPreviewGalleryWP4.install(screen, model: model, workspace: workspace)
         default:
