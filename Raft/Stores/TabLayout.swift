@@ -8,6 +8,7 @@ enum AppTab: String, Hashable, CaseIterable, Codable, Sendable {
     case activity
     case tasks
     case agents
+    case computers
     case artifacts
     case saved
     case settings
@@ -27,15 +28,22 @@ struct TabLayout: Equatable, Sendable {
     var bar: [AppTab]
     var more: [AppTab]
 
-    static let `default` = TabLayout(bar: [.home, .activity, .tasks], more: [.agents, .artifacts, .saved, .settings])
+    static let `default` = TabLayout(bar: [.home, .activity, .tasks], more: [.agents, .computers, .artifacts, .saved, .settings])
 
-    /// Repaired: duplicates dropped (the first place wins), missing pages appended to the end of
-    /// More, then the bar filled from the top of More up to 3; bar overflow goes to the top of More.
+    /// Repaired: duplicates dropped (the first place wins), missing pages added (`.computers`
+    /// right after `.agents` when `.agents` is under More, others appended to the end of More),
+    /// then the bar filled from the top of More up to 3; bar overflow goes to the top of More.
     func normalized() -> TabLayout {
         var seen = Set<AppTab>()
         var bar = self.bar.filter { seen.insert($0).inserted }
         var more = self.more.filter { seen.insert($0).inserted }
-        for tab in AppTab.allCases where !seen.contains(tab) { more.append(tab) }
+        for tab in AppTab.allCases where !seen.contains(tab) {
+            if tab == .computers, let agentsIndex = more.firstIndex(of: .agents) {
+                more.insert(.computers, at: agentsIndex + 1)
+            } else {
+                more.append(tab)
+            }
+        }
         if bar.count > Self.barCount {
             more.insert(contentsOf: bar[Self.barCount...], at: 0)
             bar = Array(bar.prefix(Self.barCount))

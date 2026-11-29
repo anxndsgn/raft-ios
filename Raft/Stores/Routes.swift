@@ -68,6 +68,8 @@ enum AppRoute: Hashable, Sendable {
     case agentUsage(String)
     /// An agent's scheduled reminders (See all, 51g), by agent id.
     case agentReminders(String)
+    /// A computer's detail page (§22.3), by machine id.
+    case computer(String)
     /// Settings › Tab bar (53).
     case tabBarSettings
     /// An Artifact viewer page (§17.8).

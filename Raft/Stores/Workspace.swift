@@ -38,6 +38,8 @@ final class Workspace {
     let taskStore: TaskStore
     /// The Agents page and agent pages (§16).
     let agents: AgentsStore
+    /// The Computers page and computer detail pages (§22).
+    let computers: ComputersStore
     /// Artifacts feature flags, batch summary cache, image cache, and Home dashboard (§17).
     let artifactFlags: ArtifactFeatureFlagStore
     let artifactSummaries: ArtifactSummaryStore
@@ -95,6 +97,7 @@ final class Workspace {
         attachments = AttachmentStore(api: api)
         taskStore = TaskStore(api: api, serverId: serverId, currentUserId: currentUserId, preferences: preferences, channelList: channelList)
         agents = AgentsStore(api: api, serverId: serverId, currentUserId: currentUserId, preferences: preferences)
+        computers = ComputersStore(api: api, serverId: serverId, currentUserId: currentUserId, preferences: preferences)
         artifactFlags = ArtifactFeatureFlagStore(api: api, accountId: currentUserId, serverId: serverId)
         artifactSummaries = ArtifactSummaryStore(api: api, serverId: serverId, flags: artifactFlags)
         artifactImages = ArtifactImageStore(api: api, serverId: serverId)
@@ -182,6 +185,7 @@ final class Workspace {
         channelList.scheduleUnreadRefresh()
         activity.scheduleRefresh()
         if agents.phase == .loaded { await agents.refreshIfStale() }
+        if computers.phase == .loaded { await computers.refreshIfStale() }
     }
 
     // MARK: Stores
@@ -424,6 +428,7 @@ final class Workspace {
                 channelList.scheduleDirectMessageRefresh()
             }
             agents.handle(name: name, payload: payload)
+            computers.handle(name: name, payload: payload)
         default:
             break
         }
@@ -488,5 +493,6 @@ final class Workspace {
         await taskStore.refreshLoaded()
         await directory.load()
         if agents.phase == .loaded { await agents.load() }
+        if computers.phase == .loaded { await computers.load() }
     }
 }
