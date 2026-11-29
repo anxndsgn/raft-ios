@@ -41,13 +41,14 @@ struct DMHeaderBar: View {
     var pressed = false
     /// Live local activity tracker for an Agent DM (nil for human DMs).
     var activity: DMActivityTracker? = nil
-    /// Reports the capsule's global frame so `DMActivityCardOverlay` anchors 6pt below it.
+    /// Reports the capsule's `UIWindow` frame so `DMActivityCardOverlay` anchors 6pt below it.
     var onCapsuleFrame: ((CGRect) -> Void)? = nil
     /// Shared VoiceOver focus binding so closing the card returns focus to the capsule (§7).
     var accessibilityFocus: AccessibilityFocusState<DMCapsuleFocus?>.Binding? = nil
-    /// When true, renders only the interactive avatar + capsule for `topTitleOverlay` so the view
-    /// inherits SwiftUI environment values properly.
+    /// When true, renders only the interactive avatar + capsule for `TopTitleBlock` / `topTitleOverlay`.
     var asOverlay = false
+    /// When false (e.g. hidden sizing placeholder inside `TopTitleBlock`), suppresses `onCapsuleFrame`.
+    var reportsCapsuleFrame = true
 
     static let height: CGFloat = 86
     /// The avatar's top in the block: its centre 28 below the block's top, as the bar buttons'.
@@ -61,7 +62,6 @@ struct DMHeaderBar: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(TopTitleSlot.self) private var slot: TopTitleSlot?
     @State private var insets = BarInsets()
     /// The block's origin in the window (before its top padding), from SwiftUI's layout. The
     /// reader's UIView is not laid out again when only its position changes, so its `originY`
@@ -86,16 +86,16 @@ struct DMHeaderBar: View {
 
     var body: some View {
         if asOverlay {
-            identityContent(reportCapsuleFrame: true)
+            identityContent(reportCapsuleFrame: reportsCapsuleFrame)
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         } else {
-            VerticalBarReader { vertical in block(top: top(verticalBar: vertical), verticalBar: vertical) }
+            VerticalBarReader { vertical in block(top: top(verticalBar: vertical)) }
         }
     }
 
-    private func block(top: CGFloat, verticalBar: Bool) -> some View {
+    private func block(top: CGFloat) -> some View {
         Group {
-            placedIdentity(verticalBar: verticalBar)
+            identityContent(reportCapsuleFrame: reportsCapsuleFrame)
             // Capsule and caption grow with Dynamic Type up to XXXL (大字号补充 A.5).
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .padding(.top, Self.avatarTop)
@@ -114,26 +114,7 @@ struct DMHeaderBar: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
-        .background {
-            if verticalBar {
-                NavigationBarPassThrough()
-                    .frame(width: 0, height: 0)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-        }
         .ignoresSafeArea(.container, edges: .horizontal)
-    }
-
-    @ViewBuilder private func placedIdentity(verticalBar: Bool) -> some View {
-        if verticalBar, let slot {
-            identityContent(reportCapsuleFrame: false)
-                .hidden()
-                .accessibilityHidden(true)
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { slot.frame = $0 }
-        } else {
-            identityContent(reportCapsuleFrame: true)
-        }
     }
 
     // MARK: Avatar + capsule
@@ -172,6 +153,7 @@ struct DMHeaderBar: View {
             agentCapsuleControl(reportCapsuleFrame: reportCapsuleFrame)
                 .zIndex(1)
         }
+        .fixedSize()
     }
 
     @ViewBuilder private var agentAvatarControl: some View {
@@ -197,6 +179,7 @@ struct DMHeaderBar: View {
 
     @ViewBuilder private func agentCapsuleControl(reportCapsuleFrame: Bool) -> some View {
         let interactive = canExpandCapsule || agentDetail != nil
+        let frameTrigger = "\(isExpanded)|\(row2TransitionKey)|\(insets.navigationBarTop ?? -1)|\(insets.windowTop)|\(origin ?? -1)"
         if interactive {
             Button {
                 if let activity, activity.canExpand {
@@ -209,8 +192,8 @@ struct DMHeaderBar: View {
                 capsule(interactive: true)
             }
             .buttonStyle(PressDimButtonStyle())
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
-                if reportCapsuleFrame { onCapsuleFrame?($0) }
+            .onWindowFrameChange(enabled: reportCapsuleFrame, trigger: frameTrigger) {
+                onCapsuleFrame?($0)
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: agentCapsuleAccessibilityLabel))
@@ -221,8 +204,8 @@ struct DMHeaderBar: View {
             .modifier(OptionalDMCapsuleFocus(focus: accessibilityFocus, target: .capsule))
         } else {
             capsule(interactive: false)
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
-                    if reportCapsuleFrame { onCapsuleFrame?($0) }
+                .onWindowFrameChange(enabled: reportCapsuleFrame, trigger: frameTrigger) {
+                    onCapsuleFrame?($0)
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Text(verbatim: agentCapsuleAccessibilityLabel))

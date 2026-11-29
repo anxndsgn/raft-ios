@@ -6,17 +6,143 @@ enum DMCapsuleFocus: Hashable {
     case cardHeader
 }
 
+/// Measures a SwiftUI view's frame in true `UIWindow` coordinates (`convert(bounds, to: window)`).
+///
+/// On iOS 26/27, `.safeAreaBar(edge: .top)` hosts its content in a separate container whose
+/// SwiftUI `.frame(in: .global)` is relative to the bar container rather than the `UIWindow`.
+/// Measuring both the DM capsule and `DMActivityCardOverlay` through `UIWindow` guarantees both
+/// rectangles share the exact same coordinate space across horizontal bars (`.safeAreaBar`) and
+/// vertical bars (`.topTitleOverlay`).
+struct WindowFrameReader: ViewModifier {
+    let enabled: Bool
+    let measureTrigger: AnyHashable
+    let onChange: (CGRect) -> Void
+
+    @State private var swiftUIFrame: CGRect = .zero
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { swiftUIFrame = $0 }
+                .background {
+                    WindowFrameReaderView(
+                        swiftUIFrame: swiftUIFrame,
+                        measureTrigger: measureTrigger,
+                        onChange: onChange
+                    )
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    func onWindowFrameChange(
+        enabled: Bool = true,
+        trigger: AnyHashable = 0,
+        perform action: @escaping (CGRect) -> Void
+    ) -> some View {
+        modifier(WindowFrameReader(enabled: enabled, measureTrigger: trigger, onChange: action))
+    }
+}
+
+private struct WindowFrameReaderView: UIViewRepresentable {
+    let swiftUIFrame: CGRect
+    let measureTrigger: AnyHashable
+    let onChange: (CGRect) -> Void
+
+    func makeUIView(context: Context) -> ReaderView {
+        let view = ReaderView()
+        view.isUserInteractionEnabled = false
+        view.backgroundColor = .clear
+        view.onChange = onChange
+        return view
+    }
+
+    func updateUIView(_ view: ReaderView, context: Context) {
+        view.onChange = onChange
+        view.scheduleMeasure()
+    }
+
+    final class ReaderView: UIView {
+        var onChange: ((CGRect) -> Void)?
+        private var lastReported: CGRect = .zero
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil else { return }
+            scheduleMeasure()
+            observeTransitionIfNeeded()
+        }
+
+        override func safeAreaInsetsDidChange() {
+            super.safeAreaInsetsDidChange()
+            scheduleMeasure()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            measure()
+            DispatchQueue.main.async { [weak self] in self?.measure() }
+        }
+
+        func scheduleMeasure() {
+            measure()
+            DispatchQueue.main.async { [weak self] in self?.measure() }
+        }
+
+        private func observeTransitionIfNeeded() {
+            var responder: UIResponder? = self
+            while let r = responder {
+                if let vc = r as? UIViewController {
+                    if let coordinator = vc.transitionCoordinator ?? vc.navigationController?.transitionCoordinator {
+                        coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+                            self?.scheduleMeasure()
+                        }
+                        break
+                    }
+                }
+                responder = r.next
+            }
+        }
+
+        private func measure() {
+            guard let window, bounds.width > 0, bounds.height > 0 else { return }
+            let raw = convert(bounds, to: window)
+            guard raw.width > 0, raw.height > 0 else { return }
+            let rounded = CGRect(
+                x: (raw.origin.x * 2).rounded() / 2,
+                y: (raw.origin.y * 2).rounded() / 2,
+                width: (raw.size.width * 2).rounded() / 2,
+                height: (raw.size.height * 2).rounded() / 2
+            )
+            guard rounded != lastReported else { return }
+            lastReported = rounded
+            let callback = onChange
+            DispatchQueue.main.async {
+                callback?(rounded)
+            }
+        }
+    }
+}
+
 /// Full-page overlay that hosts the transparent dismiss layer (strictly below the top bar so
 /// back and trailing toolbar buttons are never blocked) and the floating Liquid Glass recent-steps
 /// card anchored 6pt below `capsuleFrame`.
 struct DMActivityCardOverlay: View {
     let tracker: DMActivityTracker
+    /// Capsule frame in `UIWindow` coordinates.
     let capsuleFrame: CGRect
     let onDismiss: () -> Void
     let onOpenAgentDetail: () -> Void
     var focus: AccessibilityFocusState<DMCapsuleFocus?>.Binding
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Overlay ZStack frame in `UIWindow` coordinates so `(0, 0)` of `.offset(x:, y:)` aligns
+    /// exactly with `overlayFrame.origin`.
     @State private var overlayFrame: CGRect = .zero
 
     private var isPresented: Bool {
@@ -31,7 +157,7 @@ struct DMActivityCardOverlay: View {
                 if capsuleFrame.height > 0, overlayFrame.height > 0 {
                     return max(0, capsuleFrame.maxY - overlayFrame.minY)
                 }
-                return proxy.safeAreaInsets.top + DMHeaderBar.height
+                return proxy.safeAreaInsets.top + DMHeaderBar.avatarTop + 44 - DMHeaderBar.capsuleOverlap + 44
             }()
             let centerX: CGFloat = {
                 if capsuleFrame.width > 0, overlayFrame.width > 0 {
@@ -47,17 +173,18 @@ struct DMActivityCardOverlay: View {
 
             ZStack(alignment: .topLeading) {
                 if isPresented {
-                    // Transparent dismiss backdrop starting below the capsule so top-left Back,
-                    // top-right ⋯/ⓘ, the 44pt avatar, and the capsule itself stay unobstructed (§3).
+                    // Transparent dismiss backdrop starting strictly below `topAnchorY` (the
+                    // capsule's bottom edge) so top-left Back, top-right ⋯/ⓘ, the 44pt avatar,
+                    // and the capsule itself stay completely unobstructed (§3).
                     Color.clear
                         .contentShape(Rectangle())
-                        .padding(.top, topAnchorY)
                         .onTapGesture { onDismiss() }
                         .simultaneousGesture(
                             DragGesture(minimumDistance: 6).onChanged { _ in onDismiss() }
                         )
                         .accessibilityHidden(true)
                         .accessibilityIdentifier("dm-activity-dismiss-backdrop")
+                        .padding(.top, topAnchorY)
 
                     DMActivityCardView(
                         tracker: tracker,
@@ -71,10 +198,10 @@ struct DMActivityCardOverlay: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .onWindowFrameChange(trigger: isPresented) { overlayFrame = $0 }
             .animation(cardAnimation, value: isPresented)
         }
         .ignoresSafeArea()
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { overlayFrame = $0 }
         .allowsHitTesting(isPresented)
         .onChange(of: isPresented) { wasPresented, nowPresented in
             if nowPresented && !wasPresented {

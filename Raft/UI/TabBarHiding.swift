@@ -50,6 +50,14 @@ private struct HidesTabBarWhenPushed: UIViewControllerRepresentable {
             TabBarSlide.pageTransition(for: self)
         }
 
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            tagPage(from: parent)
+            if let tbc = navigationController?.tabBarController {
+                TabBarSlide.sync(tbc)
+            }
+        }
+
         override func viewWillDisappear(_ animated: Bool) {
             super.viewWillDisappear(animated)
             TabBarSlide.pageTransition(for: self)

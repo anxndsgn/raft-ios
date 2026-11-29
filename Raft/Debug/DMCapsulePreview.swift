@@ -57,11 +57,11 @@ enum DMCapsulePreview {
             workspace.taskStore.serverRole = role
             if var agent = workspace.directory.agent(agentId) {
                 switch state {
-                case .idle:
+                case .idle, .doneOpen:
                     agent.activity = "online"
                 case .error, .errorOpen:
                     agent.activity = "error"
-                case .working, .workingOpen, .doneOpen, .guest:
+                case .working, .workingOpen, .guest:
                     agent.activity = "working"
                 }
                 var agents = Array(workspace.directory.agents.values)

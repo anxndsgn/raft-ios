@@ -751,17 +751,34 @@ struct ChatView: View {
             .safeAreaBar(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
                     if let peer = dmHeaderPeer {
-                        DMHeaderBar(
-                            peer: peer,
-                            name: peerTitle ?? peer.name,
-                            subtitle: dmSubtitle(peer),
-                            info: dmInfo,
-                            agentDetail: dmAgentDetail(peer),
-                            pressed: dmHeaderPressed,
-                            activity: peer.kind == .agent ? dmActivity : nil,
-                            onCapsuleFrame: { dmCapsuleFrame = $0 },
-                            accessibilityFocus: $dmCapsuleFocus
-                        )
+                        if verticalBar {
+                            TopTitleBlock(bottom: 6) {
+                                DMHeaderBar(
+                                    peer: peer,
+                                    name: peerTitle ?? peer.name,
+                                    subtitle: dmSubtitle(peer),
+                                    info: dmInfo,
+                                    agentDetail: dmAgentDetail(peer),
+                                    pressed: dmHeaderPressed,
+                                    activity: peer.kind == .agent ? dmActivity : nil,
+                                    accessibilityFocus: $dmCapsuleFocus,
+                                    asOverlay: true,
+                                    reportsCapsuleFrame: false
+                                )
+                            }
+                        } else {
+                            DMHeaderBar(
+                                peer: peer,
+                                name: peerTitle ?? peer.name,
+                                subtitle: dmSubtitle(peer),
+                                info: dmInfo,
+                                agentDetail: dmAgentDetail(peer),
+                                pressed: dmHeaderPressed,
+                                activity: peer.kind == .agent ? dmActivity : nil,
+                                onCapsuleFrame: { dmCapsuleFrame = $0 },
+                                accessibilityFocus: $dmCapsuleFocus
+                            )
+                        }
                     } else if verticalBar {
                         TopTitleBlock(bottom: 8) { title }
                     }
@@ -784,7 +801,8 @@ struct ChatView: View {
                         activity: peer.kind == .agent ? dmActivity : nil,
                         onCapsuleFrame: { dmCapsuleFrame = $0 },
                         accessibilityFocus: $dmCapsuleFocus,
-                        asOverlay: true
+                        asOverlay: true,
+                        reportsCapsuleFrame: true
                     )
                 } else {
                     title

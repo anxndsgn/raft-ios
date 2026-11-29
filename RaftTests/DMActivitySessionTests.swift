@@ -444,4 +444,74 @@ struct DMActivitySessionTests {
         #expect(DMActivityFormat.elapsed(from: t0, to: t0.addingTimeInterval(65)) == "1m")
         #expect(DMActivityFormat.elapsed(from: t0, to: t0.addingTimeInterval(3600)) == "1h")
     }
+
+    // MARK: - Live Directory Presence Sync While Done-Open
+
+    @Test func workspaceTurnsDirectoryPresenceGreenImmediatelyWhenEnteringDoneOpen() async throws {
+        let core = TestCore(session: sampleSession())
+        let workspace = Workspace(
+            serverId: "srv-1",
+            currentUserId: "u-1",
+            api: core.api,
+            preferences: .inMemory(readOnly: false),
+            realtime: FakeRealtime()
+        )
+        let json = """
+        {
+          "id": "a-cindy",
+          "name": "cindy",
+          "displayName": "Cindy",
+          "status": "active",
+          "activity": "online"
+        }
+        """
+        let agent = try RaftJSON.decode(AgentProfile.self, from: Data(json.utf8))
+        workspace.directory.debugSeed(agents: [agent], members: [])
+
+        let clock = TestClock()
+        let tracker = makeTracker(agentId: "a-cindy", clock: clock)
+        let listenerId = workspace.addAgentActivityListener(agentId: "a-cindy") { event in
+            tracker.receive(event)
+        }
+        defer { workspace.removeAgentActivityListener(listenerId) }
+
+        // Agent starts working -> yellow dot in directory & working phase in tracker.
+        await workspace.handle(.other(name: SocketEventName.agentActivity, args: [
+            .object(["agentId": "a-cindy", "activity": "working", "detail": "Running command", "serverSeq": 10])
+        ]))
+        #expect(tracker.phase == .working)
+        #expect(workspace.directory.presence(forAgent: "a-cindy") == .busy)
+        #expect(workspace.directory.persona(type: "agent", id: "a-cindy", name: "Cindy").presence == .busy)
+
+        // User expands the floating card.
+        tracker.expand()
+        #expect(tracker.isExpanded)
+
+        // Agent completes (`online`) while card stays expanded -> tracker holds `doneOpen`,
+        // and directory presence / message list avatar dot turns green (`.online`) immediately.
+        clock.advance(by: 1.5)
+        await workspace.handle(.other(name: SocketEventName.agentActivity, args: [
+            .object(["agentId": "a-cindy", "activity": "online", "serverSeq": 11])
+        ]))
+        #expect(tracker.phase == .doneOpen)
+        #expect(tracker.isExpanded)
+        #expect(workspace.directory.presence(forAgent: "a-cindy") == .online)
+        #expect(workspace.directory.persona(type: "agent", id: "a-cindy", name: "Cindy").presence == .online)
+
+        // Also verify `"idle"` completion while expanded turns directory presence `.online` immediately.
+        tracker.collapse()
+        clock.advance(by: 1.0)
+        await workspace.handle(.other(name: SocketEventName.agentActivity, args: [
+            .object(["agentId": "a-cindy", "activity": "working", "detail": "Editing file", "serverSeq": 12])
+        ]))
+        tracker.expand()
+        clock.advance(by: 1.0)
+        await workspace.handle(.other(name: SocketEventName.agentActivity, args: [
+            .object(["agentId": "a-cindy", "activity": "idle", "serverSeq": 13])
+        ]))
+        #expect(tracker.phase == .doneOpen)
+        #expect(tracker.isExpanded)
+        #expect(workspace.directory.presence(forAgent: "a-cindy") == .online)
+        #expect(workspace.directory.persona(type: "agent", id: "a-cindy", name: "Cindy").presence == .online)
+    }
 }
