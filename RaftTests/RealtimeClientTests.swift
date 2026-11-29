@@ -299,6 +299,44 @@ struct RealtimeClientTests {
         #expect(connector.sockets.isEmpty)
     }
 
+    @Test func agentActivitySubscriptionsAreReferenceCountedAndReplayedOnReconnect() async throws {
+        let connector = FakeConnector()
+        let client = makeClient(connector, FakeTokens())
+        await client.start()
+        let first = try await connect(client, connector)
+
+        await client.subscribeAgentActivity(["a1", "a2"])
+        let firstSub = try #require(await first.waitForSent { $0.contains("agent:activity:subscribe") })
+        #expect(firstSub.contains("a1"))
+        #expect(firstSub.contains("a2"))
+
+        // Second holder for a1 + new a3: only a3 should be emitted.
+        let beforeSecond = first.sent.count
+        await client.subscribeAgentActivity(["a1", "a3"])
+        _ = await eventually { first.sent.count > beforeSecond }
+        let secondSub = first.sent[beforeSecond...].first { $0.contains("agent:activity:subscribe") }
+        #expect(secondSub?.contains("a3") == true)
+        #expect(secondSub?.contains("a1") == false)
+
+        // Release first holder for a1 + a2: a1 still has count 1 so only a2 unsubscribes.
+        let beforeUnsub = first.sent.count
+        await client.unsubscribeAgentActivity(["a1", "a2"])
+        _ = await eventually { first.sent.count > beforeUnsub }
+        let unsub = first.sent[beforeUnsub...].first { $0.contains("agent:activity:unsubscribe") }
+        #expect(unsub?.contains("a2") == true)
+        #expect(unsub?.contains("a1") == false)
+
+        // Reconnect: a1 and a3 must be replayed automatically.
+        first.close()
+        let second = try await connect(client, connector, index: 1)
+        let replayed = try #require(await second.waitForSent { $0.contains("agent:activity:subscribe") })
+        #expect(replayed.contains("a1"))
+        #expect(replayed.contains("a3"))
+        #expect(!replayed.contains("a2"))
+
+        await client.stop()
+    }
+
     private func tokensSignOut(_ tokens: FakeTokens) async {
         await tokens.clear()
     }

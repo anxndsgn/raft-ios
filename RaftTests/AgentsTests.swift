@@ -591,3 +591,212 @@ struct AgentEntryTests {
         #expect(!AgentControlRunner.returnsToDirectMessage(path: [dm("dm-nova"), .agent("a-nova"), .agentLog("a-nova")], agentId: "a-nova", peerOf: lookup))
     }
 }
+
+// MARK: Live agent status indicator parity
+
+@MainActor
+struct AgentStatusRealtimeTests {
+    private func makeAgent(
+        id: String = "a1",
+        name: String = "da-feiyu",
+        status: String? = "active",
+        activity: String? = "online",
+        machineId: String? = "m1"
+    ) -> AgentProfile {
+        AgentProfile(
+            id: id,
+            name: name,
+            displayName: name,
+            activity: activity,
+            status: status,
+            machineId: machineId
+        )
+    }
+
+    @Test func presenceFromAgentStateCoversAllStates() {
+        #expect(Presence(state: .working) == .busy)
+        #expect(Presence(state: .thinking) == .busy)
+        #expect(Presence(state: .online) == .online)
+        #expect(Presence(state: .error) == .error)
+        #expect(Presence(state: .stopped) == .offline)
+        #expect(Presence(state: .computerOffline) == .offline)
+        #expect(Presence(state: .offline) == .offline)
+        #expect(Presence(state: .removed) == .offline)
+    }
+
+    @Test func directoryStoreUpdatesPresenceFromActivityCoarseStateAndMachineStatus() {
+        let directory = DirectoryStore(api: nil, serverId: "srv-1")
+        directory.debugSeed(agents: [makeAgent(id: "a1", activity: "online", machineId: "m1")], members: [])
+        #expect(directory.presence(forAgent: "a1") == .online)
+        #expect(directory.persona(type: "agent", id: "a1", name: nil).presence == .online)
+
+        // Detailed agent:activity transitions online -> working -> online immediately.
+        directory.handle(
+            name: SocketEventName.agentActivity,
+            payload: .object([
+                "agentId": "a1",
+                "activity": "working",
+                "detail": "Running command…",
+                "serverSeq": 10
+            ])
+        )
+        #expect(directory.presence(forAgent: "a1") == .busy)
+        #expect(directory.persona(type: "agent", id: "a1", name: nil).presence == .busy)
+
+        // Stale serverSeq is ignored.
+        directory.handle(
+            name: SocketEventName.agentActivity,
+            payload: .object(["agentId": "a1", "activity": "online", "serverSeq": 9])
+        )
+        #expect(directory.presence(forAgent: "a1") == .busy)
+
+        // Coarse agent:activity_state transitions working -> online when not subscribed.
+        directory.handle(
+            name: SocketEventName.agentActivityState,
+            payload: .object([
+                "agentId": "a1",
+                "state": "online",
+                "activity": "online",
+                "serverSeq": 11
+            ]),
+            isSubscribed: { _ in false }
+        )
+        #expect(directory.presence(forAgent: "a1") == .online)
+
+        // Duplicate coarse event while subscribed is ignored.
+        directory.handle(
+            name: SocketEventName.agentActivityState,
+            payload: .object([
+                "agentId": "a1",
+                "state": "busy",
+                "activity": "working",
+                "serverSeq": 11
+            ]),
+            isSubscribed: { $0 == "a1" }
+        )
+        #expect(directory.presence(forAgent: "a1") == .online)
+
+        // Error state maps to .error.
+        directory.handle(
+            name: SocketEventName.agentActivityState,
+            payload: .object(["agentId": "a1", "state": "error", "activity": "error", "serverSeq": 12])
+        )
+        #expect(directory.presence(forAgent: "a1") == .error)
+
+        // Machine offline overrides to .offline; machine online restores derived state.
+        directory.handle(
+            name: SocketEventName.machineStatus,
+            payload: .object(["machineId": "m1", "status": "offline"])
+        )
+        #expect(directory.presence(forAgent: "a1") == .offline)
+
+        directory.handle(
+            name: SocketEventName.agentActivity,
+            payload: .object(["agentId": "a1", "activity": "online", "serverSeq": 13])
+        )
+        directory.handle(
+            name: SocketEventName.machineStatus,
+            payload: .object(["machineId": "m1", "status": "online"])
+        )
+        #expect(directory.presence(forAgent: "a1") == .online)
+    }
+
+    @Test func agentsStoreHandlesCoarseActivityStateAndNumericTimestamps() {
+        let store = AgentsStore(api: nil, serverId: "srv-1", currentUserId: "u-1", preferences: .inMemory(readOnly: false))
+        let fixedNow = Date(timeIntervalSince1970: 1_764_000_050)
+        store.now = { fixedNow }
+        store.debugSeed(
+            agents: [makeAgent(id: "a1", activity: "online", machineId: "m1")],
+            machines: [AgentMachine(id: "m1", name: "Mac", status: "online")]
+        )
+
+        // Coarse agent:activity_state with Unix ms timestamp transitions online -> working.
+        let msTimestamp: Double = 1_764_000_010_000
+        store.handle(
+            name: SocketEventName.agentActivityState,
+            payload: .object([
+                "agentId": "a1",
+                "state": "busy",
+                "activity": "working",
+                "timestamp": .number(msTimestamp),
+                "serverSeq": 20
+            ])
+        )
+        #expect(store.agent("a1").map(store.state(of:)) == .working)
+        #expect(store.busySince["a1"] == Date(timeIntervalSince1970: 1_764_000_010))
+
+        // Detailed event adds detail and higher seq.
+        store.handle(
+            name: SocketEventName.agentActivity,
+            payload: .object([
+                "agentId": "a1",
+                "activity": "working",
+                "detail": "Running command…",
+                "serverSeq": 21
+            ])
+        )
+        #expect(store.agent("a1")?.activityDetail == "Running command…")
+
+        // Coarse online clears stale working detail.
+        store.handle(
+            name: SocketEventName.agentActivityState,
+            payload: .object([
+                "agentId": "a1",
+                "state": "online",
+                "activity": "online",
+                "serverSeq": 22
+            ])
+        )
+        #expect(store.agent("a1").map(store.state(of:)) == .online)
+        #expect(store.agent("a1")?.activityDetail == nil)
+    }
+
+    @Test func workspaceRoutesActivityEventsAndRefCountsSubscriptions() async {
+        let core = TestCore(session: sampleSession())
+        let realtime = FakeRealtime()
+        let workspace = Workspace(
+            serverId: "srv-1",
+            currentUserId: "u-1",
+            api: core.api,
+            preferences: .inMemory(readOnly: false),
+            realtime: realtime
+        )
+        let agent = makeAgent(id: "a1", activity: "online", machineId: "m1")
+        workspace.directory.debugSeed(agents: [agent], members: [])
+        workspace.agents.debugSeed(
+            agents: [agent],
+            machines: [AgentMachine(id: "m1", name: "Mac", status: "online")]
+        )
+
+        // Reference-counted subscriptions avoid unsubscribing overlapping agents.
+        let releaseA = workspace.acquireAgentActivity(["a1", "a2"])
+        #expect(workspace.isAgentActivitySubscribed("a1"))
+        #expect(workspace.isAgentActivitySubscribed("a2"))
+        #expect(await eventually { realtime.agentSubscribes == [["a1", "a2"]] })
+
+        let releaseB = workspace.acquireAgentActivity(["a1"])
+        releaseA()
+        #expect(workspace.isAgentActivitySubscribed("a1"))
+        #expect(!workspace.isAgentActivitySubscribed("a2"))
+        #expect(await eventually { realtime.agentUnsubscribes == [["a2"]] })
+
+        // Workspace routes agent:activity to BOTH directory and agents stores.
+        await workspace.handle(.other(name: SocketEventName.agentActivity, args: [
+            .object(["agentId": "a1", "activity": "working", "detail": "Thinking", "serverSeq": 5])
+        ]))
+        #expect(workspace.directory.presence(forAgent: "a1") == .busy)
+        #expect(workspace.agents.agent("a1").map(workspace.agents.state(of:)) == .working)
+
+        // Workspace routes agent:activity_state to both stores when seq advances.
+        await workspace.handle(.other(name: SocketEventName.agentActivityState, args: [
+            .object(["agentId": "a1", "state": "online", "activity": "online", "serverSeq": 6])
+        ]))
+        #expect(workspace.directory.presence(forAgent: "a1") == .online)
+        #expect(workspace.agents.agent("a1").map(workspace.agents.state(of:)) == .online)
+
+        // Releasing last holder unsubscribes a1.
+        releaseB()
+        #expect(!workspace.isAgentActivitySubscribed("a1"))
+        #expect(await eventually { realtime.agentUnsubscribes == [["a2"], ["a1"]] })
+    }
+}

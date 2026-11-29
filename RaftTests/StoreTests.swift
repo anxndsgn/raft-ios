@@ -50,13 +50,19 @@ final class FakeRealtime: RealtimeSource, @unchecked Sendable {
     private let lock = NSLock()
     private var joined: [String] = []
     private var left: [String] = []
+    private var subscribedAgents: [[String]] = []
+    private var unsubscribedAgents: [[String]] = []
     private var continuation: AsyncStream<RealtimeEvent>.Continuation?
 
     var joins: [String] { lock.withLock { joined } }
     var leaves: [String] { lock.withLock { left } }
+    var agentSubscribes: [[String]] { lock.withLock { subscribedAgents } }
+    var agentUnsubscribes: [[String]] { lock.withLock { unsubscribedAgents } }
 
     func joinChannel(_ channelId: String) async { lock.withLock { joined.append(channelId) } }
     func leaveChannel(_ channelId: String) async { lock.withLock { left.append(channelId) } }
+    func subscribeAgentActivity(_ agentIds: [String]) async { lock.withLock { subscribedAgents.append(agentIds) } }
+    func unsubscribeAgentActivity(_ agentIds: [String]) async { lock.withLock { unsubscribedAgents.append(agentIds) } }
 
     func events() async -> AsyncStream<RealtimeEvent> {
         let (stream, continuation) = AsyncStream<RealtimeEvent>.makeStream()

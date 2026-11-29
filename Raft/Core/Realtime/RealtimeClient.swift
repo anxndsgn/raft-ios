@@ -151,8 +151,11 @@ actor RealtimeClient {
     private var lastHeartbeatAt: Date?
     private var endReason: String?
     private var nextAckId = 0
+    static let agentActivitySubscribeMaxIds = 200
+
     private var pendingAcks: [Int: CheckedContinuation<[JSONValue], Error>] = [:]
     private var joinedChannels: Set<String> = []
+    private var subscribedAgentCounts: [String: Int] = [:]
     private var resumePages = 0
     private var bufferedBeforeConnect: [(name: String, args: [JSONValue])] = []
     private var eventListeners: [UUID: AsyncStream<RealtimeEvent>.Continuation] = [:]
@@ -316,6 +319,62 @@ actor RealtimeClient {
         try? await emit(SocketEventName.leaveChannel, [.string(channelId)])
     }
 
+    /// Reference-counted `agent:activity:subscribe` for detailed unthrottled agent activity pushes.
+    func subscribeAgentActivity(_ agentIds: [String]) async {
+        let unique = Self.normalizedAgentIds(agentIds)
+        var added: [String] = []
+        for id in unique {
+            let count = subscribedAgentCounts[id] ?? 0
+            subscribedAgentCounts[id] = count + 1
+            if count == 0 { added.append(id) }
+        }
+        guard !added.isEmpty else { return }
+        for chunk in Self.chunked(added, size: Self.agentActivitySubscribeMaxIds) {
+            try? await emit(SocketEventName.agentActivitySubscribe, [["agentIds": .array(chunk.map(JSONValue.string))]])
+        }
+    }
+
+    /// Reference-counted `agent:activity:unsubscribe`; leaves the room when no surface watches `agentId`.
+    func unsubscribeAgentActivity(_ agentIds: [String]) async {
+        let unique = Self.normalizedAgentIds(agentIds)
+        var removed: [String] = []
+        for id in unique {
+            guard let existing = subscribedAgentCounts[id] else { continue }
+            let next = existing - 1
+            if next <= 0 {
+                subscribedAgentCounts.removeValue(forKey: id)
+                removed.append(id)
+            } else {
+                subscribedAgentCounts[id] = next
+            }
+        }
+        guard !removed.isEmpty else { return }
+        for chunk in Self.chunked(removed, size: Self.agentActivitySubscribeMaxIds) {
+            try? await emit(SocketEventName.agentActivityUnsubscribe, [["agentIds": .array(chunk.map(JSONValue.string))]])
+        }
+    }
+
+    private static func normalizedAgentIds(_ agentIds: [String]) -> [String] {
+        var seen = Set<String>()
+        var result: [String] = []
+        for id in agentIds where !id.isEmpty && seen.insert(id).inserted {
+            result.append(id)
+        }
+        return result
+    }
+
+    private static func chunked(_ ids: [String], size: Int) -> [[String]] {
+        guard !ids.isEmpty, size > 0 else { return [] }
+        var chunks: [[String]] = []
+        var index = 0
+        while index < ids.count {
+            let end = min(index + size, ids.count)
+            chunks.append(Array(ids[index..<end]))
+            index = end
+        }
+        return chunks
+    }
+
     /// `sync:horizon` (acked): the server's current sync horizon, also kept for the next resume.
     func requestSyncHorizon() async throws -> String? {
         let reply = try await emitWithAck(SocketEventName.syncHorizon, [], timeout: 10)
@@ -477,6 +536,9 @@ actor RealtimeClient {
             setStatus(.connected(sid: newSid))
             for channelId in joinedChannels.sorted() {
                 try await send(SocketPacket.event(SocketEventName.joinChannel, [.string(channelId)]), on: socket)
+            }
+            for chunk in Self.chunked(subscribedAgentCounts.keys.sorted(), size: Self.agentActivitySubscribeMaxIds) {
+                try await send(SocketPacket.event(SocketEventName.agentActivitySubscribe, [["agentIds": .array(chunk.map(JSONValue.string))]]), on: socket)
             }
             let buffered = bufferedBeforeConnect
             bufferedBeforeConnect = []

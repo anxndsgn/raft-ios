@@ -8,12 +8,14 @@ import UIKit
 enum Presence: Hashable, Sendable {
     case online
     case busy
+    case error
     case offline
 
     var color: Color {
         switch self {
         case .online: .raftLime
         case .busy: .raftYellow
+        case .error: .raftOrange
         case .offline: .raftStone
         }
     }
@@ -22,15 +24,27 @@ enum Presence: Hashable, Sendable {
         switch self {
         case .online: L10n.t("member_label_connected", "Online")
         case .busy: L10n.t("ios_presence_busy", "Working")
+        case .error: L10n.t("ios_agents_status_error", "Error")
         case .offline: L10n.t("member_label_offline", "Offline")
+        }
+    }
+
+    /// Canonical derived agent state → avatar presence dot.
+    init(state: AgentState) {
+        switch state {
+        case .working, .thinking: self = .busy
+        case .online: self = .online
+        case .error: self = .error
+        case .stopped, .computerOffline, .offline, .removed: self = .offline
         }
     }
 
     /// Orchestrator activity → presence.
     init(activity: String?) {
-        switch activity?.lowercased() {
-        case nil, "", "offline", "stopped", "sleeping", "error", "disconnected": self = .offline
-        case "working", "thinking", "busy", "running", "tool_call", "responding": self = .busy
+        switch activity?.trimmingCharacters(in: .whitespaces).lowercased() {
+        case nil, "", "offline", "inactive", "stopped", "sleeping", "disconnected": self = .offline
+        case "error", "failed": self = .error
+        case "working", "thinking", "busy", "running", "compacting", "tool_call", "responding": self = .busy
         default: self = .online
         }
     }

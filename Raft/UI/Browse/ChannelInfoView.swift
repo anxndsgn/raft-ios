@@ -146,6 +146,7 @@ struct ChannelInfoView: View {
         .sensoryFeedback(.error, trigger: errorTick)
         .task { await members.load(channelId, workspace: workspace) }
         .task { await workspace.refreshChannel(channelId) }
+        .subscribesAgentActivity(workspace, members.members.filter { $0.kind == .agent }.map(\.id))
         .task(id: workspace.membersRevision[channelId]) { await members.refreshIfChanged(channelId, workspace: workspace) }
         .task { openTaskCount = await workspace.taskStore.openCount(channelId: channelId) }
         .task(id: members.phase == .loading) {

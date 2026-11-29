@@ -68,6 +68,7 @@ struct AgentDetailView: View {
             if store.phase != .loaded { await store.load() }
             await store.loadDetail(agentId)
         }
+        .subscribesAgentActivity(workspace, [agentId])
         .agentControlConfirmations($request)
         .safariSheet($webURL)
     }

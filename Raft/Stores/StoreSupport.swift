@@ -102,6 +102,17 @@ enum RaftDate {
         return date
     }
 
+    /// Parses either an ISO 8601 string or a Unix epoch timestamp (milliseconds or seconds) from JSON.
+    static func parseTimestamp(_ value: JSONValue?) -> Date? {
+        guard let value else { return nil }
+        if let text = value.stringValue { return parse(text) }
+        if let number = value.doubleValue, number.isFinite, number > 0 {
+            let seconds = number >= 1e11 ? number / 1000 : number
+            return Date(timeIntervalSince1970: seconds)
+        }
+        return nil
+    }
+
     private static func parseUncached(_ text: String) -> Date? {
         if let date = withFraction.date(from: text) ?? plain.date(from: text) { return date }
         return normalized(text).flatMap { withFraction.date(from: $0) ?? plain.date(from: $0) }

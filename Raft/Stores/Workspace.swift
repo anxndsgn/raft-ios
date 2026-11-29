@@ -14,6 +14,8 @@ protocol RealtimeSource: RealtimeChannelJoining {
     func start() async
     func stop(reason: String) async
     func reconnectNow() async
+    func subscribeAgentActivity(_ agentIds: [String]) async
+    func unsubscribeAgentActivity(_ agentIds: [String]) async
 }
 
 extension RealtimeClient: RealtimeSource {}
@@ -68,6 +70,8 @@ final class Workspace {
     /// A membership event (`server:member-*`, `server:deleted`) for this user arrived.
     @ObservationIgnored var onMembershipChange: (@MainActor () -> Void)?
     @ObservationIgnored private var dmNewListeners: [UUID: @MainActor (String) -> Void] = [:]
+    @ObservationIgnored private var subscribedAgentCounts: [String: Int] = [:]
+    @ObservationIgnored private var activitySubscriptionTask: Task<Void, Never>?
     @ObservationIgnored private let realtime: (any RealtimeSource)?
     @ObservationIgnored private var conversations: [String: ConversationStore] = [:]
     @ObservationIgnored private var conversationOrder: [String] = []
@@ -115,6 +119,13 @@ final class Workspace {
             activityStore.isArtifactsEnabled = enabled
         }
         activity.isArtifactsEnabled = artifactFlags.isArtifactsEnabled
+        let directoryStore = directory
+        agents.onAgentMutated = { agent in
+            directoryStore.absorbAgent(agent)
+        }
+        agents.onMachinesLoaded = { machines in
+            directoryStore.absorbMachines(machines)
+        }
     }
 
     var isConnected: Bool {
@@ -162,6 +173,9 @@ final class Workspace {
     func stop() async {
         for task in tasks { task.cancel() }
         tasks = []
+        activitySubscriptionTask?.cancel()
+        activitySubscriptionTask = nil
+        subscribedAgentCounts = [:]
         started = false
         for store in conversations.values { store.isVisible = false }
         artifactFlags.clear()
@@ -185,6 +199,7 @@ final class Workspace {
         if case .reconnecting = connection { await realtime?.reconnectNow() }
         channelList.scheduleUnreadRefresh()
         activity.scheduleRefresh()
+        if directory.loaded { directory.scheduleAgentsRefresh() }
         if agents.phase == .loaded { await agents.refreshIfStale() }
         if computers.phase == .loaded { await computers.refreshIfStale() }
     }
@@ -303,6 +318,63 @@ final class Workspace {
     /// Joins and leaves this socket's room for a channel (after a REST join or leave).
     func joinRoom(_ channelId: String) async { await realtime?.joinChannel(channelId) }
     func leaveRoom(_ channelId: String) async { await realtime?.leaveChannel(channelId) }
+
+    /// Whether any visible surface holds a detailed `agent:activity` subscription for `agentId`.
+    func isAgentActivitySubscribed(_ agentId: String) -> Bool {
+        (subscribedAgentCounts[agentId] ?? 0) > 0
+    }
+
+    /// Reference-counted subscription to detailed unthrottled `agent:activity` pushes for `agentIds`.
+    /// Returns an idempotent release closure to invoke when the surface leaves or changes its set.
+    func acquireAgentActivity(_ agentIds: [String]) -> @MainActor () -> Void {
+        let unique = Array(Set(agentIds.filter { !$0.isEmpty })).sorted()
+        guard !unique.isEmpty else { return {} }
+        var added: [String] = []
+        for id in unique {
+            let count = subscribedAgentCounts[id] ?? 0
+            subscribedAgentCounts[id] = count + 1
+            if count == 0 { added.append(id) }
+        }
+        if !added.isEmpty {
+            let idsToSubscribe = added
+            enqueueAgentActivityChange { realtime in
+                await realtime.subscribeAgentActivity(idsToSubscribe)
+            }
+        }
+        var released = false
+        return { [weak self] in
+            guard !released else { return }
+            released = true
+            guard let self else { return }
+            var removed: [String] = []
+            for id in unique {
+                guard let existing = self.subscribedAgentCounts[id] else { continue }
+                let next = existing - 1
+                if next <= 0 {
+                    self.subscribedAgentCounts.removeValue(forKey: id)
+                    removed.append(id)
+                } else {
+                    self.subscribedAgentCounts[id] = next
+                }
+            }
+            if !removed.isEmpty {
+                let idsToUnsubscribe = removed
+                self.enqueueAgentActivityChange { realtime in
+                    await realtime.unsubscribeAgentActivity(idsToUnsubscribe)
+                }
+            }
+        }
+    }
+
+    private func enqueueAgentActivityChange(_ work: @escaping @Sendable (any RealtimeSource) async -> Void) {
+        guard let realtime else { return }
+        let previous = activitySubscriptionTask
+        activitySubscriptionTask = Task {
+            _ = await previous?.value
+            guard !Task.isCancelled else { return }
+            await work(realtime)
+        }
+    }
 
     private func register(_ store: ConversationStore) {
         store.onRead = { [weak self] channelId, seq in
@@ -431,7 +503,11 @@ final class Workspace {
                 directory.scheduleAgentsRefresh(updatedAgentId: payload["agentId"]?.stringValue)
                 channelList.scheduleDirectMessageRefresh()
             }
-            agents.handle(name: name, payload: payload)
+            let isSubscribed: (String) -> Bool = { [weak self] id in
+                self?.isAgentActivitySubscribed(id) ?? false
+            }
+            directory.handle(name: name, payload: payload, isSubscribed: isSubscribed)
+            agents.handle(name: name, payload: payload, isSubscribed: isSubscribed)
             computers.handle(name: name, payload: payload)
         default:
             break

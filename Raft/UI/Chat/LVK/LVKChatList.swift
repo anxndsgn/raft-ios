@@ -23,7 +23,7 @@ struct LVKChatItem: Identifiable, Hashable {
     enum Kind: Hashable {
         case entry(ChatEntry)
         /// A typing row (`TypingHandoff`), or the reply that took its place.
-        case typing(agentId: String?, entry: ChatEntry?)
+        case typing(agentId: String?, presence: Presence?, entry: ChatEntry?)
         case loadingOlder
         /// A row of the page's own above or around the messages, drawn by the page (`render`):
         /// a thread's parent and its reply count, the task page's head, a loading or empty

@@ -41,7 +41,7 @@ extension Workspace {
                     name: agent.visibleName,
                     handle: agent.name,
                     runtime: agent.runtimeName,
-                    persona: .agent(id: agent.id, name: agent.visibleName, avatarURL: agent.avatarUrl, presence: Presence(activity: agent.activity), runtime: agent.runtimeName, relativeTo: api.client.transport.environment().apiBaseURL)
+                    persona: .agent(id: agent.id, name: agent.visibleName, avatarURL: agent.avatarUrl, presence: directory.presence(for: agent), runtime: agent.runtimeName, relativeTo: api.client.transport.environment().apiBaseURL)
                 )
             }
         let memberRows = directory.members.values
@@ -230,6 +230,7 @@ struct NewMessageSheet: View {
         .sensoryFeedback(.selection, trigger: selectTick)
         .sensoryFeedback(.error, trigger: errorTick)
         .task { await load() }
+        .subscribesAgentActivity(workspace, workspace.directory.agents.values.filter { !$0.isDeleted }.map(\.id))
         .task(id: phase) {
             // The skeleton only when nothing is held and the lists take more than 300ms.
             showsSkeleton = false

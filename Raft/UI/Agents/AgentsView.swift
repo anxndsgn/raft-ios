@@ -49,6 +49,7 @@ struct AgentsView: View {
         .animation(.easeOut(duration: 0.25), value: showsBanner)
         .refreshable { await store.load() }
         .task { await store.refreshIfStale() }
+        .subscribesAgentActivity(workspace, store.agents.values.filter { !$0.isDeleted }.map(\.id))
         .task(id: store.phase == .loading) {
             showsSkeleton = false
             guard store.phase == .loading || store.phase == .idle else { return }

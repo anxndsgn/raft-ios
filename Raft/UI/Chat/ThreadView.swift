@@ -191,6 +191,18 @@ struct ThreadView: View {
         return needs
     }
 
+    private var watchedAgentIds: [String] {
+        var ids: [String] = []
+        if let parent = store.parent, parent.senderType == "agent", !parent.senderId.isEmpty {
+            ids.append(parent.senderId)
+        }
+        for message in replies?.messages ?? [] where message.senderType == "agent" && !message.senderId.isEmpty {
+            ids.append(message.senderId)
+        }
+        ids.append(contentsOf: replies?.typingAgentIds ?? [])
+        return ids
+    }
+
     private var uploadChannelId: String { store.threadChannelId ?? store.parentChannelId }
 
     private var followButton: some View {
@@ -385,7 +397,8 @@ struct ThreadView: View {
             let firstId = entries.first?.id
             for item in streamItems(entries, replies: replies) {
                 if TypingHandoff.isTypingId(item.id) {
-                    items.append(LVKChatItem(id: item.id, kind: .typing(agentId: item.slot?.agentId, entry: item.entry), row: item.entry.flatMap { replyRow($0)?.row }, first: item.entry?.id == firstId))
+                    let typingPresence = item.slot.map { workspace.directory.presence(forAgent: $0.agentId) }
+                    items.append(LVKChatItem(id: item.id, kind: .typing(agentId: item.slot?.agentId, presence: typingPresence, entry: item.entry), row: item.entry.flatMap { replyRow($0)?.row }, first: item.entry?.id == firstId))
                 } else if let entry = item.entry {
                     items.append(LVKChatItem(id: item.id, kind: .entry(entry), row: replyRow(entry)?.row, highlighted: interactions.highlightedId == entry.id, first: entry.id == firstId))
                 }
@@ -405,7 +418,7 @@ struct ThreadView: View {
         switch item.kind {
         case .entry(let entry):
             AnyView(entryView(entry, first: item.first))
-        case .typing(let agentId, let entry):
+        case .typing(let agentId, _, let entry):
             AnyView(typingItem(
                 StreamItem(id: item.id, entry: entry, slot: agentId.map { TypingHandoff.Slot(agentId: $0, id: item.id) }),
                 entries: replies.map { replyEntries(messages: $0.messages, pending: $0.pending) } ?? []
@@ -554,6 +567,7 @@ struct ThreadView: View {
         }
         .savedChecks(workspace.saved, ids: [store.parentMessageId] + (replies?.messages.map(\.id) ?? []), page: store.phase == .loaded ? (replies?.messages.first?.id ?? store.parentMessageId) : nil)
         .resolvesAvatars(workspace.directory, avatarNeeds)
+        .subscribesAgentActivity(workspace, watchedAgentIds)
         .onAppear {
             replies?.isVisible = scenePhase == .active
             keyboard.follows = holdsBottom && !landing

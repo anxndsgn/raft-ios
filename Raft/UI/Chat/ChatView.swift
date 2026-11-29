@@ -780,6 +780,7 @@ struct ChatView: View {
             }
             .savedChecks(workspace.saved, ids: derived.ids(store.messages), page: store.phase == .loaded ? store.messages.first?.id : nil)
             .resolvesAvatars(workspace.directory, avatarNeeds)
+            .subscribesAgentActivity(workspace, watchedAgentIds)
             .task(id: workspace.isOffline) {
                 guard workspace.isOffline else {
                     showsBanner = false
@@ -1881,7 +1882,8 @@ struct ChatView: View {
         if store.isLoadingOlder { items.append(LVKChatItem(id: "lvk.older", kind: .loadingOlder)) }
         for item in streamItems {
             if TypingHandoff.isTypingId(item.id) {
-                items.append(LVKChatItem(id: item.id, kind: .typing(agentId: item.slot?.agentId, entry: item.entry), row: item.entry.flatMap { messageRow($0)?.row }))
+                let typingPresence = item.slot.map { workspace.directory.presence(forAgent: $0.agentId) }
+                items.append(LVKChatItem(id: item.id, kind: .typing(agentId: item.slot?.agentId, presence: typingPresence, entry: item.entry), row: item.entry.flatMap { messageRow($0)?.row }))
             } else if let entry = item.entry {
                 items.append(LVKChatItem(id: item.id, kind: .entry(entry), row: messageRow(entry)?.row, highlighted: interactions.highlightedId == entry.id))
             }
@@ -1890,11 +1892,26 @@ struct ChatView: View {
         return items
     }
 
+    /// Agents whose live status dots are visible in this conversation (DM peer, message senders, typing agents).
+    private var watchedAgentIds: [String] {
+        var ids: [String] = []
+        if isDirectMessage,
+           let dm = workspace.channelList.directMessages.first(where: { $0.id == store.channelId }),
+           dm.peerType == "agent", !dm.peerId.isEmpty {
+            ids.append(dm.peerId)
+        }
+        for message in store.messages where message.senderType == "agent" && !message.senderId.isEmpty {
+            ids.append(message.senderId)
+        }
+        ids.append(contentsOf: store.typingAgentIds)
+        return ids
+    }
+
     private func lvkRow(_ item: LVKChatItem) -> AnyView {
         switch item.kind {
         case .entry(let entry):
             AnyView(entryView(entry))
-        case .typing(let agentId, let entry):
+        case .typing(let agentId, _, let entry):
             AnyView(typingItem(StreamItem(id: item.id, entry: entry, slot: agentId.map { TypingHandoff.Slot(agentId: $0, id: item.id) })))
         case .loadingOlder:
             AnyView(LoadingOlderRow())

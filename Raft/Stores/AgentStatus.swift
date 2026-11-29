@@ -56,6 +56,11 @@ enum AgentState: Sendable, Equatable {
 
     /// The state of `agent` given its computer (nil when unknown).
     static func derive(_ agent: AgentProfile, machine: AgentMachine?) -> AgentState {
+        derive(agent, machineOnline: machine?.isOnline)
+    }
+
+    /// The state of `agent` given whether its computer is online (nil when unknown).
+    static func derive(_ agent: AgentProfile, machineOnline: Bool?) -> AgentState {
         if agent.isDeleted { return .removed }
         let runtime = AgentRuntimeStatus.normalized(activity: agent.activity, status: agent.status)
         if agent.isExternal {
@@ -69,7 +74,7 @@ enum AgentState: Sendable, Equatable {
             }
         }
         let lifecycle = agent.status?.lowercased()
-        let computerDown = (machine.map { !$0.isOnline } ?? false) || agent.activityDetailKind == "machine_disconnected"
+        let computerDown = (machineOnline == false) || agent.activityDetailKind == "machine_disconnected"
         if computerDown { return .computerOffline }
         if runtime == .error { return .error }
         if lifecycle == "stopped" || lifecycle == "inactive" { return .stopped }

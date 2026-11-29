@@ -30,6 +30,55 @@ extension View {
     func resolvesAvatars(_ directory: DirectoryStore, _ needs: AvatarNeeds) -> some View {
         modifier(AvatarResolver(directory: directory, needs: needs))
     }
+
+    /// Holds detailed `agent:activity:subscribe` rooms for `agentIds` while the view is on screen,
+    /// releasing them cleanly on disappear or set changes without dropping shared IDs in between.
+    func subscribesAgentActivity(_ workspace: Workspace, _ agentIds: [String]) -> some View {
+        modifier(AgentActivitySubscriptionModifier(workspace: workspace, agentIds: agentIds))
+    }
+}
+
+private struct AgentActivitySubscriptionModifier: ViewModifier {
+    let workspace: Workspace
+    let agentIds: [String]
+    @State private var release: (@MainActor () -> Void)?
+    @State private var lastKey = ""
+    @State private var lastServerId = ""
+
+    private var normalized: [String] {
+        Array(Set(agentIds.filter { !$0.isEmpty })).sorted()
+    }
+
+    private var key: String {
+        normalized.joined(separator: ",")
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { sync() }
+            .onChange(of: key) { _, _ in sync() }
+            .onChange(of: workspace.serverId) { _, _ in sync() }
+            .onDisappear { clear() }
+    }
+
+    private func sync() {
+        let nextKey = key
+        let nextServer = workspace.serverId
+        guard release == nil || nextKey != lastKey || nextServer != lastServerId else { return }
+        // Acquire new set before releasing previous so overlapping agents never unsubscribe in between.
+        let nextRelease = normalized.isEmpty ? nil : workspace.acquireAgentActivity(normalized)
+        release?()
+        release = nextRelease
+        lastKey = nextKey
+        lastServerId = nextServer
+    }
+
+    private func clear() {
+        release?()
+        release = nil
+        lastKey = ""
+        lastServerId = ""
+    }
 }
 
 private struct AvatarResolver: ViewModifier {

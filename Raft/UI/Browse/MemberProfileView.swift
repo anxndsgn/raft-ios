@@ -193,6 +193,10 @@ struct MemberProfileView: View {
         }
         .refreshable { await profile.load(userId: userId, workspace: workspace) }
         .task { await profile.load(userId: userId, workspace: workspace) }
+        .subscribesAgentActivity(
+            workspace,
+            shown.map { MemberProfileModel.createdAgents(profile: $0, userId: userId, directory: workspace.directory.agents).map(\.id) } ?? []
+        )
         .task(id: profile.phase == .loading) {
             showsSkeleton = false
             guard profile.phase == .loading else { return }
@@ -455,7 +459,7 @@ private struct CreatedAgentRow: View {
                         id: agent.id,
                         name: agent.visibleName,
                         avatarURL: agent.avatarUrl,
-                        presence: Presence(activity: agent.activity),
+                        presence: workspace?.directory.presence(for: agent) ?? Presence(activity: agent.activity),
                         runtime: agent.runtimeName,
                         relativeTo: workspace?.api.client.transport.environment().apiBaseURL
                     ),

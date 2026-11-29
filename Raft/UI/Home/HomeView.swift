@@ -101,6 +101,7 @@ struct HomeView: View {
             if !Task.isCancelled { showsSkeleton = true }
         }
         .resolvesAvatars(workspace.directory, avatarNeeds)
+        .subscribesAgentActivity(workspace, watchedAgentIds)
         .task(id: unreadSignature) {
             try? await Task.sleep(for: .milliseconds(400))
             guard !Task.isCancelled, !unreadSignature.isEmpty else { return }
@@ -420,6 +421,12 @@ struct HomeView: View {
             needs.add(type: "user", id: dm.peerId, avatarURL: dm.peerAvatarUrl)
         }
         return needs
+    }
+
+    private var watchedAgentIds: [String] {
+        list.directMessages.compactMap { dm in
+            dm.peerType == "agent" && !dm.peerId.isEmpty ? dm.peerId : nil
+        }
     }
 
     private func persona(for row: HomeRow) -> Persona {

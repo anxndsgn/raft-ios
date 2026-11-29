@@ -69,6 +69,11 @@ final class AgentsStore {
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var logRefresh: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var lingerTasks: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var lastActivitySeq: [String: Int64] = [:]
+    @ObservationIgnored private var activityGeneration = 0
+    @ObservationIgnored private var liveActivityGeneration: [String: Int] = [:]
+    @ObservationIgnored var onAgentMutated: (@MainActor (AgentProfile) -> Void)?
+    @ObservationIgnored var onMachinesLoaded: (@MainActor ([AgentMachine]) -> Void)?
     @ObservationIgnored var now: () -> Date = { Date() }
     /// Stale after this long: a visit, pull or foreground reads the list again.
     @ObservationIgnored var staleAfter: TimeInterval = 30
@@ -164,12 +169,18 @@ final class AgentsStore {
         guard let api else { return }
         if phase != .loaded { phase = .loading }
         let serverId = self.serverId
+        activityGeneration += 1
+        let startGeneration = activityGeneration
         async let agentResult = captureResult { try await api.agents() }
         async let machineResult = captureResult { try await api.machines(serverId: serverId) }
         let (loadedAgents, loadedMachines) = await (agentResult, machineResult)
+        if case .success(let list) = loadedMachines {
+            machines = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            onMachinesLoaded?(list)
+        }
         switch loadedAgents {
         case .success(let list):
-            apply(list: list)
+            apply(list: list, startedAtGeneration: startGeneration)
             refreshFailed = false
             phase = .loaded
             lastLoadedAt = now()
@@ -179,9 +190,6 @@ final class AgentsStore {
             } else {
                 phase = .failed(offline: Self.isOffline(error))
             }
-        }
-        if case .success(let list) = loadedMachines {
-            machines = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         }
     }
 
@@ -201,10 +209,12 @@ final class AgentsStore {
         }
         #endif
         guard let api else { return }
+        activityGeneration += 1
+        let startGeneration = activityGeneration
         do {
             if let agent = try await api.agent(id: id) {
                 missing.remove(id)
-                update(agent)
+                update(agent, startedAtGeneration: startGeneration)
             } else {
                 missing.insert(id)
                 if var gone = agents[id] {
@@ -224,6 +234,7 @@ final class AgentsStore {
         guard let api else { return }
         if let list = try? await api.machines(serverId: serverId) {
             machines = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            onMachinesLoaded?(list)
         }
     }
 
@@ -318,9 +329,15 @@ final class AgentsStore {
 
     private var baseURL: URL? { api?.client.transport.environment().apiBaseURL }
 
-    private func apply(list: [AgentProfile]) {
+    private func apply(list: [AgentProfile], startedAtGeneration: Int = 0) {
         var next: [String: AgentProfile] = [:]
-        for agent in list where next[agent.id] == nil {
+        for var agent in list where next[agent.id] == nil {
+            if startedAtGeneration > 0, let liveGen = liveActivityGeneration[agent.id], liveGen > startedAtGeneration, let previous = agents[agent.id] {
+                agent.activity = previous.activity
+                agent.activityDetail = previous.activityDetail
+                agent.activityDetailKind = previous.activityDetailKind
+                agent.activityKind = previous.activityKind
+            }
             next[agent.id] = agent
         }
         let base = baseURL
@@ -345,8 +362,15 @@ final class AgentsStore {
         agents = next
     }
 
-    private func update(_ agent: AgentProfile) {
+    private func update(_ incoming: AgentProfile, startedAtGeneration: Int = 0) {
+        var agent = incoming
         let previous = agents[agent.id]
+        if startedAtGeneration > 0, let liveGen = liveActivityGeneration[agent.id], liveGen > startedAtGeneration, let previous {
+            agent.activity = previous.activity
+            agent.activityDetail = previous.activityDetail
+            agent.activityDetailKind = previous.activityDetailKind
+            agent.activityKind = previous.activityKind
+        }
         if previous?.avatarUrl != agent.avatarUrl {
             let base = baseURL
             AvatarImageCache.shared.invalidate(avatarURL: previous?.avatarUrl, relativeTo: base)
@@ -354,6 +378,7 @@ final class AgentsStore {
         }
         let wasBusy = previous.map { state(of: $0).isBusy } ?? false
         agents[agent.id] = agent
+        onAgentMutated?(agent)
         let busy = state(of: agent).isBusy
         if busy {
             if !wasBusy || busySince[agent.id] == nil { busySince[agent.id] = RaftDate.parse(agent.activityUpdatedAt) ?? now() }
@@ -368,7 +393,7 @@ final class AgentsStore {
     /// `agent:activity`, `agent:activity_state`, `machine:status`, `agent:*`, `reminder:fired`.
     /// Returns true when the event was one of these.
     @discardableResult
-    func handle(name: String, payload: JSONValue) -> Bool {
+    func handle(name: String, payload: JSONValue, isSubscribed: (String) -> Bool = { _ in false }) -> Bool {
         switch name {
         case SocketEventName.agentActivity:
             guard let id = payload["agentId"]?.stringValue else { return true }
@@ -378,11 +403,17 @@ final class AgentsStore {
                 detail: payload["detail"]?.stringValue,
                 detailKind: payload["detailKind"]?.stringValue,
                 kind: payload["activityKind"]?.stringValue,
-                timestamp: RaftDate.parse(payload["timestamp"]?.stringValue),
+                timestamp: RaftDate.parseTimestamp(payload["timestamp"]),
+                serverSeq: payload["serverSeq"]?.int64Value,
                 heartbeat: payload["isHeartbeat"]?.boolValue == true
             )
         case SocketEventName.agentActivityState:
             guard let id = payload["agentId"]?.stringValue else { return true }
+            let seq = payload["serverSeq"]?.int64Value
+            if isSubscribed(id) {
+                if let seq, let last = lastActivitySeq[id], seq <= last { return true }
+                if seq == nil, lastActivitySeq[id] != nil { return true }
+            }
             let state = payload["state"]?.stringValue?.lowercased()
             let activity = payload["activity"]?.stringValue ?? {
                 switch state {
@@ -393,7 +424,17 @@ final class AgentsStore {
                 default: return nil
                 }
             }()
-            applyActivity(agentId: id, activity: activity, detail: nil, detailKind: nil, kind: nil, timestamp: RaftDate.parse(payload["timestamp"]?.stringValue), heartbeat: false, keepDetail: true)
+            applyActivity(
+                agentId: id,
+                activity: activity,
+                detail: nil,
+                detailKind: nil,
+                kind: nil,
+                timestamp: RaftDate.parseTimestamp(payload["timestamp"]),
+                serverSeq: seq,
+                heartbeat: false,
+                keepDetail: true
+            )
         case SocketEventName.machineStatus:
             if let id = payload["machineId"]?.stringValue, var machine = machines[id] {
                 machine.status = payload["status"]?.stringValue ?? machine.status
@@ -430,7 +471,21 @@ final class AgentsStore {
         return true
     }
 
-    func applyActivity(agentId: String, activity: String?, detail: String?, detailKind: String?, kind: String?, timestamp: Date?, heartbeat: Bool, keepDetail: Bool = false) {
+    func applyActivity(
+        agentId: String,
+        activity: String?,
+        detail: String?,
+        detailKind: String?,
+        kind: String?,
+        timestamp: Date?,
+        serverSeq: Int64? = nil,
+        heartbeat: Bool,
+        keepDetail: Bool = false
+    ) {
+        if let serverSeq, let previousSeq = lastActivitySeq[agentId], serverSeq < previousSeq {
+            return
+        }
+        if let serverSeq { lastActivitySeq[agentId] = serverSeq }
         let date = now()
         lastSignal[agentId] = date
         guard var agent = agents[agentId] else {
@@ -444,7 +499,20 @@ final class AgentsStore {
             agent.activityDetail = detail
             agent.activityDetailKind = detailKind
             agent.activityKind = kind
+        } else if let activity {
+            let mapped = AgentRuntimeStatus.map(activity)
+            if mapped == .online || mapped == .idle || mapped == .working || mapped == .thinking {
+                if agent.activityDetailKind == "machine_disconnected" {
+                    agent.activityDetailKind = nil
+                }
+                if mapped != .working && mapped != .thinking {
+                    agent.activityDetail = nil
+                    agent.activityKind = nil
+                }
+            }
         }
+        activityGeneration += 1
+        liveActivityGeneration[agentId] = activityGeneration
         agents[agentId] = agent
         let busy = state(of: agent).isBusy
         if busy {
@@ -547,6 +615,7 @@ final class AgentsStore {
         agent.activityDetail = nil
         agent.activityKind = nil
         agents[agentId] = agent
+        onAgentMutated?(agent)
         busySince[agentId] = nil
         lingering[agentId] = nil
     }

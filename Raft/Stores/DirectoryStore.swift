@@ -20,6 +20,9 @@ struct MentionCandidate: Identifiable, Hashable, Sendable {
 final class DirectoryStore {
     private(set) var agents: [String: AgentProfile] = [:]
     private(set) var members: [String: ServerMember] = [:]
+    /// Live online state per computer (`machine:status` and machine list loads), used when
+    /// deriving agent avatar presence dots.
+    private(set) var machineOnline: [String: Bool] = [:]
     private(set) var loaded = false
     /// People's avatars learned beside the member list, by user id: from channel rosters, member
     /// profiles and payloads that carry one. `""` marks a person known to have none. A server
@@ -31,6 +34,12 @@ final class DirectoryStore {
     @ObservationIgnored let serverId: String
     @ObservationIgnored private let api: RaftAPI?
     @ObservationIgnored private var agentsRefreshTask: Task<Void, Never>?
+    /// Per-agent monotonic serverSeq of the newest live activity event applied.
+    @ObservationIgnored private var lastActivitySeq: [String: Int64] = [:]
+    /// Incremented whenever a REST load begins or a live activity event lands, so an in-flight
+    /// REST snapshot never overwrites a newer live socket transition.
+    @ObservationIgnored private var activityGeneration = 0
+    @ObservationIgnored private var liveActivityGeneration: [String: Int] = [:]
     /// Channels whose roster was read (or is being read) for avatars.
     @ObservationIgnored private var rostersAsked: Set<String> = []
     /// People whose profile was asked for (or is being asked for).
@@ -48,11 +57,17 @@ final class DirectoryStore {
     func load() async {
         guard let api else { return }
         let serverId = self.serverId
+        activityGeneration += 1
+        let startGeneration = activityGeneration
         async let agentsResult = captureResult { try await api.agents() }
         async let membersResult = captureResult { try await api.members(serverId: serverId) }
-        let (loadedAgents, loadedMembers) = await (agentsResult, membersResult)
+        async let machinesResult = captureResult { try await api.machines(serverId: serverId) }
+        let (loadedAgents, loadedMembers, loadedMachines) = await (agentsResult, membersResult, machinesResult)
+        if case .success(let list) = loadedMachines {
+            absorbMachines(list)
+        }
         if case .success(let list) = loadedAgents {
-            applyAgents(list)
+            applyAgents(list, startedAtGeneration: startGeneration)
         }
         if case .success(let list) = loadedMembers {
             members = Dictionary(list.map { ($0.userId, $0) }, uniquingKeysWith: { first, _ in first })
@@ -78,19 +93,148 @@ final class DirectoryStore {
         if let updatedAgentId {
             AvatarImageCache.shared.invalidate(avatarURL: agents[updatedAgentId]?.avatarUrl, relativeTo: baseURL)
         }
+        activityGeneration += 1
+        let startGeneration = activityGeneration
         if let list = try? await api.agents() {
-            applyAgents(list, forceInvalidateId: updatedAgentId)
+            applyAgents(list, forceInvalidateId: updatedAgentId, startedAtGeneration: startGeneration)
         }
     }
 
-    private func applyAgents(_ list: [AgentProfile], forceInvalidateId: String? = nil) {
-        let next = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    func absorbMachines(_ list: [AgentMachine]) {
+        var next = machineOnline
+        for machine in list {
+            next[machine.id] = machine.isOnline
+        }
+        if next != machineOnline { machineOnline = next }
+    }
+
+    /// Mirrors an optimistic or refreshed agent update (e.g. Start/Stop/Interrupt from AgentsStore).
+    func absorbAgent(_ updated: AgentProfile) {
+        let previous = agents[updated.id]
+        if previous?.avatarUrl != updated.avatarUrl {
+            let base = baseURL
+            AvatarImageCache.shared.invalidate(avatarURL: previous?.avatarUrl, relativeTo: base)
+            AvatarImageCache.shared.invalidate(avatarURL: updated.avatarUrl, relativeTo: base)
+        }
+        activityGeneration += 1
+        liveActivityGeneration[updated.id] = activityGeneration
+        if previous != updated { agents[updated.id] = updated }
+    }
+
+    /// Applies live socket presence events (`agent:activity`, `agent:activity_state`, `machine:status`)
+    /// so every avatar dot across Home, Chat, Threads, Members and Tasks updates immediately.
+    @discardableResult
+    func handle(name: String, payload: JSONValue, isSubscribed: (String) -> Bool = { _ in false }) -> Bool {
+        switch name {
+        case SocketEventName.agentActivity:
+            guard let id = payload["agentId"]?.stringValue else { return true }
+            applyLiveActivity(
+                agentId: id,
+                activity: payload["activity"]?.stringValue,
+                detail: payload["detail"]?.stringValue,
+                detailKind: payload["detailKind"]?.stringValue,
+                kind: payload["activityKind"]?.stringValue,
+                serverSeq: payload["serverSeq"]?.int64Value,
+                heartbeat: payload["isHeartbeat"]?.boolValue == true,
+                keepDetail: false
+            )
+            return true
+        case SocketEventName.agentActivityState:
+            guard let id = payload["agentId"]?.stringValue else { return true }
+            let seq = payload["serverSeq"]?.int64Value
+            if isSubscribed(id) {
+                if let seq, let last = lastActivitySeq[id], seq <= last { return true }
+                if seq == nil, lastActivitySeq[id] != nil { return true }
+            }
+            let state = payload["state"]?.stringValue?.lowercased()
+            let activity = payload["activity"]?.stringValue ?? {
+                switch state {
+                case "busy": return "working"
+                case "online": return "online"
+                case "error": return "error"
+                case "offline": return "offline"
+                default: return nil
+                }
+            }()
+            applyLiveActivity(
+                agentId: id,
+                activity: activity,
+                detail: nil,
+                detailKind: nil,
+                kind: nil,
+                serverSeq: seq,
+                heartbeat: false,
+                keepDetail: true
+            )
+            return true
+        case SocketEventName.machineStatus:
+            guard let id = payload["machineId"]?.stringValue,
+                  let status = payload["status"]?.stringValue?.trimmingCharacters(in: .whitespaces).lowercased() else { return true }
+            let online = status == "online"
+            if machineOnline[id] != online { machineOnline[id] = online }
+            if online { scheduleAgentsRefresh() }
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func applyLiveActivity(
+        agentId: String,
+        activity: String?,
+        detail: String?,
+        detailKind: String?,
+        kind: String?,
+        serverSeq: Int64?,
+        heartbeat: Bool,
+        keepDetail: Bool
+    ) {
+        if let serverSeq, let previousSeq = lastActivitySeq[agentId], serverSeq < previousSeq {
+            return
+        }
+        if let serverSeq { lastActivitySeq[agentId] = serverSeq }
+        guard var agent = agents[agentId] else {
+            if !heartbeat { scheduleAgentsRefresh() }
+            return
+        }
+        let before = agent
+        if let activity { agent.activity = activity }
+        if !keepDetail {
+            agent.activityDetail = detail
+            agent.activityDetailKind = detailKind
+            agent.activityKind = kind
+        } else if let activity {
+            let mapped = AgentRuntimeStatus.map(activity)
+            if mapped == .online || mapped == .idle || mapped == .working || mapped == .thinking {
+                if agent.activityDetailKind == "machine_disconnected" {
+                    agent.activityDetailKind = nil
+                }
+                if mapped != .working && mapped != .thinking {
+                    agent.activityDetail = nil
+                    agent.activityKind = nil
+                }
+            }
+        }
+        activityGeneration += 1
+        liveActivityGeneration[agentId] = activityGeneration
+        if agent != before { agents[agentId] = agent }
+    }
+
+    private func applyAgents(_ list: [AgentProfile], forceInvalidateId: String? = nil, startedAtGeneration: Int = 0) {
+        var next = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let base = baseURL
-        for (id, updated) in next {
+        for (id, var updated) in next {
             let previous = agents[id]
             if id == forceInvalidateId || previous?.avatarUrl != updated.avatarUrl {
                 AvatarImageCache.shared.invalidate(avatarURL: previous?.avatarUrl, relativeTo: base)
                 AvatarImageCache.shared.invalidate(avatarURL: updated.avatarUrl, relativeTo: base)
+            }
+            if startedAtGeneration > 0, let liveGen = liveActivityGeneration[id], liveGen > startedAtGeneration, let previous {
+                updated.activity = previous.activity
+                updated.activityDetail = previous.activityDetail
+                updated.activityDetailKind = previous.activityDetailKind
+                updated.activityKind = previous.activityKind
+                next[id] = updated
             }
         }
         agents = next
@@ -101,12 +245,16 @@ final class DirectoryStore {
     func reloadPeople() async throws {
         guard let api else { return }
         let serverId = self.serverId
+        activityGeneration += 1
+        let startGeneration = activityGeneration
         async let agentsResult = captureResult { try await api.agents() }
         async let membersResult = captureResult { try await api.members(serverId: serverId) }
-        let (loadedAgents, loadedMembers) = await (agentsResult, membersResult)
+        async let machinesResult = captureResult { try await api.machines(serverId: serverId) }
+        let (loadedAgents, loadedMembers, loadedMachines) = await (agentsResult, membersResult, machinesResult)
         let agentList = try loadedAgents.get()
         let memberList = try loadedMembers.get()
-        applyAgents(agentList)
+        if case .success(let list) = loadedMachines { absorbMachines(list) }
+        applyAgents(agentList, startedAtGeneration: startGeneration)
         members = Dictionary(memberList.map { ($0.userId, $0) }, uniquingKeysWith: { first, _ in first })
         loaded = true
     }
@@ -115,6 +263,20 @@ final class DirectoryStore {
     var hasPeople: Bool { !agents.isEmpty || !members.isEmpty }
 
     func agent(_ id: String) -> AgentProfile? { agents[id] }
+
+    func machineIsOnline(for agent: AgentProfile) -> Bool? {
+        guard let id = agent.machineId ?? agent.computerId else { return nil }
+        return machineOnline[id]
+    }
+
+    func presence(for agent: AgentProfile) -> Presence {
+        Presence(state: AgentState.derive(agent, machineOnline: machineIsOnline(for: agent)))
+    }
+
+    func presence(forAgent id: String) -> Presence {
+        guard let agent = agents[id] else { return .offline }
+        return presence(for: agent)
+    }
 
     /// The avatar of a message's sender.
     func persona(for message: Message) -> Persona {
@@ -130,7 +292,7 @@ final class DirectoryStore {
                 id: id,
                 name: display,
                 avatarURL: rawAvatar,
-                presence: Presence(activity: agent?.activity),
+                presence: agent.map(presence(for:)) ?? .offline,
                 runtime: agent?.runtimeName,
                 relativeTo: baseURL
             )
@@ -256,7 +418,7 @@ final class DirectoryStore {
             .map { agent in
                 MentionCandidate(
                     id: agent.id, type: "agent", name: agent.visibleName, handle: agent.name,
-                    persona: .agent(id: agent.id, name: agent.visibleName, avatarURL: agent.avatarUrl, presence: Presence(activity: agent.activity), runtime: agent.runtimeName, relativeTo: baseURL)
+                    persona: .agent(id: agent.id, name: agent.visibleName, avatarURL: agent.avatarUrl, presence: presence(for: agent), runtime: agent.runtimeName, relativeTo: baseURL)
                 )
             }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
