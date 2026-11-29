@@ -425,7 +425,7 @@ struct MessageActionsOverlay: View {
     private var foldedOnScreen: Bool {
         guard collapsesLong, let store = workspace?.collapse else { return false }
         let key = target.row.message?.id ?? target.row.id
-        return store.foldable.contains(key) && !store.isExpanded(key)
+        return store.isFoldable(key) && !store.isExpanded(key)
     }
 
     private func cardView(width: CGFloat, contentWidth: CGFloat, contentHeight: CGFloat, cut: Bool) -> some View {

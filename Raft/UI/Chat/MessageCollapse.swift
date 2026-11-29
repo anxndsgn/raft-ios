@@ -72,6 +72,15 @@ enum MessageCollapse {
     /// hidden whole; a solid block is never cut through; moved up so far that under 4 lines
     /// show, the block shows whole instead, and with under 3 lines after it nothing folds.
     static func cut(blocks: [Block], fullHeight: CGFloat, lines: Int, lineHeight L: CGFloat) -> CGFloat? {
+        cut(blocks: blocks, fullHeight: fullHeight, lines: lines, lineHeight: L, textLines: nil)
+    }
+
+    /// `cut`, a text block's lines asked for (`textLines`, by block index) only for the block the
+    /// cut lands in and only when the block has none set: one Core Text layout per fold at most.
+    static func cut(
+        blocks: [Block], fullHeight: CGFloat, lines: Int, lineHeight L: CGFloat,
+        textLines: ((Int) -> [ClosedRange<CGFloat>])?
+    ) -> CGFloat? {
         guard L > 0, exceeds(height: fullHeight, lines: lines, lineHeight: L) else { return nil }
         var cut = CGFloat(lines) * L
         if let block = blocks.first(where: { $0.y < cut - 0.5 && $0.maxY > cut + 0.5 }) {
@@ -92,8 +101,10 @@ enum MessageCollapse {
         }
         // In a text block, a cut in the space between lines (a paragraph break) goes up to the
         // last line's bottom: the fade lies on text, not on blank space.
-        if let block = blocks.first(where: { $0.y < cut - 0.5 && $0.maxY > cut + 0.5 }), block.kind == .text, !block.lines.isEmpty {
-            cut = snapToText(cut, block: block)
+        if let index = blocks.firstIndex(where: { $0.y < cut - 0.5 && $0.maxY > cut + 0.5 }), blocks[index].kind == .text {
+            var block = blocks[index]
+            if block.lines.isEmpty, let textLines { block.lines = textLines(index) }
+            if !block.lines.isEmpty { cut = snapToText(cut, block: block) }
         }
         cut = max(cut, 0)
         // Folding must hide at least 3 lines, or it is not worth a tap.
@@ -151,18 +162,73 @@ enum MessageCollapse {
         return ranges
     }
 
+    /// What a text block's lines are kept by: the message, the block's text, the width and the
+    /// body size (the lines are a pure function of these).
+    struct LinesKey: Hashable {
+        var id: String
+        var text: String
+        var width: CGFloat
+        var fontSize: CGFloat
+    }
+
+    private final class LinesKeyBox: NSObject {
+        let key: LinesKey
+        init(_ key: LinesKey) { self.key = key }
+        override var hash: Int { key.hashValue }
+        override func isEqual(_ object: Any?) -> Bool { (object as? LinesKeyBox)?.key == key }
+    }
+
+    private final class LinesBox {
+        let lines: [ClosedRange<CGFloat>]
+        init(_ lines: [ClosedRange<CGFloat>]) { self.lines = lines }
+    }
+
+    /// Shared by the drawn rows and the list's off-screen sizer (`LVKChatList.measure`).
+    nonisolated(unsafe) private static let linesCache: NSCache<LinesKeyBox, LinesBox> = {
+        let cache = NSCache<LinesKeyBox, LinesBox>()
+        cache.countLimit = 2000
+        return cache
+    }()
+
+    /// Counts Core Text layouts (`lineRanges` calls through the cache), for tests.
+    nonisolated(unsafe) static var lineLayouts = 0
+
+    /// `lineRanges`, kept by `key` (laid out once per message block, width and size).
+    static func cachedLineRanges(_ key: LinesKey, _ text: () -> NSAttributedString) -> [ClosedRange<CGFloat>] {
+        let box = LinesKeyBox(key)
+        if let hit = linesCache.object(forKey: box) { return hit.lines }
+        lineLayouts += 1
+        let lines = lineRanges(text(), width: key.width)
+        linesCache.setObject(LinesBox(lines), forKey: box)
+        return lines
+    }
+
+    static func clearLinesCache() { linesCache.removeAllObjects() }
+
+    @MainActor private static var lineHeights: [CGFloat: CGFloat] = [:]
+
     /// L: the body font's line height plus the body leading (both already scaled).
     @MainActor
     static func lineHeight(fontSize: CGFloat, leading: CGFloat) -> CGFloat {
-        UIFont.systemFont(ofSize: fontSize).lineHeight + leading
+        if let cached = lineHeights[fontSize] { return cached + leading }
+        let height = UIFont.systemFont(ofSize: fontSize).lineHeight
+        lineHeights[fontSize] = height
+        return height + leading
     }
 
-    /// The height of the window the app shows in (the foreground scene's).
+    @MainActor private static weak var heightWindow: UIWindow?
+
+    /// The height of the window the app shows in (the foreground scene's). The window is found
+    /// once and read again while it stays the key window of an active scene.
     @MainActor
     static func windowHeight() -> CGFloat {
+        if let window = heightWindow, window.isKeyWindow, window.windowScene?.activationState == .foregroundActive {
+            return window.bounds.height
+        }
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
         if let window = scene?.windows.first(where: \.isKeyWindow) ?? scene?.windows.first {
+            heightWindow = window.isKeyWindow ? window : nil
             return window.bounds.height
         }
         return scene?.screen.bounds.height ?? 874
@@ -171,39 +237,84 @@ enum MessageCollapse {
 
 /// Long messages opened this run (§23.7): at most `limit`, the least recently opened dropped.
 /// Also which shown messages fold (`foldable`), for VoiceOver's value and actions.
+///
+/// Observed per message (`Entry`): a row reading its own state is not invalidated when another
+/// message is opened or measured (build 14: every visible row re-rendered on each insert).
 @MainActor
-@Observable
 final class MessageCollapseStore {
     static let limit = 500
 
-    private(set) var expanded: Set<String> = []
-    @ObservationIgnored private var order: [String] = []
-    /// Messages whose body is taller than the trigger at the width shown (written by the layout).
-    private(set) var foldable: Set<String> = []
+    @MainActor
+    @Observable
+    final class Entry {
+        var expanded = false
+        var foldable = false
+    }
 
-    func isExpanded(_ id: String) -> Bool { expanded.contains(id) }
+    private var entries: [String: Entry] = [:]
+    private var order: [String] = []
+    /// Opened messages (not observed; rows read `isExpanded`).
+    private(set) var expanded: Set<String> = []
+    /// Messages whose body is taller than the trigger at the width shown (not observed; rows read
+    /// `isFoldable`).
+    private(set) var foldable: Set<String> = []
+    /// What the layout last measured, written in its pass (not observed): read with the observed
+    /// flag so a row drawn after the sizer measured it knows at once.
+    private var measured: [String: Bool] = [:]
+
+    private func entry(_ id: String) -> Entry {
+        if let entry = entries[id] { return entry }
+        let entry = Entry()
+        entry.expanded = expanded.contains(id)
+        entry.foldable = foldable.contains(id)
+        entries[id] = entry
+        return entry
+    }
+
+    func isExpanded(_ id: String) -> Bool { entry(id).expanded }
+
+    /// Observed: the row is invalidated when this message's foldability is recorded.
+    func isFoldable(_ id: String) -> Bool { entry(id).foldable }
+
+    /// Whether the body folds as last measured (nil: not measured yet); observes this id only.
+    func measuredFoldable(_ id: String) -> Bool? {
+        let observed = entry(id).foldable
+        return measured[id] ?? (observed ? true : nil)
+    }
 
     func expand(_ id: String) {
         if expanded.contains(id) {
             order.removeAll { $0 == id }
         } else {
             expanded.insert(id)
+            entry(id).expanded = true
         }
         order.append(id)
         while order.count > Self.limit {
-            expanded.remove(order.removeFirst())
+            let dropped = order.removeFirst()
+            expanded.remove(dropped)
+            entries[dropped]?.expanded = false
         }
     }
 
     func collapse(_ id: String) {
         expanded.remove(id)
         order.removeAll { $0 == id }
+        if entries[id]?.expanded == true { entries[id]?.expanded = false }
     }
 
-    /// Called by the layout on the main queue after its pass (not during it).
+    /// Recorded by the layout during its pass (not observed). True when the observed flag
+    /// differs, and the layout should post `setFoldable` after the pass.
+    func recordMeasured(_ id: String, _ value: Bool) -> Bool {
+        measured[id] = value
+        return foldable.contains(id) != value
+    }
+
+    /// Called by the layout on the main queue after its pass (not during it), on a change only.
     func setFoldable(_ id: String, _ value: Bool) {
         guard foldable.contains(id) != value else { return }
         if value { foldable.insert(id) } else { foldable.remove(id) }
+        entry(id).foldable = value
     }
 }
 
@@ -244,6 +355,22 @@ struct CollapseLines: @unchecked Sendable {
     let compute: (CGFloat) -> [ClosedRange<CGFloat>]
 }
 
+/// A text block's lines for the fold, laid out once per message block, width and size
+/// (`MessageCollapse.cachedLineRanges`).
+struct CollapseTextLines {
+    var id: String
+    var text: String
+    var fontSize: CGFloat
+    var attributed: () -> NSAttributedString
+
+    var compute: (CGFloat) -> [ClosedRange<CGFloat>] {
+        let id = id, text = text, size = fontSize, attributed = attributed
+        return { width in
+            MessageCollapse.cachedLineRanges(.init(id: id, text: text, width: width, fontSize: size), attributed)
+        }
+    }
+}
+
 /// A body block's kind for the cut, and its clip (it is shown only as tall as it is offered).
 struct CollapseBlockModifier: ViewModifier {
     var kind: MessageCollapse.Block.Kind
@@ -258,16 +385,32 @@ struct CollapseBlockModifier: ViewModifier {
 }
 
 /// Its child at its full height, reported only as tall as offered (cut at the bottom).
+/// The child is measured once per width (`sizeThatFits`, then `placeSubviews`, reuse it).
 private struct TopClipLayout: Layout {
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    struct Cache {
+        var width: CGFloat??
+        var size: CGSize = .zero
+    }
+
+    func makeCache(subviews: Subviews) -> Cache { Cache() }
+
+    private func full(_ child: LayoutSubview, width: CGFloat?, cache: inout Cache) -> CGSize {
+        if let cached = cache.width, cached == width { return cache.size }
+        let size = child.sizeThatFits(ProposedViewSize(width: width, height: nil))
+        cache.width = .some(width)
+        cache.size = size
+        return size
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
         guard let child = subviews.first else { return .zero }
-        let full = child.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        let full = full(child, width: proposal.width, cache: &cache)
         return CGSize(width: full.width, height: min(full.height, proposal.height ?? full.height))
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
         guard let child = subviews.first else { return }
-        let full = child.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+        let full = full(child, width: bounds.width, cache: &cache)
         child.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: full.height))
     }
 }
@@ -302,6 +445,30 @@ struct CollapsibleBodyLayout: Layout {
         var fades = true
     }
 
+    /// The last plan, by the width asked (`sizeThatFits` and `placeSubviews` of one pass share
+    /// it; SwiftUI makes a new cache when the subviews change).
+    struct Cache {
+        var width: CGFloat??
+        var plan: Plan?
+    }
+
+    func makeCache(subviews: Subviews) -> Cache { Cache() }
+
+    private func plan(width: CGFloat?, subviews: Subviews, cache: inout Cache) -> Plan {
+        if let cached = cache.width, cached == width, let plan = cache.plan { return plan }
+        let plan = plan(width: width, subviews: subviews)
+        cache.width = .some(width)
+        cache.plan = plan
+        if let store, let width, width.isFinite, width > 0 {
+            let id = id, foldable = plan.cut != nil
+            if MainActor.assumeIsolated({ store.recordMeasured(id, foldable) }) {
+                // Recorded on the main queue after this pass (never trapping if laid out elsewhere).
+                DispatchQueue.main.async { MainActor.assumeIsolated { store.setFoldable(id, foldable) } }
+            }
+        }
+        return plan
+    }
+
     private func plan(width: CGFloat?, subviews: Subviews) -> Plan {
         #if RAFT_PERF
         MainActor.assumeIsolated { PerfMonitor.count("collapse_plan") }
@@ -317,12 +484,15 @@ struct CollapsibleBodyLayout: Layout {
             if index > 0 { y += MessageCollapse.blockGap }
             sizes.append(size)
             ys.append(y)
-            let lines = block[CollapseLinesKey.self].map { $0.compute(width ?? size.width) } ?? []
-            models.append(.init(kind: block[CollapseBlockKey.self], y: y, height: size.height, lines: lines))
+            models.append(.init(kind: block[CollapseBlockKey.self], y: y, height: size.height))
             y += size.height
             w = max(w, size.width)
         }
-        let cut = MessageCollapse.cut(blocks: models, fullHeight: y, lines: lines, lineHeight: lineHeight)
+        // Lines only for the text block the cut lands in (one Core Text layout, cached).
+        let cut = MessageCollapse.cut(blocks: models, fullHeight: y, lines: lines, lineHeight: lineHeight) { index in
+            let block = blocks[blocks.startIndex + index]
+            return block[CollapseLinesKey.self].map { $0.compute(width ?? sizes[index].width) } ?? []
+        }
         return Plan(width: width ?? w, sizes: sizes, ys: ys, full: y, cut: cut, fades: cut.map { MessageCollapse.fades(blocks: models, cut: $0) } ?? true)
     }
 
@@ -331,14 +501,14 @@ struct CollapsibleBodyLayout: Layout {
         return folded ? (cut, true) : (plan.full, offersLess)
     }
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let plan = plan(width: proposal.width, subviews: subviews)
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        let plan = plan(width: proposal.width, subviews: subviews, cache: &cache)
         let shown = shownHeight(plan)
         return CGSize(width: plan.width, height: shown.body + (shown.control ? controlHeight : 0))
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let plan = plan(width: bounds.width, subviews: subviews)
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        let plan = plan(width: bounds.width, subviews: subviews, cache: &cache)
         let shown = shownHeight(plan)
         let isFolded = plan.cut != nil && folded
         for (index, block) in subviews.dropLast().enumerated() {
@@ -358,9 +528,6 @@ struct CollapsibleBodyLayout: Layout {
             )
         }
         box.fadeBottom = isFolded && plan.fades ? shown.body : nil
-        // Recorded on the main queue after this pass (never trapping if laid out elsewhere).
-        let id = id, foldable = plan.cut != nil, store = store
-        DispatchQueue.main.async { MainActor.assumeIsolated { store?.setFoldable(id, foldable) } }
     }
 }
 
@@ -444,6 +611,8 @@ struct CollapsibleBody<Content: View>: View {
 
     var body: some View {
         if let collapse {
+            let measured = collapse.store.measuredFoldable(collapse.id)
+            let masked = collapse.folded && measured != false
             let size = font.size * (font.systemScale ?? 1)
             let L = MessageCollapse.lineHeight(fontSize: size, leading: leading)
             CollapsibleBodyLayout(
@@ -457,18 +626,36 @@ struct CollapsibleBody<Content: View>: View {
                 store: collapse.store
             ) {
                 content()
+                // Unmasked, a hidden control (proposed zero) is not drawn past the body.
                 CollapseControl(folded: collapse.folded, toggle: collapse.toggle)
+                    .opacity(masked || (measured == true && collapse.offersLess) ? 1 : 0)
             }
-            .mask { CollapseFadeMask(box: box, fade: MessageCollapse.fadeLines * L) }
+            // The mask (an offscreen pass) only where the fold's fade can be drawn: folded, and
+            // not known to be short (build 15: it was on every body with the setting on).
+            .modifier(CollapseMaskModifier(active: masked, box: box, fade: MessageCollapse.fadeLines * L))
         } else {
             VStack(alignment: .leading, spacing: MessageCollapse.blockGap) { content() }
         }
     }
 }
 
+private struct CollapseMaskModifier: ViewModifier {
+    var active: Bool
+    var box: CollapseLayoutBox
+    var fade: CGFloat
+
+    func body(content: Content) -> some View {
+        if active {
+            content.mask { CollapseFadeMask(box: box, fade: fade) }
+        } else {
+            content
+        }
+    }
+}
+
 extension View {
     /// A body block's kind for the fold's cut; only applied inside a folding body.
-    @ViewBuilder func collapseBlock(_ kind: MessageCollapse.Block.Kind, active: Bool, lines: ((CGFloat) -> [ClosedRange<CGFloat>])? = nil) -> some View {
-        if active { modifier(CollapseBlockModifier(kind: kind, lines: lines)) } else { self }
+    @ViewBuilder func collapseBlock(_ kind: MessageCollapse.Block.Kind, active: Bool, lines: CollapseTextLines? = nil) -> some View {
+        if active { modifier(CollapseBlockModifier(kind: kind, lines: lines?.compute)) } else { self }
     }
 }

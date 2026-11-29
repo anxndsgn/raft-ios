@@ -36,8 +36,17 @@ struct LitextMessageText: View {
     @Environment(\.quoteSelectionMessageId) private var messageId
 
     /// §23.4: a code block cut through shows its top padding and three lines of code.
+    @MainActor private static var codeMinVisibles: [CGFloat: CGFloat] = [:]
+
     private func codeMinVisible(_ font: RaftFont) -> CGFloat {
         let size = font.size * (font.systemScale ?? 1) * 15 / 17
+        if let cached = Self.codeMinVisibles[size] { return cached }
+        let value = Self.measureCodeMinVisible(size)
+        Self.codeMinVisibles[size] = value
+        return value
+    }
+
+    private static func measureCodeMinVisible(_ size: CGFloat) -> CGFloat {
         let mono = UIFont(name: RaftFont.mono, size: size) ?? .monospacedSystemFont(ofSize: size, weight: .regular)
         return 10 + 3 * (mono.lineHeight + 3)
     }
@@ -85,7 +94,7 @@ struct LitextMessageText: View {
                     // text's height (the row's height is the SwiftUI text's, as before).
                     .padding(.top, -LitextBodyLabel.overflow(size: font.size * (font.systemScale ?? 1)).top)
                     .padding(.bottom, -LitextBodyLabel.overflow(size: font.size * (font.systemScale ?? 1)).bottom)
-                    .collapseBlock(.text, active: folds, lines: { MessageCollapse.lineRanges(attributed, width: $0) })
+                    .collapseBlock(.text, active: folds, lines: collapse.map { CollapseTextLines(id: $0.id, text: text, fontSize: font.size * (font.systemScale ?? 1), attributed: { attributed }) })
                 case .code(let code, _):
                     MessageCodeBlock(code: code, font: font, color: .raftTextPrimary)
                         .collapseBlock(.code(minVisible: codeMinVisible(font)), active: folds)
@@ -426,6 +435,32 @@ extension NSAttributedString.Key {
 /// `NSAttributedString` for Litext. The task chips' status square is not drawn (spike).
 @MainActor
 enum LitextMarkup {
+    /// What a built text depends on when it has no task refs and no Artifact chips (those read
+    /// observed stores while built, so they are always built afresh).
+    struct Key: Hashable {
+        var content: String
+        var mentions: [MessageMention]
+        var currentUserId: String?
+        var channelNames: Set<String>
+        var size: CGFloat
+        var leading: CGFloat
+        var dark: Bool
+    }
+
+    private final class KeyBox: NSObject {
+        let key: Key
+        init(_ key: Key) { self.key = key }
+        override var hash: Int { key.hashValue }
+        override func isEqual(_ object: Any?) -> Bool { (object as? KeyBox)?.key == key }
+    }
+
+    private static let cache: NSCache<KeyBox, NSAttributedString> = {
+        let cache = NSCache<KeyBox, NSAttributedString>()
+        cache.countLimit = 1000
+        return cache
+    }()
+
+    /// Built once per text, mentions, size and appearance (build 15: rebuilt on every body).
     static func attributed(
         _ content: String,
         mentions: [MessageMention],
@@ -433,6 +468,28 @@ enum LitextMarkup {
         channelNames: Set<String>,
         taskRefs: TaskRefLookup?,
         artifactChips: ArtifactLinkChips = [:],
+        size: CGFloat,
+        leading: CGFloat,
+        dark: Bool
+    ) -> NSAttributedString {
+        let cacheable = artifactChips.isEmpty && (taskRefs == nil || !content.contains("#"))
+        guard cacheable else {
+            return build(content, mentions: mentions, currentUserId: currentUserId, channelNames: channelNames, taskRefs: taskRefs, artifactChips: artifactChips, size: size, leading: leading, dark: dark)
+        }
+        let key = KeyBox(Key(content: content, mentions: mentions, currentUserId: currentUserId, channelNames: channelNames, size: size, leading: leading, dark: dark))
+        if let hit = cache.object(forKey: key) { return hit }
+        let built = build(content, mentions: mentions, currentUserId: currentUserId, channelNames: channelNames, taskRefs: taskRefs, artifactChips: artifactChips, size: size, leading: leading, dark: dark)
+        cache.setObject(built, forKey: key)
+        return built
+    }
+
+    private static func build(
+        _ content: String,
+        mentions: [MessageMention],
+        currentUserId: String?,
+        channelNames: Set<String>,
+        taskRefs: TaskRefLookup?,
+        artifactChips: ArtifactLinkChips,
         size: CGFloat,
         leading: CGFloat,
         dark: Bool

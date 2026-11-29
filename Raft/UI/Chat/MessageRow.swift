@@ -604,12 +604,12 @@ struct MessageRowView: View {
     /// Folded now (its body taller than the trigger, not opened): VoiceOver says so.
     private var isFolded: Bool {
         guard let collapse else { return false }
-        return collapse.folded && collapse.store.foldable.contains(collapse.id)
+        return collapse.folded && collapse.store.isFoldable(collapse.id)
     }
 
     private var isOpenedLong: Bool {
         guard let collapse else { return false }
-        return !collapse.folded && collapse.store.foldable.contains(collapse.id)
+        return !collapse.folded && collapse.store.isFoldable(collapse.id)
     }
 
     /// The Litext body's hint: the fold's (Camo 6437), else the Artifact chips'.

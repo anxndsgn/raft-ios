@@ -152,4 +152,87 @@ struct MessageCollapseTests {
         #expect(store.isExpanded("m1"))
         #expect(!store.isExpanded("m2"))
     }
+
+    // MARK: Plan cache (build 15)
+
+    private func prose(_ lines: Int) -> NSAttributedString {
+        let text = (0..<lines).map { "Line \($0) of a long message" }.joined(separator: "\n")
+        return NSAttributedString(string: text, attributes: [.font: UIFont.systemFont(ofSize: 17)])
+    }
+
+    @Test func lineRangesAreLaidOutOncePerKey() {
+        MessageCollapse.clearLinesCache()
+        let text = prose(20)
+        let key = MessageCollapse.LinesKey(id: "plan-a", text: text.string, width: 300, fontSize: 17)
+        let before = MessageCollapse.lineLayouts
+        let first = MessageCollapse.cachedLineRanges(key) { text }
+        let second = MessageCollapse.cachedLineRanges(key) { Issue.record("laid out again"); return text }
+        #expect(MessageCollapse.lineLayouts == before + 1)
+        #expect(first == second)
+        #expect(first == MessageCollapse.lineRanges(text, width: 300))
+    }
+
+    @Test func lineRangesCacheKeysOnWidthSizeTextAndMessage() {
+        MessageCollapse.clearLinesCache()
+        let text = prose(20)
+        let key = MessageCollapse.LinesKey(id: "plan-b", text: text.string, width: 300, fontSize: 17)
+        _ = MessageCollapse.cachedLineRanges(key) { text }
+        let before = MessageCollapse.lineLayouts
+        var other = key; other.width = 200
+        _ = MessageCollapse.cachedLineRanges(other) { text }
+        other = key; other.fontSize = 20
+        _ = MessageCollapse.cachedLineRanges(other) { text }
+        other = key; other.id = "plan-c"
+        _ = MessageCollapse.cachedLineRanges(other) { text }
+        other = key; other.text = "edited"
+        _ = MessageCollapse.cachedLineRanges(other) { NSAttributedString(string: "edited") }
+        #expect(MessageCollapse.lineLayouts == before + 4)
+    }
+
+    @Test func linesAskedOnlyForTheBlockTheCutLandsIn() {
+        // Text, text, text: the cut at 250 lands in the second block only.
+        let blocks: [MessageCollapse.Block] = [
+            .init(kind: .text, y: 0, height: 4 * L),
+            .init(kind: .text, y: 4 * L + 8, height: 10 * L),
+            .init(kind: .text, y: 14 * L + 16, height: 10 * L),
+        ]
+        var asked: [Int] = []
+        let cut = MessageCollapse.cut(blocks: blocks, fullHeight: 24 * L + 16, lines: 10, lineHeight: L) { index in
+            asked.append(index)
+            return []
+        }
+        #expect(asked == [1])
+        #expect(cut == MessageCollapse.cut(blocks: blocks, fullHeight: 24 * L + 16, lines: 10, lineHeight: L))
+    }
+
+    @Test func lazyLinesGiveTheSameCut() {
+        // The same paragraph break as `cutInAParagraphBreakMovesUpToText`, lines given lazily.
+        var lines = (0..<9).map { CGFloat($0) * L...CGFloat($0 + 1) * L }
+        lines += (0..<10).map { 260 + CGFloat($0) * L...260 + CGFloat($0 + 1) * L }
+        let block = MessageCollapse.Block(kind: .text, y: 0, height: 510)
+        #expect(MessageCollapse.cut(blocks: [block], fullHeight: 510, lines: 10, lineHeight: L) { _ in lines } == 225)
+    }
+
+    @Test func shortMessagesAskForNoLines() {
+        let blocks = text(lines: 12)
+        let cut = MessageCollapse.cut(blocks: blocks, fullHeight: 12 * L, lines: 10, lineHeight: L) { _ in
+            Issue.record("lines asked for a body that does not fold")
+            return []
+        }
+        #expect(cut == nil)
+    }
+
+    @Test func foldableIsPostedOnChangeOnly() {
+        let store = MessageCollapseStore()
+        #expect(store.measuredFoldable("f") == nil)
+        #expect(store.recordMeasured("f", true))
+        #expect(store.measuredFoldable("f") == true)
+        store.setFoldable("f", true)
+        #expect(store.isFoldable("f"))
+        #expect(!store.recordMeasured("f", true))
+        #expect(store.recordMeasured("f", false))
+        store.setFoldable("f", false)
+        #expect(!store.isFoldable("f"))
+        #expect(!store.isFoldable("g"))
+    }
 }
