@@ -304,14 +304,116 @@ struct ComputerUpgradeRequest: Sendable, Hashable, Decodable, Identifiable {
 
     var isPending: Bool { state.lowercased() == "pending" }
     var isSucceeded: Bool {
-        let s = state.lowercased()
-        return s == "succeeded" || s == "completed" || s == "applied"
+        switch state.lowercased() {
+        case "done", "succeeded_late", "succeeded", "completed", "applied":
+            return true
+        default:
+            return false
+        }
     }
     var isFailed: Bool {
-        !isPending && !isSucceeded && !state.isEmpty
+        switch state.lowercased() {
+        case "failed", "no_response", "timed_out":
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// True iff this request failed and the machine is still strictly below `targetVersion`.
+    func isOutcomeStillTrue(currentVersion: String?) -> Bool {
+        guard isFailed else { return false }
+        guard let current = ComputerSemver.parse(currentVersion),
+              let target = ComputerSemver.parse(targetVersion) else {
+            return false
+        }
+        return current < target
     }
 
     var deadlineDate: Date? { RaftDate.parse(deadlineAt) }
+}
+
+/// Semver parser and comparator matching `packages/shared/src/index.ts:compareComputerVersions`.
+struct ComputerSemver: Sendable, Equatable, Comparable {
+    let major: Int
+    let minor: Int
+    let patch: Int
+    let prerelease: [String]
+
+    static func parse(_ raw: String?) -> ComputerSemver? {
+        guard let raw else { return nil }
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)[...]
+        guard !text.isEmpty else { return nil }
+        if text.first == "v" || text.first == "V" {
+            text = text.dropFirst()
+        }
+        if let plus = text.firstIndex(of: "+") {
+            text = text[..<plus]
+        }
+        let core: Substring
+        let prerelease: [String]
+        if let dash = text.firstIndex(of: "-") {
+            core = text[..<dash]
+            let pre = text[text.index(after: dash)...]
+            guard !pre.isEmpty else { return nil }
+            let parts = pre.split(separator: ".", omittingEmptySubsequences: false)
+            guard parts.allSatisfy({ !$0.isEmpty }) else { return nil }
+            prerelease = parts.map(String.init)
+        } else {
+            core = text
+            prerelease = []
+        }
+
+        let coreParts = core.split(separator: ".", omittingEmptySubsequences: false)
+        guard coreParts.count == 3,
+              let major = parseNonNegativeDigits(coreParts[0]),
+              let minor = parseNonNegativeDigits(coreParts[1]),
+              let patch = parseNonNegativeDigits(coreParts[2]) else {
+            return nil
+        }
+        return ComputerSemver(major: major, minor: minor, patch: patch, prerelease: prerelease)
+    }
+
+    static func compare(_ lhs: String?, _ rhs: String?) -> Int? {
+        guard let a = parse(lhs), let b = parse(rhs) else { return nil }
+        if a < b { return -1 }
+        if a > b { return 1 }
+        return 0
+    }
+
+    static func < (lhs: ComputerSemver, rhs: ComputerSemver) -> Bool {
+        if lhs.major != rhs.major { return lhs.major < rhs.major }
+        if lhs.minor != rhs.minor { return lhs.minor < rhs.minor }
+        if lhs.patch != rhs.patch { return lhs.patch < rhs.patch }
+
+        switch (lhs.prerelease.isEmpty, rhs.prerelease.isEmpty) {
+        case (true, true): return false
+        case (true, false): return false
+        case (false, true): return true
+        case (false, false):
+            for (a, b) in zip(lhs.prerelease, rhs.prerelease) {
+                if a == b { continue }
+                let aNum = parseNonNegativeDigits(a[...])
+                let bNum = parseNonNegativeDigits(b[...])
+                switch (aNum, bNum) {
+                case let (x?, y?):
+                    if x != y { return x < y }
+                case (_?, nil):
+                    return true
+                case (nil, _?):
+                    return false
+                case (nil, nil):
+                    return a.utf8.lexicographicallyPrecedes(b.utf8)
+                }
+            }
+            return lhs.prerelease.count < rhs.prerelease.count
+        }
+    }
+
+    private static func parseNonNegativeDigits(_ slice: Substring) -> Int? {
+        guard !slice.isEmpty, slice.allSatisfy({ $0 >= "0" && $0 <= "9" }) else { return nil }
+        return Int(slice)
+    }
 }
 
 /// One item in `attention.items[]`.
@@ -1027,6 +1129,23 @@ enum ComputerUpdateEligibility: Sendable, Equatable {
     var oneClickTargetVersion: String? {
         if case .oneClick(let version) = self { return version }
         return nil
+    }
+
+    /// Whether the upgrade-failed banner should be shown on Computer Detail.
+    static func shouldShowFailureBanner(
+        machine: ComputerMachine,
+        eligibility: ComputerUpdateEligibility,
+        canControl: Bool
+    ) -> Bool {
+        guard canControl, let req = machine.upgradeRequest, req.isFailed else {
+            return false
+        }
+        switch eligibility {
+        case .upToDate, .upgrading, .managedByDesktop:
+            return false
+        case .oneClick, .manualUpgrade, .systemService, .reinstall:
+            return req.isOutcomeStillTrue(currentVersion: machine.displayVersion)
+        }
     }
 }
 

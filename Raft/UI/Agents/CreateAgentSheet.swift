@@ -320,29 +320,27 @@ struct CreateAgentSheet: View {
                 if store.isInitialLoading {
                     loadingSkeletonRows
                 } else {
-                    VStack(spacing: 0) {
-                        computerRow(store)
+                    computerRow(store)
 
-                        if case .computer = store.target {
+                    if case .computer = store.target {
+                        RowDivider(inset: 14)
+                        runtimeRow(store)
+
+                        if !store.isFormSupported {
                             RowDivider(inset: 14)
-                            runtimeRow(store)
-
-                            if !store.isFormSupported {
+                            unsupportedRuntimeRow
+                        } else if store.isLoadingRuntimeOptions || store.isLoadingForm {
+                            RowDivider(inset: 14)
+                            skeletonRow(labelWidth: 64, valueWidth: 120)
+                        } else {
+                            ForEach(store.basicFieldKeys, id: \.self) { fieldKey in
                                 RowDivider(inset: 14)
-                                unsupportedRuntimeRow
-                            } else if store.isLoadingRuntimeOptions || store.isLoadingForm {
-                                RowDivider(inset: 14)
-                                skeletonRow(labelWidth: 64, valueWidth: 120)
-                            } else {
-                                ForEach(store.basicFieldKeys, id: \.self) { fieldKey in
-                                    RowDivider(inset: 14)
-                                    runtimeFieldRow(store, fieldKey: fieldKey)
-                                }
+                                runtimeFieldRow(store, fieldKey: fieldKey)
                             }
-                        } else if case .cloud = store.target {
-                            RowDivider(inset: 14)
-                            hostedModelRow(store)
                         }
+                    } else if case .cloud = store.target {
+                        RowDivider(inset: 14)
+                        hostedModelRow(store)
                     }
                 }
             }
@@ -438,6 +436,11 @@ struct CreateAgentSheet: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(RowButtonStyle())
+            .transformEnvironment(\.raftCardRowEdges) { edges in
+                if needsSignIn {
+                    edges = RaftCardRowEdges(top: false, bottom: false)
+                }
+            }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: "\(L10n.t("ios_agent_info_runtime", "Runtime")), \(runtimeName)"))
             .accessibilityAddTraits(.isButton)
@@ -537,34 +540,32 @@ struct CreateAgentSheet: View {
 
     private func advancedSection(_ store: CreateAgentStore) -> some View {
         RaftGroupCard {
-            VStack(spacing: 0) {
-                Button {
-                    withAnimation(.snappy(duration: 0.22)) {
-                        store.advancedExpanded.toggle()
-                    }
-                } label: {
-                    HStack {
-                        Text(verbatim: L10n.t("ios_agent_create_advanced", "Advanced"))
-                            .raftFont(.grotesk(RaftFont.semibold, 15, relativeTo: .body))
-                            .foregroundStyle(Color.raftTextPrimary)
-                        Spacer(minLength: 8)
-                        Image(systemName: store.advancedExpanded ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Color.raftTextTertiary)
-                            .accessibilityHidden(true)
-                    }
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 48)
-                    .contentShape(Rectangle())
+            Button {
+                withAnimation(.snappy(duration: 0.22)) {
+                    store.advancedExpanded.toggle()
                 }
-                .buttonStyle(RowButtonStyle())
-                .accessibilityIdentifier("create-agent-advanced-toggle")
+            } label: {
+                HStack {
+                    Text(verbatim: L10n.t("ios_agent_create_advanced", "Advanced"))
+                        .raftFont(.grotesk(RaftFont.semibold, 15, relativeTo: .body))
+                        .foregroundStyle(Color.raftTextPrimary)
+                    Spacer(minLength: 8)
+                    Image(systemName: store.advancedExpanded ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.raftTextTertiary)
+                        .accessibilityHidden(true)
+                }
+                .padding(.horizontal, 14)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(RowButtonStyle())
+            .accessibilityIdentifier("create-agent-advanced-toggle")
 
-                if store.advancedExpanded {
-                    ForEach(store.advancedFieldKeys, id: \.self) { fieldKey in
-                        RowDivider(inset: 14)
-                        runtimeFieldRow(store, fieldKey: fieldKey)
-                    }
+            if store.advancedExpanded {
+                ForEach(store.advancedFieldKeys, id: \.self) { fieldKey in
+                    RowDivider(inset: 14)
+                    runtimeFieldRow(store, fieldKey: fieldKey)
                 }
             }
         }
@@ -581,11 +582,17 @@ struct CreateAgentSheet: View {
             let label = loc?.label ?? prop?.title ?? fieldKey
             let required = RuntimeFormEngine.isRequired(fieldKey: fieldKey, definition: def, values: store.formValues)
             let error = store.fieldErrors[fieldKey]
+            let hasFooter = !(loc?.hint?.isEmpty ?? true) || error != nil
 
             VStack(alignment: .leading, spacing: 0) {
                 switch kind {
                 case .select(let sourceId), .dependentSelect(let sourceId, _):
                     optionFieldView(store, fieldKey: fieldKey, sourceId: sourceId, label: label, placeholder: loc?.placeholder)
+                        .transformEnvironment(\.raftCardRowEdges) { edges in
+                            if hasFooter {
+                                edges = RaftCardRowEdges(top: false, bottom: false)
+                            }
+                        }
 
                 case .secretString:
                     secretFieldView(store, fieldKey: fieldKey, label: label, placeholder: loc?.placeholder, required: required)

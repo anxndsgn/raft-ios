@@ -332,4 +332,204 @@ struct ComputersStoreTests {
         let rateLimited = APIError.http(status: 429, body: ServerErrorBody.parse(Data(#"{"code":"rate_limited"}"#.utf8)), traceId: nil)
         #expect(ComputersStore.actionErrorToast(error: rateLimited, action: "update", machineName: "Mac Mini", ownerName: nil) == "Too many requests. Try again in a minute.")
     }
+
+    @Test func applyLoadedAndUpgradeRequestRecognizeDoneAndSucceededLate() {
+        let store = makeStore()
+        let pending = ComputerUpgradeRequest(id: "req-1", targetVersion: "1.25.19", state: "pending", phase: "installing")
+        store.applyLoaded(ComputersListResponse(machines: [
+            ComputerMachine(id: "m-1", name: "Studio", status: "online", computerVersion: "1.25.18", upgradeRequest: pending),
+            ComputerMachine(id: "m-2", name: "Mini", status: "online", computerVersion: "1.25.18", upgradeRequest: pending)
+        ]))
+
+        // applyLoaded transition: pending -> done
+        let done = ComputerUpgradeRequest(id: "req-1", targetVersion: "1.25.19", state: "done")
+        store.applyLoaded(ComputersListResponse(machines: [
+            ComputerMachine(id: "m-1", name: "Studio", status: "online", computerVersion: "1.25.19", upgradeRequest: done),
+            ComputerMachine(id: "m-2", name: "Mini", status: "online", computerVersion: "1.25.18", upgradeRequest: pending)
+        ]))
+        #expect(store.recentlyUpdated["m-1"] == "1.25.19")
+        #expect(store.recentlyUpdated["m-2"] == nil)
+
+        // applyUpgradeRequest transition: pending -> succeeded_late
+        let late = ComputerUpgradeRequest(id: "req-1", targetVersion: "1.25.19", state: "succeeded_late")
+        store.applyUpgradeRequest(machineId: "m-2", request: late)
+        #expect(store.recentlyUpdated["m-2"] == "1.25.19")
+    }
+}
+
+struct ComputerUpgradeOutcomeTests {
+    @Test func upgradeRequestOutcomeClassification() {
+        for state in ["done", "DONE", "succeeded_late", "Succeeded_Late", "succeeded", "completed", "applied"] {
+            let req = ComputerUpgradeRequest(id: "1", targetVersion: "1.25.19", state: state)
+            #expect(req.isSucceeded == true, "Expected \(state) to be succeeded")
+            #expect(req.isFailed == false, "Expected \(state) not to be failed")
+            #expect(req.isPending == false)
+        }
+
+        for state in ["failed", "FAILED", "no_response", "No_Response", "timed_out", "TIMED_OUT"] {
+            let req = ComputerUpgradeRequest(id: "2", targetVersion: "1.25.19", state: state)
+            #expect(req.isFailed == true, "Expected \(state) to be failed")
+            #expect(req.isSucceeded == false)
+            #expect(req.isPending == false)
+        }
+
+        for state in ["pending", "", "cancelled", "canceled", "unknown_future_state"] {
+            let req = ComputerUpgradeRequest(id: "3", targetVersion: "1.25.19", state: state)
+            #expect(req.isFailed == false, "Expected \(state) not to be failed")
+            #expect(req.isSucceeded == false, "Expected \(state) not to be succeeded")
+        }
+    }
+
+    @Test func semverAndIsOutcomeStillTrue() {
+        let failed = ComputerUpgradeRequest(id: "1", targetVersion: "1.25.19", state: "failed")
+        #expect(failed.isOutcomeStillTrue(currentVersion: "1.25.18") == true)
+        #expect(failed.isOutcomeStillTrue(currentVersion: "v1.25.18") == true)
+        #expect(failed.isOutcomeStillTrue(currentVersion: "V1.25.18+build.42") == true)
+        #expect(failed.isOutcomeStillTrue(currentVersion: "1.25.19") == false)
+        #expect(failed.isOutcomeStillTrue(currentVersion: "v1.25.19") == false)
+        #expect(failed.isOutcomeStillTrue(currentVersion: "1.25.20") == false)
+        #expect(failed.isOutcomeStillTrue(currentVersion: nil) == false)
+        #expect(failed.isOutcomeStillTrue(currentVersion: "") == false)
+        #expect(failed.isOutcomeStillTrue(currentVersion: "not-a-semver") == false)
+
+        // Target with v prefix and build metadata
+        let vTarget = ComputerUpgradeRequest(id: "2", targetVersion: "v1.25.19+sha.abc", state: "no_response")
+        #expect(vTarget.isOutcomeStillTrue(currentVersion: "1.25.18") == true)
+        #expect(vTarget.isOutcomeStillTrue(currentVersion: "1.25.19") == false)
+
+        // Invalid target
+        let badTarget = ComputerUpgradeRequest(id: "3", targetVersion: "1.25", state: "failed")
+        #expect(badTarget.isOutcomeStillTrue(currentVersion: "1.24.0") == false)
+
+        // Prerelease ordering: prerelease < release, numeric < lexical, numeric compared as integers
+        let releaseTarget = ComputerUpgradeRequest(id: "4", targetVersion: "1.25.19", state: "timed_out")
+        #expect(releaseTarget.isOutcomeStillTrue(currentVersion: "1.25.19-rc.1") == true)
+
+        let preTarget = ComputerUpgradeRequest(id: "5", targetVersion: "1.25.19-rc.10", state: "failed")
+        #expect(preTarget.isOutcomeStillTrue(currentVersion: "1.25.19-rc.2") == true)
+        #expect(preTarget.isOutcomeStillTrue(currentVersion: "1.25.19-beta.1") == true)
+        #expect(preTarget.isOutcomeStillTrue(currentVersion: "1.25.19-rc.10") == false)
+        #expect(preTarget.isOutcomeStillTrue(currentVersion: "1.25.19") == false)
+
+        #expect(ComputerSemver.compare("1.0.0-1", "1.0.0-alpha") == -1)
+        #expect(ComputerSemver.compare("1.0.0-alpha", "1.0.0-alpha.1") == -1)
+        #expect(ComputerSemver.compare("1.0.0-alpha.1", "1.0.0-alpha.beta") == -1)
+
+        // Non-failed states always return false even when current < target
+        let doneReq = ComputerUpgradeRequest(id: "6", targetVersion: "1.25.19", state: "done")
+        #expect(doneReq.isOutcomeStillTrue(currentVersion: "1.25.18") == false)
+        let pendingReq = ComputerUpgradeRequest(id: "7", targetVersion: "1.25.19", state: "pending")
+        #expect(pendingReq.isOutcomeStillTrue(currentVersion: "1.25.18") == false)
+    }
+
+    @Test func shouldShowFailureBannerGating() {
+        let activeFailure = ComputerUpgradeRequest(id: "1", targetVersion: "1.25.19", state: "failed")
+        let staleFailure = ComputerUpgradeRequest(id: "2", targetVersion: "1.25.18", state: "failed")
+        let doneReq = ComputerUpgradeRequest(id: "3", targetVersion: "1.25.19", state: "done")
+        let lateReq = ComputerUpgradeRequest(id: "4", targetVersion: "1.25.19", state: "succeeded_late")
+
+        func machine(version: String?, req: ComputerUpgradeRequest?) -> ComputerMachine {
+            ComputerMachine(id: "m-1", name: "Mac Studio", status: "online", computerVersion: version, upgradeRequest: req)
+        }
+
+        // Done / succeeded_late never show failure banner
+        #expect(!ComputerUpdateEligibility.shouldShowFailureBanner(
+            machine: machine(version: "1.25.18", req: doneReq),
+            eligibility: .oneClick(targetVersion: "1.25.19"),
+            canControl: true
+        ))
+        #expect(!ComputerUpdateEligibility.shouldShowFailureBanner(
+            machine: machine(version: "1.25.18", req: lateReq),
+            eligibility: .oneClick(targetVersion: "1.25.19"),
+            canControl: true
+        ))
+
+        // Hidden for .upToDate, .managedByDesktop, .upgrading
+        #expect(!ComputerUpdateEligibility.shouldShowFailureBanner(
+            machine: machine(version: "1.25.18", req: activeFailure),
+            eligibility: .upToDate,
+            canControl: true
+        ))
+        #expect(!ComputerUpdateEligibility.shouldShowFailureBanner(
+            machine: machine(version: "1.25.18", req: activeFailure),
+            eligibility: .managedByDesktop,
+            canControl: true
+        ))
+        #expect(!ComputerUpdateEligibility.shouldShowFailureBanner(
+            machine: machine(version: "1.25.18", req: activeFailure),
+            eligibility: .upgrading(targetVersion: "1.25.19"),
+            canControl: true
+        ))
+
+        // Hidden when currentVersion >= failed targetVersion (stale)
+        #expect(!ComputerUpdateEligibility.shouldShowFailureBanner(
+            machine: machine(version: "1.25.19", req: activeFailure),
+            eligibility: .oneClick(targetVersion: "1.25.20"),
+            canControl: true
+        ))
+        #expect(!ComputerUpdateEligibility.shouldShowFailureBanner(
+            machine: machine(version: "1.25.19", req: staleFailure),
+            eligibility: .manualUpgrade(targetVersion: "1.25.20"),
+            canControl: true
+        ))
+
+        // Hidden when canControl == false
+        #expect(!ComputerUpdateEligibility.shouldShowFailureBanner(
+            machine: machine(version: "1.25.18", req: activeFailure),
+            eligibility: .oneClick(targetVersion: "1.25.19"),
+            canControl: false
+        ))
+
+        // Shown for active failure + eligible update states + canControl == true
+        for eligibility in [
+            ComputerUpdateEligibility.oneClick(targetVersion: "1.25.19"),
+            .manualUpgrade(targetVersion: "1.25.19"),
+            .systemService(targetVersion: "1.25.19"),
+            .reinstall
+        ] {
+            #expect(ComputerUpdateEligibility.shouldShowFailureBanner(
+                machine: machine(version: "1.25.18", req: activeFailure),
+                eligibility: eligibility,
+                canControl: true
+            ))
+        }
+    }
+
+    @Test func inlineCodeSegmentsParser() {
+        let english = InlineCodeText.segments(
+            "Still on v1.25.18. On my_mac_studio, run `raft-computer status` to check, then tap Update to try again."
+        )
+        #expect(english.count == 3)
+        #expect(english[0].text == "Still on v1.25.18. On my_mac_studio, run ")
+        #expect(english[0].isCode == false)
+        #expect(english[1].text == "raft-computer status")
+        #expect(english[1].isCode == true)
+        #expect(english[2].text == " to check, then tap Update to try again.")
+        #expect(english[2].isCode == false)
+
+        let chinese = InlineCodeText.segments(
+            "当前仍是 v1.25.18。请在 my_mac_studio 上运行 `raft-computer status` 查看，然后点“更新”重试。"
+        )
+        #expect(chinese.count == 3)
+        #expect(chinese[0].text == "当前仍是 v1.25.18。请在 my_mac_studio 上运行 ")
+        #expect(chinese[0].isCode == false)
+        #expect(chinese[1].text == "raft-computer status")
+        #expect(chinese[1].isCode == true)
+        #expect(chinese[2].text == " 查看，然后点“更新”重试。")
+        #expect(chinese[2].isCode == false)
+
+        let unmatched = InlineCodeText.segments("Run `raft-computer status without closing")
+        #expect(unmatched.count == 1)
+        #expect(unmatched[0].text == "Run `raft-computer status without closing")
+        #expect(unmatched[0].isCode == false)
+
+        let emptyTicks = InlineCodeText.segments("Keep `` literal and `ok` code")
+        #expect(emptyTicks.count == 3)
+        #expect(emptyTicks[0].text == "Keep `` literal and ")
+        #expect(emptyTicks[0].isCode == false)
+        #expect(emptyTicks[1].text == "ok")
+        #expect(emptyTicks[1].isCode == true)
+        #expect(emptyTicks[2].text == " code")
+        #expect(emptyTicks[2].isCode == false)
+    }
 }

@@ -192,7 +192,7 @@ struct ComputerDetailView: View {
         } else if let updatedVersion = store.recentlyUpdated[machine.id] {
             ComputerUpdatedBanner(version: updatedVersion)
                 .padding(.top, 16)
-        } else if canControl, let req = machine.upgradeRequest, req.isFailed {
+        } else if ComputerUpdateEligibility.shouldShowFailureBanner(machine: machine, eligibility: eligibility, canControl: canControl) {
             ComputerUpgradeFailedCard(
                 machine: machine,
                 openWeb: { webURL = model.computerWebURL(machine.id) }
@@ -578,14 +578,12 @@ private struct ComputerUpgradeFailedCard: View {
                     .raftFont(.grotesk(RaftFont.semibold, 15, relativeTo: .subheadline))
                     .foregroundStyle(Color.raftTextPrimary)
             }
-            Text(verbatim: L10n.f(
+            InlineCodeText(text: L10n.f(
                 "ios_computer_update_failed_body",
                 "Still on v%1$@. On %2$@, run `raft-computer status` to check, then tap Update to try again.",
                 ComputerFormat.bareVersion(machine.displayVersion ?? "—"),
                 machine.visibleName
             ))
-            .raftFont(.footnote)
-            .foregroundStyle(Color.raftTextSecondary)
 
             Button(action: openWeb) {
                 HStack(spacing: 4) {

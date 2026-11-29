@@ -344,6 +344,81 @@ private struct ComputerControlConfirmations: ViewModifier {
     }
 }
 
+// MARK: Inline backtick-code text
+
+/// Renders text with paired `` `...` `` spans styled as inline code chips (`ChipAttribute.code`),
+/// without running full Markdown parsing so underscores/asterisks in names stay untouched.
+struct InlineCodeText: View {
+    let text: String
+    @Environment(\.colorScheme) private var scheme
+
+    private static let thinSpace = "\u{2009}"
+
+    static func segments(_ text: String) -> [(text: String, isCode: Bool)] {
+        var result: [(text: String, isCode: Bool)] = []
+        var plainStart = text.startIndex
+        var cursor = text.startIndex
+
+        func appendPlain(_ slice: Substring) {
+            guard !slice.isEmpty else { return }
+            if let last = result.last, !last.isCode {
+                result[result.count - 1].text += slice
+            } else {
+                result.append((String(slice), false))
+            }
+        }
+
+        while cursor < text.endIndex {
+            guard let open = text[cursor...].firstIndex(of: "`") else {
+                appendPlain(text[plainStart...])
+                return result
+            }
+            let afterOpen = text.index(after: open)
+            guard afterOpen < text.endIndex,
+                  let close = text[afterOpen...].firstIndex(of: "`") else {
+                appendPlain(text[plainStart...])
+                return result
+            }
+            if close == afterOpen {
+                cursor = text.index(after: close)
+                continue
+            }
+            appendPlain(text[plainStart..<open])
+            result.append((String(text[afterOpen..<close]), true))
+            cursor = text.index(after: close)
+            plainStart = cursor
+        }
+        appendPlain(text[plainStart...])
+        return result
+    }
+
+    var body: some View {
+        composedText
+            .raftFont(.footnote)
+            .foregroundStyle(Color.raftTextSecondary)
+            .textRenderer(ChipTextRenderer(dark: scheme == .dark))
+    }
+
+    private var composedText: Text {
+        let parts = Self.segments(text)
+        var chipId = 0
+        var output = Text(verbatim: "")
+        for part in parts {
+            if part.isCode {
+                let piece = Self.thinSpace + part.text + Self.thinSpace
+                output = output + Text(verbatim: piece)
+                    .font(.custom(RaftFont.mono, size: 12, relativeTo: .footnote))
+                    .foregroundStyle(Color.raftTextPrimary)
+                    .customAttribute(ChipAttribute(kind: .code, id: chipId))
+                chipId += 1
+            } else {
+                output = output + Text(verbatim: part.text)
+            }
+        }
+        return output
+    }
+}
+
 // MARK: Shared refresh-error banner (112c)
 
 struct ComputerRefreshErrorBanner: View {
