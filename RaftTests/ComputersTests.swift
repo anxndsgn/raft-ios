@@ -531,5 +531,11 @@ struct ComputerUpgradeOutcomeTests {
         #expect(emptyTicks[1].isCode == true)
         #expect(emptyTicks[2].text == " code")
         #expect(emptyTicks[2].isCode == false)
+
+        let shortCmd = InlineCodeText.nonBreakingCodeSpan("raft-computer status")
+        #expect(shortCmd == "raft\u{2060}-\u{2060}computer\u{00A0}status")
+
+        let longCmd = String(repeating: "a-b ", count: 12)
+        #expect(InlineCodeText.nonBreakingCodeSpan(longCmd) == longCmd)
     }
 }

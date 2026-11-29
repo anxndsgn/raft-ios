@@ -353,6 +353,17 @@ struct InlineCodeText: View {
     @Environment(\.colorScheme) private var scheme
 
     private static let thinSpace = "\u{2009}"
+    private static let wordJoiner = "\u{2060}"
+    private static let nonBreakingSpace = "\u{00A0}"
+
+    /// Prevents short inline commands (such as `raft-computer status`) from splitting across lines
+    /// at hyphens or spaces while preserving the exact monospace ASCII hyphen glyph.
+    static func nonBreakingCodeSpan(_ code: String) -> String {
+        guard code.count <= 32 else { return code }
+        return code
+            .replacingOccurrences(of: " ", with: nonBreakingSpace)
+            .replacingOccurrences(of: "-", with: "\(wordJoiner)-\(wordJoiner)")
+    }
 
     static func segments(_ text: String) -> [(text: String, isCode: Bool)] {
         var result: [(text: String, isCode: Bool)] = []
@@ -405,7 +416,8 @@ struct InlineCodeText: View {
         var output = Text(verbatim: "")
         for part in parts {
             if part.isCode {
-                let piece = Self.thinSpace + part.text + Self.thinSpace
+                let inner = Self.nonBreakingCodeSpan(part.text)
+                let piece = Self.thinSpace + Self.wordJoiner + inner + Self.wordJoiner + Self.thinSpace
                 output = output + Text(verbatim: piece)
                     .font(.custom(RaftFont.mono, size: 12, relativeTo: .footnote))
                     .foregroundStyle(Color.raftTextPrimary)
