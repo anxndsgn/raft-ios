@@ -514,4 +514,145 @@ struct DMActivitySessionTests {
         #expect(workspace.directory.presence(forAgent: "a-cindy") == .online)
         #expect(workspace.directory.persona(type: "agent", id: "a-cindy", name: "Cindy").presence == .online)
     }
+
+    // MARK: - Status-Only Filtering & Run Boundaries
+
+    @Test func excludesStatusOnlyEventsFromTimelineAndReplacesFallbackImmediately() {
+        let clock = TestClock()
+        let tracker = makeTracker(clock: clock)
+
+        // Start run with status-only events: capsule shows Working… fallback, timeline stays empty.
+        tracker.receive(makeEvent(activity: "working", detail: "Message received", detailKind: "model_request_started", serverSeq: 1))
+        #expect(tracker.phase == .working)
+        #expect(tracker.steps.isEmpty)
+        #expect(tracker.displayedStep == nil)
+        #expect(!tracker.canExpand)
+
+        clock.advance(by: 0.1)
+        tracker.receive(makeEvent(activity: "working", detail: nil, detailKind: "model_response_started", serverSeq: 2))
+        tracker.receive(makeEvent(activity: "working", detail: "Working", serverSeq: 3))
+        tracker.receive(makeEvent(activity: "working", detail: "Done", serverSeq: 4))
+        #expect(tracker.steps.isEmpty)
+        #expect(tracker.displayedStep == nil)
+
+        // First real action arrives immediately (<650ms) and replaces fallback without pushing Working/Done into steps.
+        clock.advance(by: 0.1)
+        tracker.receive(makeEvent(activity: "thinking", detail: nil, detailKind: "thinking_started", serverSeq: 5))
+        #expect(tracker.steps.map(\.key) == ["thinking"])
+        #expect(tracker.displayedStep?.key == "thinking")
+        #expect(tracker.canExpand)
+
+        // Mid-run status noise and transient end markers do not enter timeline or overwrite current step.
+        clock.advance(by: 1.0)
+        tracker.receive(makeEvent(activity: "working", detail: nil, detailKind: "thinking_end", serverSeq: 6))
+        tracker.receive(makeEvent(activity: "working", detail: nil, detailKind: "model_response_started", serverSeq: 7))
+        tracker.receive(makeEvent(activity: "working", detail: "Working…", serverSeq: 8))
+        tracker.receive(makeEvent(activity: "working", detail: "Done", serverSeq: 9))
+        tracker.receive(makeEvent(activity: "working", detail: "工作中", serverSeq: 10))
+        tracker.receive(makeEvent(activity: "working", detail: "已完成", serverSeq: 11))
+        #expect(tracker.steps.map(\.key) == ["thinking"])
+        #expect(tracker.totalStepCount == 1)
+
+        // Real tool step arrives; subsequent status noise + repeated same tool merges cleanly into 1 step.
+        clock.advance(by: 1.0)
+        tracker.receive(makeEvent(activity: "working", detail: "Running command…", detailKind: "running_command", serverSeq: 12))
+        clock.advance(by: 0.8)
+        tracker.receive(makeEvent(activity: "working", detail: "Tool finished", detailKind: "tool_end", serverSeq: 13))
+        tracker.receive(makeEvent(activity: "working", detail: nil, detailKind: "model_response_started", serverSeq: 14))
+        clock.advance(by: 0.8)
+        tracker.receive(makeEvent(activity: "working", detail: "Running command…", detailKind: "running_command", serverSeq: 15))
+        #expect(tracker.steps.map(\.key) == ["running_command", "thinking"])
+        #expect(tracker.totalStepCount == 2)
+
+        // Expand and finish -> top step is the last real action ("running_command"), never "Done".
+        tracker.expand()
+        clock.advance(by: 1.0)
+        tracker.receive(makeEvent(activity: "working", detail: nil, detailKind: "model_response_started", serverSeq: 16))
+        tracker.receive(makeEvent(activity: "online", serverSeq: 17))
+        #expect(tracker.phase == .doneOpen)
+        #expect(tracker.isExpanded)
+        #expect(tracker.steps.map(\.key) == ["running_command", "thinking"])
+        #expect(tracker.totalStepCount == 2)
+    }
+
+    @Test func truncatesPreviousRunOnNewRunSignalOrUserSendDuringIdleFallback() async {
+        let clock = TestClock()
+        let tracker = makeTracker(clock: clock)
+
+        // Previous run completes while collapsed (enters 400ms idle fallback).
+        tracker.receive(makeEvent(activity: "working", detail: "Sending message…", serverSeq: 1))
+        clock.advance(by: 1.0)
+        tracker.receive(makeEvent(activity: "online", serverSeq: 2))
+        await clock.waitForPending(1)
+
+        // New run starts within 400ms via model_request_started -> previous run's Sending message is cleared.
+        clock.advance(by: 0.15)
+        tracker.receive(makeEvent(activity: "working", detail: "Message received", detailKind: "model_request_started", serverSeq: 3))
+        #expect(tracker.phase == .working)
+        #expect(tracker.steps.isEmpty)
+        #expect(tracker.totalStepCount == 0)
+
+        clock.advance(by: 0.2)
+        tracker.receive(makeEvent(activity: "working", detail: "Reading file…", serverSeq: 4))
+        #expect(tracker.steps.map(\.key) == ["reading_file"])
+        #expect(tracker.totalStepCount == 1)
+
+        // Another run completes while collapsed; user sends a new message within 400ms -> resets immediately.
+        clock.advance(by: 1.0)
+        tracker.receive(makeEvent(activity: "online", serverSeq: 5))
+        await clock.waitForPending(1)
+        tracker.noteUserSentMessage()
+        #expect(tracker.phase == .idle)
+        #expect(tracker.steps.isEmpty)
+        #expect(tracker.totalStepCount == 0)
+    }
+
+    @Test func clearsStaleWorkingRunWhenReappearingAsOnlineAndSeedsStatusOnlyCleanly() throws {
+        let clock = TestClock()
+        let tracker = makeTracker(clock: clock)
+
+        // Mid-run seeding with empty working detail keeps steps empty (no fake Working/Done row).
+        let json = """
+        {
+          "id": "agent-1",
+          "name": "cindy",
+          "displayName": "Cindy",
+          "activity": "working",
+          "activityDetail": "",
+          "activityDetailKind": "model_response_started"
+        }
+        """
+        let agent = try RaftJSON.decode(AgentProfile.self, from: Data(json.utf8))
+        tracker.seedIfNeeded(agent: agent, state: .working)
+        #expect(tracker.phase == .working)
+        #expect(tracker.steps.isEmpty)
+        #expect(!tracker.canExpand)
+
+        // Real step arrives, then user leaves DM and returns after agent finished.
+        tracker.receive(makeEvent(activity: "working", detail: "Running command…", serverSeq: 1))
+        #expect(tracker.steps.map(\.key) == ["running_command"])
+
+        tracker.syncStateOnAppear(.online)
+        #expect(tracker.phase == .idle)
+        #expect(tracker.steps.isEmpty)
+    }
+
+    @Test func revertsPendingTransientStepWhenReturningToCurrentActionWithinDwellWindow() async {
+        let clock = TestClock()
+        let tracker = makeTracker(clock: clock)
+
+        tracker.receive(makeEvent(detail: "Reading file…", serverSeq: 1))
+        clock.advance(by: 0.15)
+        tracker.receive(makeEvent(detail: "Searching code…", serverSeq: 2))
+        await clock.waitForPending(1)
+
+        // Immediately reverts back to Reading file before 650ms expires -> drops Searching code.
+        clock.advance(by: 0.15)
+        tracker.receive(makeEvent(detail: "Reading file…", serverSeq: 3))
+        clock.advance(by: 0.5)
+        await clock.resumeNext()
+
+        #expect(tracker.steps.map(\.key) == ["reading_file"])
+        #expect(tracker.totalStepCount == 1)
+    }
 }

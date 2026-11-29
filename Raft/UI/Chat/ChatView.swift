@@ -1115,6 +1115,10 @@ struct ChatView: View {
         }
 
         if !appliedPreview {
+            if let agent = workspace.directory.agent(peerId) ?? workspace.agents.agent(peerId) {
+                let state = AgentState.derive(agent, machineOnline: workspace.directory.machineIsOnline(for: agent))
+                tracker.syncStateOnAppear(state)
+            }
             seedDMActivityIfNeeded()
             tracker.setGuestTyping(store.typingAgentIds.contains(peerId))
         }
@@ -2282,6 +2286,7 @@ struct ChatView: View {
             return
         }
         let files = draft.localAttachments()
+        dmActivity?.noteUserSentMessage()
         sendTick += 1
         // The row shows on the tap, marked as sending; uploads and the request follow. One S
         // transaction (send-flow b6 #5): the composer collapses, its tray goes at once, the row

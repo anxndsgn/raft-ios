@@ -56,18 +56,119 @@ struct DMActivityPresentation: Sendable, Equatable {
     var activeLabel: String
     var completedLabel: String
     var symbol: String
+    /// `true` for generic lifecycle / status-only payloads ("Working…", "Done", "Message received",
+    /// empty `working`, `model_response_started`, etc.). Status-only events may show the fallback
+    /// "Working…" text on the capsule before the first concrete action arrives, but must NEVER be
+    /// appended to the timeline `steps` or overwrite an active concrete step.
+    var isStatusOnly: Bool = false
 }
 
 enum DMActivityMapper {
-    /// Returns `true` for transient `tool_end` / `Tool finished` events that must be ignored.
+    private static let transientEndDetailKinds: Set<String> = [
+        "tool_end",
+        "tool_finished",
+        "thinking_end",
+        "compaction_finished",
+        "review_finished",
+    ]
+
+    private static let transientEndPhrases: Set<String> = [
+        "tool finished",
+        "thinking finished",
+        "工具完成",
+    ]
+
+    private static let newRunDetailKinds: Set<String> = [
+        "model_request_started",
+        "message_received",
+    ]
+
+    private static let newRunPhrases: Set<String> = [
+        "message received",
+        "已收到消息",
+    ]
+
+    private static let statusOnlyDetailKinds: Set<String> = [
+        "model_request_started",
+        "message_received",
+        "model_response_started",
+        "response_started",
+        "response_completed",
+        "freshness_hold",
+        "runtime_progress",
+        "turn_started",
+        "turn_end",
+        "turn_finished",
+        "turn_completed",
+        "working",
+        "busy",
+        "idle",
+        "online",
+        "done",
+        "completed",
+        "finished",
+        "ready",
+        "status",
+    ]
+
+    private static let statusOnlyPhrases: Set<String> = [
+        "working",
+        "busy",
+        "running",
+        "processing",
+        "active",
+        "online",
+        "idle",
+        "done",
+        "finished",
+        "completed",
+        "complete",
+        "ready",
+        "message received",
+        "responding",
+        "in progress",
+        "tool finished",
+        "thinking finished",
+        "工作中",
+        "处理中",
+        "已完成",
+        "完成",
+        "处理完成",
+        "在线",
+        "空闲",
+        "已收到消息",
+        "回复中",
+        "进行中",
+        "工具完成",
+    ]
+
+    /// Returns `true` for transient end markers (`tool_end`, `thinking_end`, `Tool finished`, etc.)
+    /// that must be ignored without altering the active step or timeline.
     static func isTransientToolEnd(detail: String?, detailKind: String?) -> Bool {
         if let kind = detailKind?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
-           kind == "tool_end" {
+           transientEndDetailKinds.contains(kind) {
             return true
         }
-        if let clean = detail?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
-           clean == "tool finished" {
+        if let raw = detail?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+            let clean = stripTrailingEllipsis(raw)
+            if transientEndPhrases.contains(raw) || transientEndPhrases.contains(clean) {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// Returns `true` for turn/message-received signals (`model_request_started`, `message_received`).
+    static func isNewRunSignal(detail: String?, detailKind: String?) -> Bool {
+        if let kind = detailKind?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+           newRunDetailKinds.contains(kind) {
             return true
+        }
+        if let raw = detail?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+            let clean = stripTrailingEllipsis(raw)
+            if newRunPhrases.contains(clean) {
+                return true
+            }
         }
         return false
     }
@@ -126,6 +227,12 @@ enum DMActivityMapper {
         // Priority 2: Known server `detail` phrases from §6
         if !trimmedDetail.isEmpty {
             let cleanPhrase = stripTrailingEllipsis(lowerDetail)
+
+            // Status/lifecycle words must never become timeline action steps.
+            if statusOnlyPhrases.contains(cleanPhrase) {
+                return workingFallbackPresentation()
+            }
+
             switch cleanPhrase {
             case "thinking":
                 return thinkingPresentation()
@@ -329,9 +436,9 @@ enum DMActivityMapper {
                 }
             }
 
-            // Transient non-action phrasing from model_request_started ("Message received")
-            if normKind == "model_request_started" || normKind == "message_received" || cleanPhrase == "message received" {
-                return normActivity == "thinking" ? thinkingPresentation() : workingFallbackPresentation()
+            // Transient non-action phrasing from status/lifecycle detailKinds
+            if statusOnlyDetailKinds.contains(normKind), normKind != "runtime_progress" {
+                return workingFallbackPresentation()
             }
 
             // Other custom detail phrase (e.g. external agent reporting custom text)
@@ -345,6 +452,9 @@ enum DMActivityMapper {
         }
 
         // Priority 3: Activity-level & detailKind fallbacks when `detail` is empty
+        if statusOnlyDetailKinds.contains(normKind) {
+            return workingFallbackPresentation()
+        }
         if normKind == "running_command" {
             return DMActivityPresentation(
                 key: "running_command",
@@ -388,8 +498,9 @@ enum DMActivityMapper {
         DMActivityPresentation(
             key: "working",
             activeLabel: L10n.t("ios_dm_activity_working_active", "Working…"),
-            completedLabel: L10n.t("ios_dm_activity_working_done", "Done"),
-            symbol: "sparkles"
+            completedLabel: L10n.t("ios_dm_activity_working_active", "Working…"),
+            symbol: "sparkles",
+            isStatusOnly: true
         )
     }
 
@@ -543,19 +654,26 @@ final class DMActivityTracker {
                 detail: agent.activityDetail,
                 detailKind: agent.activityDetailKind
             )
-            let started = agent.activityUpdatedAt.flatMap { RaftDate.parse($0) } ?? current
-            let step = DMActivityStep(
-                key: presentation.key,
-                activeLabel: presentation.activeLabel,
-                completedLabel: presentation.completedLabel,
-                symbol: presentation.symbol,
-                startedAt: started
-            )
             phase = .working
-            steps = [step]
-            totalStepCount = 1
-            displayedStep = step
-            lastDisplayedAt = current
+            if presentation.isStatusOnly {
+                steps = []
+                totalStepCount = 0
+                displayedStep = nil
+                lastDisplayedAt = nil
+            } else {
+                let started = agent.activityUpdatedAt.flatMap { RaftDate.parse($0) } ?? current
+                let step = DMActivityStep(
+                    key: presentation.key,
+                    activeLabel: presentation.activeLabel,
+                    completedLabel: presentation.completedLabel,
+                    symbol: presentation.symbol,
+                    startedAt: started
+                )
+                steps = [step]
+                totalStepCount = 1
+                displayedStep = step
+                lastDisplayedAt = current
+            }
         case .error:
             seededInitialState = true
             let presentation = DMActivityMapper.resolve(activity: "error", detail: nil, detailKind: nil)
@@ -578,6 +696,31 @@ final class DMActivityTracker {
         }
     }
 
+    /// Reconciles local state when re-entering an Agent DM after detaching (e.g. if the
+    /// previous run finished while the user was away so stale steps never bleed into the next run).
+    func syncStateOnAppear(_ state: AgentState) {
+        switch state {
+        case .online, .stopped, .computerOffline, .offline, .removed:
+            if phase == .working || phase == .error {
+                stop()
+                isExpanded = false
+                resetToIdle()
+            }
+        case .working, .thinking, .error:
+            break
+        }
+    }
+
+    /// Marks the boundary of a new user prompt in this Agent DM so any completed, errored, or
+    /// pending-idle run is cleared immediately and never bleeds into the new run's timeline.
+    func noteUserSentMessage() {
+        if phase == .doneOpen || phase == .error || idleFallbackTask != nil {
+            stop()
+            isExpanded = false
+            resetToIdle()
+        }
+    }
+
     /// Updates typing fallback for guests (who do not receive `agent:activity` from the server,
     /// only `agent:typing` in the DM room). Never expands a card.
     func setGuestTyping(_ isTyping: Bool) {
@@ -586,20 +729,11 @@ final class DMActivityTracker {
             idleFallbackTask?.cancel()
             idleFallbackTask = nil
             if phase == .idle {
-                let presentation = DMActivityMapper.workingFallbackPresentation()
-                let current = now()
-                let step = DMActivityStep(
-                    key: presentation.key,
-                    activeLabel: presentation.activeLabel,
-                    completedLabel: presentation.completedLabel,
-                    symbol: presentation.symbol,
-                    startedAt: current
-                )
                 phase = .working
-                steps = [step]
-                totalStepCount = 1
-                displayedStep = step
-                lastDisplayedAt = current
+                steps = []
+                totalStepCount = 0
+                displayedStep = nil
+                lastDisplayedAt = now()
             }
         } else if phase == .working, !hasSeenDetailedEvent {
             handleOnlineEvent(at: now())
@@ -679,17 +813,31 @@ final class DMActivityTracker {
     // MARK: - State Machine Handlers
 
     private func handleBusyEvent(_ event: DMActivityEvent, mapped: AgentRuntimeStatus, at eventTime: Date) {
-        // Cancel any pending 400ms idle fallback — agent is still working.
+        let wasPendingIdleFallback = idleFallbackTask != nil
+        // Cancel any pending 400ms idle fallback — agent is working.
         idleFallbackTask?.cancel()
         idleFallbackTask = nil
 
-        // Coarse state update while already working: keep existing detailed step.
-        if event.isCoarseState, phase == .working, displayedStep != nil {
+        // If the previous run already sent `online` (pending 400ms idle fallback) and a brand-new
+        // turn explicitly starts (`model_request_started` / `message_received`), truncate the
+        // previous run so its steps never leak into the new run.
+        if wasPendingIdleFallback, DMActivityMapper.isNewRunSignal(detail: event.detail, detailKind: event.detailKind) {
+            dwellTask?.cancel()
+            dwellTask = nil
+            pendingPresentation = nil
+            steps = []
+            totalStepCount = 0
+            displayedStep = nil
+            lastDisplayedAt = nil
+        }
+
+        // Coarse state update while already working: keep existing state and detailed step.
+        if event.isCoarseState, phase == .working {
             return
         }
 
         // Heartbeat while already working: do not duplicate or reset timers.
-        if event.isHeartbeat, phase == .working, displayedStep != nil {
+        if event.isHeartbeat, phase == .working {
             return
         }
 
@@ -705,6 +853,44 @@ final class DMActivityTracker {
             dwellTask = nil
             pendingPresentation = nil
             let current = now()
+            phase = .working
+            if presentation.isStatusOnly {
+                steps = []
+                totalStepCount = 0
+                displayedStep = nil
+                lastDisplayedAt = nil
+                if isExpanded {
+                    isExpanded = false
+                }
+            } else {
+                let step = DMActivityStep(
+                    key: presentation.key,
+                    activeLabel: presentation.activeLabel,
+                    completedLabel: presentation.completedLabel,
+                    symbol: presentation.symbol,
+                    startedAt: current
+                )
+                steps = [step]
+                totalStepCount = 1
+                displayedStep = step
+                lastDisplayedAt = current
+            }
+            return
+        }
+
+        // Status-only events ("Working…", "Done", empty working, model_response_started, etc.)
+        // never enter the timeline and never overwrite an active concrete step.
+        if presentation.isStatusOnly {
+            return
+        }
+
+        // First concrete action after starting on status-only "Working…": replace immediately
+        // without waiting out a dwell timer and without pushing "Working…" into history.
+        if displayedStep == nil {
+            dwellTask?.cancel()
+            dwellTask = nil
+            pendingPresentation = nil
+            let current = now()
             let step = DMActivityStep(
                 key: presentation.key,
                 activeLabel: presentation.activeLabel,
@@ -712,7 +898,6 @@ final class DMActivityTracker {
                 symbol: presentation.symbol,
                 startedAt: current
             )
-            phase = .working
             steps = [step]
             totalStepCount = 1
             displayedStep = step
@@ -720,11 +905,14 @@ final class DMActivityTracker {
             return
         }
 
-        // Already working: check if this matches the currently displayed or pending step.
+        // Already working: if incoming action matches the currently displayed step, drop any
+        // transient pending step and stay on the current step without duplicating.
         if let current = displayedStep,
-           pendingPresentation == nil,
            current.key == presentation.key,
            current.activeLabel == presentation.activeLabel {
+            dwellTask?.cancel()
+            dwellTask = nil
+            pendingPresentation = nil
             return
         }
         if let pending = pendingPresentation,
@@ -843,21 +1031,13 @@ final class DMActivityTracker {
     }
 
     private func transitionToDoneOpen(at finishTime: Date) {
-        if !steps.isEmpty, steps[0].endedAt == nil {
-            steps[0].endedAt = finishTime
+        guard !steps.isEmpty else {
+            isExpanded = false
+            resetToIdle()
+            return
         }
-        if steps.isEmpty {
-            let fallback = DMActivityMapper.workingFallbackPresentation()
-            let step = DMActivityStep(
-                key: fallback.key,
-                activeLabel: fallback.activeLabel,
-                completedLabel: fallback.completedLabel,
-                symbol: fallback.symbol,
-                startedAt: finishTime,
-                endedAt: finishTime
-            )
-            steps = [step]
-            totalStepCount = 1
+        if steps[0].endedAt == nil {
+            steps[0].endedAt = finishTime
         }
         phase = .doneOpen
         displayedStep = steps.first
