@@ -10,6 +10,10 @@ struct RaftApp: App {
         AirCrashReports.start(apiKey: FeedbackConfig.appKey, endpoint: "https://apps.air.build/v1/ingest/crashes", teamID: FeedbackConfig.teamID)
         RaftFonts.applyAppearance()
         #if DEBUG
+        if let state = DMCapsulePreview.requestedState {
+            _model = State(initialValue: DMCapsulePreview.model(for: state))
+            return
+        }
         if let count = TaskDiscussionSeed.requestedCount {
             _model = State(initialValue: TaskDiscussionSeed.model(count: count))
             return

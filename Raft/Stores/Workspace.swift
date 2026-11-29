@@ -70,6 +70,7 @@ final class Workspace {
     /// A membership event (`server:member-*`, `server:deleted`) for this user arrived.
     @ObservationIgnored var onMembershipChange: (@MainActor () -> Void)?
     @ObservationIgnored private var dmNewListeners: [UUID: @MainActor (String) -> Void] = [:]
+    @ObservationIgnored private var agentActivityListeners: [UUID: (agentId: String, handler: @MainActor (DMActivityEvent) -> Void)] = [:]
     @ObservationIgnored private var subscribedAgentCounts: [String: Int] = [:]
     @ObservationIgnored private var activitySubscriptionTask: Task<Void, Never>?
     @ObservationIgnored private let realtime: (any RealtimeSource)?
@@ -176,6 +177,7 @@ final class Workspace {
         activitySubscriptionTask?.cancel()
         activitySubscriptionTask = nil
         subscribedAgentCounts = [:]
+        agentActivityListeners = [:]
         started = false
         for store in conversations.values { store.isVisible = false }
         artifactFlags.clear()
@@ -509,6 +511,7 @@ final class Workspace {
             directory.handle(name: name, payload: payload, isSubscribed: isSubscribed)
             agents.handle(name: name, payload: payload, isSubscribed: isSubscribed)
             computers.handle(name: name, payload: payload)
+            dispatchDMActivityEvent(name: name, payload: payload)
         default:
             break
         }
@@ -534,6 +537,68 @@ final class Workspace {
 
     func removeDirectMessageNewListener(_ token: UUID) {
         dmNewListeners.removeValue(forKey: token)
+    }
+
+    /// Registers a listener for live `agent:activity` / `agent:activity_state` events for one agent
+    /// (used by the DM top capsule live activity session tracker).
+    func addAgentActivityListener(agentId: String, _ listener: @escaping @MainActor (DMActivityEvent) -> Void) -> UUID {
+        let token = UUID()
+        agentActivityListeners[token] = (agentId: agentId, handler: listener)
+        return token
+    }
+
+    func removeAgentActivityListener(_ token: UUID) {
+        agentActivityListeners.removeValue(forKey: token)
+    }
+
+    private func dispatchDMActivityEvent(name: String, payload: JSONValue) {
+        guard !agentActivityListeners.isEmpty else { return }
+        switch name {
+        case SocketEventName.agentActivity:
+            guard let id = payload["agentId"]?.stringValue else { return }
+            let event = DMActivityEvent(
+                agentId: id,
+                activity: payload["activity"]?.stringValue,
+                detail: payload["detail"]?.stringValue,
+                detailKind: payload["detailKind"]?.stringValue,
+                activityKind: payload["activityKind"]?.stringValue,
+                timestamp: RaftDate.parseTimestamp(payload["timestamp"]),
+                serverSeq: payload["serverSeq"]?.int64Value,
+                isHeartbeat: payload["isHeartbeat"]?.boolValue == true,
+                isCoarseState: false
+            )
+            for entry in agentActivityListeners.values where entry.agentId == id {
+                entry.handler(event)
+            }
+        case SocketEventName.agentActivityState:
+            guard let id = payload["agentId"]?.stringValue else { return }
+            let state = payload["state"]?.stringValue?.lowercased()
+            let activity = payload["activity"]?.stringValue ?? {
+                switch state {
+                case "busy": return "working"
+                case "online": return "online"
+                case "error": return "error"
+                case "offline": return "offline"
+                default: return nil
+                }
+            }()
+            let event = DMActivityEvent(
+                agentId: id,
+                activity: activity,
+                detail: nil,
+                detailKind: nil,
+                activityKind: nil,
+                timestamp: RaftDate.parseTimestamp(payload["timestamp"]),
+                serverSeq: payload["serverSeq"]?.int64Value,
+                isHeartbeat: false,
+                isCoarseState: true
+            )
+            for entry in agentActivityListeners.values where entry.agentId == id {
+                entry.handler(event)
+            }
+        default:
+            break
+        }
     }
 
     /// The copy of a message this workspace holds (an open conversation, or a thread's parent),

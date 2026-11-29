@@ -326,6 +326,7 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
     /// Near the end of a window loaded from the oldest (`hasNewer`, the task page).
     var onNearBottom: () -> Void = {}
     var onTap: () -> Void = {}
+    var onBeginDragging: () -> Void = {}
     var onPinned: (Bool) -> Void = { _ in }
     var onFarFromEnd: (Bool) -> Void = { _ in }
     var onLanded: (String?) -> Void = { _ in }
@@ -1750,6 +1751,7 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        onBeginDragging()
         #if RAFT_PERF
         PerfMonitor.shared.setScrolling(true)
         #endif
@@ -1975,6 +1977,7 @@ struct LVKChatList: UIViewRepresentable {
     let onNearTop: () -> Void
     var onNearBottom: () -> Void = {}
     let onTap: () -> Void
+    var onBeginDragging: () -> Void = {}
     let onPinned: (Bool) -> Void
     let onFarFromEnd: (Bool) -> Void
     var onLanded: (String?) -> Void = { _ in }
@@ -1993,6 +1996,7 @@ struct LVKChatList: UIViewRepresentable {
         container.onNearTop = onNearTop
         container.onNearBottom = onNearBottom
         container.onTap = onTap
+        container.onBeginDragging = onBeginDragging
         container.onPinned = onPinned
         container.onFarFromEnd = onFarFromEnd
         container.onLanded = onLanded
@@ -2025,6 +2029,7 @@ struct LVKChatStream: View {
     let onNearTop: () -> Void
     var onNearBottom: () -> Void = {}
     let onTap: () -> Void
+    var onBeginDragging: () -> Void = {}
     let onPinned: (Bool) -> Void
     let onFarFromEnd: (Bool) -> Void
     var onLanded: (String?) -> Void = { _ in }
@@ -2057,6 +2062,7 @@ struct LVKChatStream: View {
                 onNearTop: onNearTop,
                 onNearBottom: onNearBottom,
                 onTap: onTap,
+                onBeginDragging: onBeginDragging,
                 onPinned: onPinned,
                 onFarFromEnd: onFarFromEnd,
                 onLanded: onLanded

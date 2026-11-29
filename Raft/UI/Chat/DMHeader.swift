@@ -39,13 +39,29 @@ struct DMHeaderBar: View {
     var agentDetail: (() -> Void)?
     /// Held down through the bar's clear button over the avatar (`ChatView`).
     var pressed = false
+    /// Live local activity tracker for an Agent DM (nil for human DMs).
+    var activity: DMActivityTracker? = nil
+    /// Reports the capsule's global frame so `DMActivityCardOverlay` anchors 6pt below it.
+    var onCapsuleFrame: ((CGRect) -> Void)? = nil
+    /// Shared VoiceOver focus binding so closing the card returns focus to the capsule (§7).
+    var accessibilityFocus: AccessibilityFocusState<DMCapsuleFocus?>.Binding? = nil
+    /// When true, renders only the interactive avatar + capsule for `topTitleOverlay` so the view
+    /// inherits SwiftUI environment values properly.
+    var asOverlay = false
 
     static let height: CGFloat = 86
     /// The avatar's top in the block: its centre 28 below the block's top, as the bar buttons'.
     static let avatarTop: CGFloat = 6
     /// The least space between the window's safe-area top and the bar.
     static let minimumTop: CGFloat = 8
+    static let capsuleMinWidth: CGFloat = 112
+    static let capsuleMaxWidth: CGFloat = 214
+    /// 214 - 14*2 horizontal padding = 186pt max content width (§2).
+    static let capsuleContentMaxWidth: CGFloat = 186
 
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(TopTitleSlot.self) private var slot: TopTitleSlot?
     @State private var insets = BarInsets()
     /// The block's origin in the window (before its top padding), from SwiftUI's layout. The
     /// reader's UIView is not laid out again when only its position changes, so its `originY`
@@ -69,12 +85,17 @@ struct DMHeaderBar: View {
     }
 
     var body: some View {
-        VerticalBarReader { vertical in block(top: top(verticalBar: vertical)) }
+        if asOverlay {
+            identityContent(reportCapsuleFrame: true)
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        } else {
+            VerticalBarReader { vertical in block(top: top(verticalBar: vertical), verticalBar: vertical) }
+        }
     }
 
-    private func block(top: CGFloat) -> some View {
+    private func block(top: CGFloat, verticalBar: Bool) -> some View {
         Group {
-            identity
+            placedIdentity(verticalBar: verticalBar)
             // Capsule and caption grow with Dynamic Type up to XXXL (大字号补充 A.5).
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .padding(.top, Self.avatarTop)
@@ -93,37 +114,167 @@ struct DMHeaderBar: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
+        .background {
+            if verticalBar {
+                NavigationBarPassThrough()
+                    .frame(width: 0, height: 0)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
         .ignoresSafeArea(.container, edges: .horizontal)
+    }
+
+    @ViewBuilder private func placedIdentity(verticalBar: Bool) -> some View {
+        if verticalBar, let slot {
+            identityContent(reportCapsuleFrame: false)
+                .hidden()
+                .accessibilityHidden(true)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { slot.frame = $0 }
+        } else {
+            identityContent(reportCapsuleFrame: true)
+        }
     }
 
     // MARK: Avatar + capsule
 
-    @ViewBuilder private var identity: some View {
-        if let action = agentDetail ?? info {
+    private var isAgentDM: Bool { peer.kind == .agent }
+    private var isExpanded: Bool { activity?.isExpanded == true && activity?.canExpand == true }
+    private var canExpandCapsule: Bool { activity?.canExpand == true }
+
+    @ViewBuilder private func identityContent(reportCapsuleFrame: Bool) -> some View {
+        if isAgentDM {
+            splitAgentIdentity(reportCapsuleFrame: reportCapsuleFrame)
+        } else if let action = info {
             Button(action: action) { avatarAndCapsule(interactive: true).opacity(pressed ? 0.6 : 1) }
                 .buttonStyle(PressDimButtonStyle())
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text(verbatim: accessibilityName))
-                .accessibilityHint(agentDetail != nil
-                    ? Text(verbatim: L10n.t("ios_agent_open_details_hint", "Opens agent details"))
-                    : Text(L10n.t("ios_dm_header_hint", "Shows conversation details")))
+                .accessibilityLabel(Text(verbatim: humanAccessibilityName))
+                .accessibilityHint(Text(L10n.t("ios_dm_header_hint", "Shows conversation details")))
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("dm-header")
         } else {
             avatarAndCapsule(interactive: false)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text(verbatim: accessibilityName))
+                .accessibilityLabel(Text(verbatim: humanAccessibilityName))
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("dm-header")
         }
     }
 
+    /// Agent DM split hit targets (§3):
+    /// - 44pt pixel avatar ALWAYS opens Agent detail (collapsing card if open).
+    /// - Glass capsule toggles the floating recent-steps card when working/error/done-open
+    ///   (non-guest), or opens Agent detail when idle or guest fallback.
+    private func splitAgentIdentity(reportCapsuleFrame: Bool) -> some View {
+        VStack(spacing: -Self.capsuleOverlap) {
+            agentAvatarControl
+            agentCapsuleControl(reportCapsuleFrame: reportCapsuleFrame)
+                .zIndex(1)
+        }
+    }
+
+    @ViewBuilder private var agentAvatarControl: some View {
+        if let openDetail = agentDetail {
+            Button {
+                activity?.collapse()
+                openDetail()
+            } label: {
+                AvatarView(persona: peer, size: .header)
+                    .opacity(pressed ? 0.6 : 1)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PressDimButtonStyle())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: L10n.f("ios_dm_activity_avatar_a11y", "%1$@, open details", name)))
+            .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier("dm-header-avatar")
+        } else {
+            AvatarView(persona: peer, size: .header)
+                .accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder private func agentCapsuleControl(reportCapsuleFrame: Bool) -> some View {
+        let interactive = canExpandCapsule || agentDetail != nil
+        if interactive {
+            Button {
+                if let activity, activity.canExpand {
+                    activity.toggleExpanded()
+                } else {
+                    activity?.collapse()
+                    agentDetail?()
+                }
+            } label: {
+                capsule(interactive: true)
+            }
+            .buttonStyle(PressDimButtonStyle())
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                if reportCapsuleFrame { onCapsuleFrame?($0) }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: agentCapsuleAccessibilityLabel))
+            .accessibilityHint(Text(verbatim: agentCapsuleAccessibilityHint))
+            .accessibilityValue(Text(verbatim: agentCapsuleAccessibilityValue))
+            .accessibilityAddTraits([.isButton, .isHeader])
+            .accessibilityIdentifier("dm-header-capsule")
+            .modifier(OptionalDMCapsuleFocus(focus: accessibilityFocus, target: .capsule))
+        } else {
+            capsule(interactive: false)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                    if reportCapsuleFrame { onCapsuleFrame?($0) }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: agentCapsuleAccessibilityLabel))
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("dm-header-capsule")
+        }
+    }
+
     /// "Ruby, online".
-    private var accessibilityName: String {
+    private var humanAccessibilityName: String {
         [name, peer.presence?.label].compactMap { $0 }.joined(separator: ", ")
     }
 
-    /// The capsule pressed into the avatar's bottom edge, covering its last 10pt.
+    private var agentCapsuleAccessibilityLabel: String {
+        guard let activity else { return humanAccessibilityName }
+        if activity.isGuest {
+            let statusWord = activity.phase == .working
+                ? L10n.t("ios_presence_busy", "Working")
+                : (peer.presence?.label ?? L10n.t("member_label_connected", "Online"))
+            return L10n.f("ios_dm_activity_capsule_status_a11y", "%1$@, %2$@", name, statusWord)
+        }
+        switch activity.phase {
+        case .working:
+            let phrase = DMActivityMapper.stripTrailingEllipsis(
+                activity.displayedStep?.activeLabel ?? L10n.t("ios_dm_activity_working_active", "Working…")
+            )
+            return L10n.f("ios_dm_activity_capsule_working_a11y", "%1$@, %2$@", name, phrase)
+        case .doneOpen:
+            return L10n.f("ios_dm_activity_capsule_done_a11y", "%1$@, done", name)
+        case .error:
+            return L10n.f("ios_dm_activity_capsule_error_a11y", "%1$@, error", name)
+        case .idle:
+            let statusWord = peer.presence?.label ?? L10n.t("member_label_connected", "Online")
+            return L10n.f("ios_dm_activity_capsule_status_a11y", "%1$@, %2$@", name, statusWord)
+        }
+    }
+
+    private var agentCapsuleAccessibilityHint: String {
+        if canExpandCapsule {
+            return L10n.t("ios_dm_activity_capsule_expand_hint", "Tap to toggle recent steps")
+        }
+        return L10n.t("ios_agent_open_details_hint", "Opens agent details")
+    }
+
+    private var agentCapsuleAccessibilityValue: String {
+        guard canExpandCapsule else { return "" }
+        return isExpanded
+            ? L10n.t("ios_dm_activity_expanded", "Expanded")
+            : L10n.t("ios_dm_activity_collapsed", "Collapsed")
+    }
+
+    /// The capsule pressed into the avatar's bottom edge, covering its last 10pt (human DM).
     private func avatarAndCapsule(interactive: Bool) -> some View {
         VStack(spacing: -Self.capsuleOverlap) {
             AvatarView(persona: peer, size: .header)
@@ -134,44 +285,288 @@ struct DMHeaderBar: View {
 
     static let capsuleOverlap: CGFloat = 10
 
-    /// The name over the subtitle ("Built-in Pi", "Online") in one glass capsule, as a channel's
-    /// title (`GlassTitle`): the subtitle sat loose under the capsule, over the messages scrolled
-    /// under the header (build 9 review, Colo).
+    private var dotColor: Color? {
+        if let activity {
+            switch activity.phase {
+            case .working: return .raftYellow
+            case .doneOpen: return .raftLime
+            case .error: return .raftRed
+            case .idle:
+                guard let presence = peer.presence else { return nil }
+                return presence == .error ? .raftRed : presence.color
+            }
+        }
+        guard let presence = peer.presence else { return nil }
+        return presence == .error && isAgentDM ? .raftRed : presence.color
+    }
+
+    private var dotIsBreathing: Bool {
+        if let activity { return activity.phase == .working }
+        return peer.presence == .busy
+    }
+
+    private var capsuleBorderColor: Color {
+        if colorScheme == .dark {
+            return Color(hex: 0xFAFAF7, alpha: isExpanded ? 0.22 : 0.14)
+        }
+        return Color.raftInk.opacity(isExpanded ? 0.16 : 0.08)
+    }
+
+    private var showsRow2: Bool {
+        if let activity, activity.phase != .idle { return true }
+        return subtitle?.isEmpty == false
+    }
+
+    private var row2TransitionKey: String {
+        guard let activity else { return "idle:\(subtitle ?? "")" }
+        switch activity.phase {
+        case .idle:
+            return "idle:\(subtitle ?? "")"
+        case .working:
+            if activity.isGuest { return "guest:working" }
+            let step = activity.displayedStep
+            return "working:\(step?.id.uuidString ?? "fallback"):\(step?.activeLabel ?? "")"
+        case .doneOpen:
+            return "doneOpen"
+        case .error:
+            return "error"
+        }
+    }
+
+    private var showsChevron: Bool {
+        guard let activity, !activity.isGuest else { return false }
+        switch activity.phase {
+        case .working, .doneOpen:
+            return activity.canExpand
+        case .error:
+            return activity.canExpand
+        case .idle:
+            return false
+        }
+    }
+
+    /// The name over the subtitle / live activity row in one glass capsule (§2).
     private func capsule(interactive: Bool) -> some View {
-        VStack(spacing: 0) {
+        VStack(spacing: 1) {
             HStack(spacing: 6) {
-                if let presence = peer.presence {
-                    RoundedRectangle(cornerRadius: 2, style: .continuous)
-                        .fill(presence.color)
-                        .overlay(RoundedRectangle(cornerRadius: 2, style: .continuous).strokeBorder(Color.raftInk, lineWidth: 1))
-                        .frame(width: 8, height: 8)
+                if let dotColor {
+                    DMStatusDot(color: dotColor, isBreathing: dotIsBreathing)
                 }
-                CappedWidth(max: 180) {
+                CappedWidth(max: Self.capsuleContentMaxWidth - 14) {
                     Text(verbatim: name)
                         .raftFont(.segment)
                         .foregroundStyle(Color.raftTextPrimary)
                         .lineLimit(1)
-                }
-            }
-            if let subtitle, !subtitle.isEmpty {
-                CappedWidth(max: 180) {
-                    Text(verbatim: subtitle)
-                        .raftStyle(.grotesk(RaftFont.regular, 12, relativeTo: .caption))
-                        .foregroundStyle(Color.raftTextSecondary)
-                        .lineLimit(1)
                         .truncationMode(.tail)
                 }
             }
+            if showsRow2 {
+                row2Slot
+            }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 5)
-        .frame(minHeight: 26)
+        .padding(.top, 5)
+        .padding(.bottom, 6)
+        .frame(minWidth: isAgentDM ? Self.capsuleMinWidth : nil, minHeight: 26)
+        .frame(maxWidth: Self.capsuleMaxWidth)
         // As `GlassTitle`: the thin material under the glass blurs the messages behind it.
         .background(.ultraThinMaterial, in: Capsule())
         .raftGlass(Capsule(), interactive: interactive)
-        .overlay(Capsule().stroke(Color.raftInk.opacity(0.08), lineWidth: 0.5).padding(-0.25))
+        .overlay(Capsule().stroke(capsuleBorderColor, lineWidth: 0.5).padding(-0.25))
+        .animation(
+            reduceMotion
+                ? .easeInOut(duration: 0.16)
+                : .spring(response: 0.28, dampingFraction: 0.88),
+            value: row2TransitionKey
+        )
     }
 
+    private var row2Slot: some View {
+        CappedWidth(max: Self.capsuleContentMaxWidth) {
+            HStack(spacing: 4) {
+                ZStack {
+                    row2Content
+                        .id(row2TransitionKey)
+                        .transition(row2Transition)
+                }
+                .frame(height: 16)
+                .clipped()
+
+                if showsChevron {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(Color.raftTextTertiary)
+                        .rotationEffect(.degrees(isExpanded ? 180 : 0))
+                        .animation(
+                            reduceMotion
+                                ? .easeInOut(duration: 0.16)
+                                : .spring(response: 0.28, dampingFraction: 0.85),
+                            value: isExpanded
+                        )
+                }
+            }
+            .frame(height: 16)
+        }
+    }
+
+    private var row2Transition: AnyTransition {
+        if reduceMotion {
+            return .opacity.animation(.easeInOut(duration: 0.16))
+        }
+        return .asymmetric(
+            insertion: .offset(y: 6)
+                .combined(with: .opacity)
+                .animation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.22)),
+            removal: .offset(y: -6)
+                .combined(with: .opacity)
+                .animation(.easeOut(duration: 0.17))
+        )
+    }
+
+    @ViewBuilder private var row2Content: some View {
+        if let activity, activity.phase != .idle {
+            switch activity.phase {
+            case .working:
+                if activity.isGuest {
+                    HStack(spacing: 4) {
+                        DMGuestBreathingDots()
+                        Text(L10n.t("ios_dm_activity_working_active", "Working…"))
+                            .raftStyle(.grotesk(RaftFont.regular, 12, relativeTo: .caption))
+                            .foregroundStyle(Color.raftTextSecondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                } else {
+                    let symbol = activity.displayedStep?.symbol ?? "sparkles"
+                    let label = activity.displayedStep?.activeLabel ?? L10n.t("ios_dm_activity_working_active", "Working…")
+                    HStack(spacing: 4) {
+                        Image(systemName: symbol)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Color.raftTextSecondary)
+                        Text(verbatim: label)
+                            .raftStyle(.grotesk(RaftFont.regular, 12, relativeTo: .caption))
+                            .foregroundStyle(Color.raftTextSecondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                }
+            case .doneOpen:
+                HStack(spacing: 4) {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Color.raftTextSecondary)
+                    Text(L10n.t("ios_dm_activity_done", "Done"))
+                        .raftStyle(.grotesk(RaftFont.regular, 12, relativeTo: .caption))
+                        .foregroundStyle(Color.raftTextSecondary)
+                        .lineLimit(1)
+                }
+            case .error:
+                HStack(spacing: 4) {
+                    Image(systemName: "exclamationmark.triangle")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Color.raftDanger)
+                    Text(L10n.t("ios_dm_activity_error", "Error"))
+                        .raftStyle(.grotesk(RaftFont.medium, 12, relativeTo: .caption))
+                        .foregroundStyle(Color.raftDanger)
+                        .lineLimit(1)
+                }
+            case .idle:
+                EmptyView()
+            }
+        } else if let subtitle, !subtitle.isEmpty {
+            Text(verbatim: subtitle)
+                .raftStyle(.grotesk(RaftFont.regular, 12, relativeTo: .caption))
+                .foregroundStyle(Color.raftTextSecondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+    }
+
+}
+
+// MARK: - Status Dot & Guest Breathing Dots (§2)
+
+private struct DMStatusDot: View {
+    let color: Color
+    let isBreathing: Bool
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var pulse = false
+
+    private var shouldAnimate: Bool { isBreathing && !reduceMotion }
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 2, style: .continuous)
+            .fill(color)
+            .overlay(
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    .strokeBorder(Color.raftInk, lineWidth: 1)
+            )
+            .frame(width: 8, height: 8)
+            .scaleEffect(shouldAnimate && pulse ? 1.16 : 1.0)
+            .opacity(shouldAnimate && pulse ? 0.72 : 1.0)
+            .onAppear { syncPulse() }
+            .onChange(of: shouldAnimate) { _, _ in syncPulse() }
+    }
+
+    private func syncPulse() {
+        if shouldAnimate {
+            pulse = false
+            withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) {
+                pulse = true
+            }
+        } else {
+            withAnimation(.default) {
+                pulse = false
+            }
+        }
+    }
+}
+
+/// Guest degraded working indicator: three 3×3pt rounded squares (cornerRadius 1, spacing 2.5pt)
+/// with staggered breathing pulse; static when Reduce Motion is enabled (§2).
+private struct DMGuestBreathingDots: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        if reduceMotion {
+            HStack(spacing: 2.5) {
+                ForEach(0..<3, id: \.self) { _ in
+                    RoundedRectangle(cornerRadius: 1, style: .continuous)
+                        .fill(Color.raftTextSecondary)
+                        .frame(width: 3, height: 3)
+                }
+            }
+        } else {
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { context in
+                let t = context.date.timeIntervalSinceReferenceDate
+                HStack(spacing: 2.5) {
+                    ForEach(0..<3, id: \.self) { index in
+                        let phase = (t / 1.4 - Double(index) * 0.16) * 2 * .pi
+                        let wave = (sin(phase) + 1) / 2
+                        RoundedRectangle(cornerRadius: 1, style: .continuous)
+                            .fill(Color.raftTextSecondary)
+                            .frame(width: 3, height: 3)
+                            .opacity(0.38 + 0.62 * wave)
+                            .scaleEffect(0.85 + 0.2 * wave)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct OptionalDMCapsuleFocus: ViewModifier {
+    var focus: AccessibilityFocusState<DMCapsuleFocus?>.Binding?
+    let target: DMCapsuleFocus
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if let focus {
+            content.accessibilityFocused(focus, equals: target)
+        } else {
+            content
+        }
+    }
 }
 
 /// The header's avatar + capsule: 0.6 opacity while pressed (33a).

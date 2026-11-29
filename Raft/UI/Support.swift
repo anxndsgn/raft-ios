@@ -689,7 +689,7 @@ private struct TopTitleOverlay<Title: View>: ViewModifier {
 /// touches through to the page. Counted per bar: the page pushed over another one with a block
 /// comes before the other's goes. The navigation controller turns the bar's interaction off for
 /// each transition and back on at its end, so it is set again once a transition has finished.
-private struct NavigationBarPassThrough: UIViewRepresentable {
+struct NavigationBarPassThrough: UIViewRepresentable {
     func makeUIView(context: Context) -> Marker {
         let view = Marker()
         view.isUserInteractionEnabled = false

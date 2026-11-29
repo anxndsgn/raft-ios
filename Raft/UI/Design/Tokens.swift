@@ -69,6 +69,10 @@ extension Color {
     // MARK: Highlight
     static let raftHighlight = Color(light: Color(hex: 0xFFF0BD), dark: Color(hex: 0xFFD440, alpha: 0.22))
     static let raftHighlightStroke = Color(light: Color(hex: 0x967300, alpha: 0.25), dark: Color(hex: 0xFFD440, alpha: 0.50))
+    static let raftActivityActiveStroke = Color(light: .raftInk, dark: .raftYellow)
+    static let raftActivityDoneStroke = Color(light: .raftInk, dark: .raftLime)
+    static let raftDangerBg = Color(light: Color(hex: 0xFFF1EF), dark: Color(hex: 0xF97264, alpha: 0.16))
+    static let raftRowPress = Color(light: Color(hex: 0x141111, alpha: 0.06), dark: Color(hex: 0xFAFAF7, alpha: 0.07))
     static let raftMineCount = Color(light: Color(hex: 0x564919), dark: Color(hex: 0xFFD440))
 
     static let raftErrorFieldBG = Color(light: Color(hex: 0xFFF7F6), dark: Color(hex: 0xF97264, alpha: 0.12))

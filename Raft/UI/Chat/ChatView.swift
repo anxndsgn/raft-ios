@@ -502,6 +502,11 @@ struct ChatView: View {
     @State private var dismissDrag = false
     /// VoiceOver lands on the message the conversation opened at (29c).
     @AccessibilityFocusState private var focusedEntry: String?
+    /// DM top capsule live activity session (Agent DMs only, strictly in-memory).
+    @State private var dmActivity: DMActivityTracker?
+    @State private var dmCapsuleFrame: CGRect = .zero
+    @State private var dmActivityListenerId: UUID?
+    @AccessibilityFocusState private var dmCapsuleFocus: DMCapsuleFocus?
     @State private var pickingPhotos = false
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var takingPhoto = false
@@ -603,6 +608,16 @@ struct ChatView: View {
     /// not loaded yet (the system title shows the name until then).
     private var dmHeaderPeer: Persona? { isDirectMessage ? peer : nil }
 
+    private var dmAgentPeerId: String? {
+        guard let peer = dmHeaderPeer, peer.kind == .agent, !peer.id.isEmpty else { return nil }
+        return peer.id
+    }
+
+    private var isGuestRole: Bool {
+        let role = workspace.agents.serverRole ?? workspace.taskStore.serverRole ?? ""
+        return role.lowercased() == "guest"
+    }
+
     /// Opens the DM info page from ⓘ and the header. `nil`: there is no such page yet, and
     /// §10-2 hides entries without a target, so neither is shown as a button.
     private var dmInfo: (() -> Void)? { nil }
@@ -632,7 +647,36 @@ struct ChatView: View {
         #if RAFT_PERF
         let _ = PerfMonitor.count("chat")
         #endif
-        VerticalBarReader { vertical in page(verticalBar: vertical) }
+        VerticalBarReader { vertical in
+            page(verticalBar: vertical)
+                .overlay { dmActivityOverlay }
+                .onChange(of: dmAgentPeerId) { _, _ in attachDMActivityIfNeeded() }
+                .onChange(of: workspace.directory.loaded) { _, loaded in
+                    if loaded { seedDMActivityIfNeeded() }
+                }
+                .onChange(of: workspace.agents.serverRole) { _, _ in
+                    dmActivity?.isGuest = isGuestRole
+                }
+                .onChange(of: store.typingAgentIds) { _, typingIds in
+                    guard let peerId = dmAgentPeerId else { return }
+                    dmActivity?.setGuestTyping(typingIds.contains(peerId))
+                }
+        }
+    }
+
+    @ViewBuilder private var dmActivityOverlay: some View {
+        if let peer = dmHeaderPeer, peer.kind == .agent, let dmActivity {
+            DMActivityCardOverlay(
+                tracker: dmActivity,
+                capsuleFrame: dmCapsuleFrame,
+                onDismiss: { dmActivity.collapse() },
+                onOpenAgentDetail: {
+                    dmActivity.collapse()
+                    dmAgentDetail(peer)?()
+                },
+                focus: $dmCapsuleFocus
+            )
+        }
     }
 
     /// `verticalBar`: the system stacks the bars on the trailing edge (Duo folded, unfolded
@@ -673,8 +717,11 @@ struct ChatView: View {
                         // The header's avatar sits in the bar's row, where the bar takes the
                         // touches: a clear button over it opens the agent's page (§16.15).
                         ToolbarItem(placement: .principal) {
-                            Button(action: open) {
-                                Color.clear.frame(width: 56, height: 44).contentShape(Rectangle())
+                            Button {
+                                dmActivity?.collapse()
+                                open()
+                            } label: {
+                                Color.clear.frame(width: 52, height: 40).contentShape(Rectangle())
                             }
                             .buttonStyle(PressReportingStyle(pressed: $dmHeaderPressed))
                             .accessibilityHidden(true)
@@ -704,18 +751,45 @@ struct ChatView: View {
             .safeAreaBar(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
                     if let peer = dmHeaderPeer {
-                        DMHeaderBar(peer: peer, name: peerTitle ?? peer.name, subtitle: dmSubtitle(peer), info: dmInfo, agentDetail: dmAgentDetail(peer), pressed: dmHeaderPressed)
+                        DMHeaderBar(
+                            peer: peer,
+                            name: peerTitle ?? peer.name,
+                            subtitle: dmSubtitle(peer),
+                            info: dmInfo,
+                            agentDetail: dmAgentDetail(peer),
+                            pressed: dmHeaderPressed,
+                            activity: peer.kind == .agent ? dmActivity : nil,
+                            onCapsuleFrame: { dmCapsuleFrame = $0 },
+                            accessibilityFocus: $dmCapsuleFocus
+                        )
                     } else if verticalBar {
                         TopTitleBlock(bottom: 8) { title }
                     }
                     if !floatsHeader(verticalBar: verticalBar) { banner }
                 }
             }
-            // A channel's glass title: with the vertical bar its block is the top bar and the
-            // stream's soft edge fades messages under it (Duo folded, Colo); with horizontal bars
-            // it floats with back over the content (Colo 5725) and the soft edge fades content
-            // under the status bar only.
-            .topTitleOverlay(verticalBar && dmHeaderPeer == nil) { title }
+            // A channel's glass title (or DM header) with the vertical bar: its block in
+            // `.safeAreaBar` holds the space while the interactive control is drawn in the page
+            // overlay (Duo folded, Colo) so touches in the nav-bar band reach the avatar and
+            // capsule instead of being swallowed by the empty UINavigationBar.
+            .topTitleOverlay(verticalBar) {
+                if let peer = dmHeaderPeer {
+                    DMHeaderBar(
+                        peer: peer,
+                        name: peerTitle ?? peer.name,
+                        subtitle: dmSubtitle(peer),
+                        info: dmInfo,
+                        agentDetail: dmAgentDetail(peer),
+                        pressed: dmHeaderPressed,
+                        activity: peer.kind == .agent ? dmActivity : nil,
+                        onCapsuleFrame: { dmCapsuleFrame = $0 },
+                        accessibilityFocus: $dmCapsuleFocus,
+                        asOverlay: true
+                    )
+                } else {
+                    title
+                }
+            }
             .floatingGlassHeader(floatsHeader(verticalBar: verticalBar), topInset: $headerInset, title: { title }, trailing: { taskMenu }, accessory: { banner })
             .messageInteractions(interactions) { messageId, emoji in react(messageId, emoji) }
             // The lifted card's quote blocks: their authors' stickers, as in the list (§24).
@@ -754,6 +828,7 @@ struct ChatView: View {
             // Pinned, the keyboard and the composer's height are followed as they change (the
             // bottom size-change anchor, `holdBottom`), not re-pinned once they are done (build 6 §2).
             .onChange(of: composerFocused) { _, focused in
+                if focused { dmActivity?.collapse() }
                 // The keyboard went with the drag's release (`dismissDrag`).
                 if !focused, dismissDrag, !scrollIdle { backOnEndAfterDismiss() }
             }
@@ -815,11 +890,13 @@ struct ChatView: View {
                 #if DEBUG
                 if let draft = PreviewGallery.takeDraft(for: store.channelId) { composer = draft }
                 #endif
+                attachDMActivityIfNeeded()
             }
             .onDisappear {
                 store.isVisible = false
                 KeyboardMotion.shared.stopListening(keyboardListener)
                 track.keyboardFollower.detach()
+                detachDMActivity()
                 // Answers waiting out their Undo go now (qcard-spec §8.1).
                 questionCards?.flush()
             }
@@ -996,6 +1073,60 @@ struct ChatView: View {
         return peer.presence?.label
     }
 
+    // MARK: DM Capsule Live Activity
+
+    private func attachDMActivityIfNeeded() {
+        guard let peerId = dmAgentPeerId else {
+            detachDMActivity()
+            dmActivity = nil
+            return
+        }
+
+        let tracker: DMActivityTracker
+        var appliedPreview = false
+        if let existing = dmActivity, existing.agentId == peerId {
+            tracker = existing
+            tracker.isGuest = isGuestRole
+        } else {
+            detachDMActivity()
+            tracker = DMActivityTracker(agentId: peerId, isGuest: isGuestRole)
+            dmActivity = tracker
+            #if DEBUG
+            appliedPreview = DMCapsulePreview.applyIfNeeded(to: tracker, channelId: store.channelId)
+            #endif
+        }
+
+        if !appliedPreview {
+            seedDMActivityIfNeeded()
+            tracker.setGuestTyping(store.typingAgentIds.contains(peerId))
+        }
+
+        if dmActivityListenerId == nil {
+            dmActivityListenerId = workspace.addAgentActivityListener(agentId: peerId) { [weak tracker] event in
+                tracker?.receive(event)
+            }
+        }
+    }
+
+    private func seedDMActivityIfNeeded() {
+        guard let peerId = dmAgentPeerId, let tracker = dmActivity, tracker.agentId == peerId else { return }
+        #if DEBUG
+        if DMCapsulePreview.isActive { return }
+        #endif
+        if let agent = workspace.directory.agent(peerId) ?? workspace.agents.agent(peerId) {
+            let state = AgentState.derive(agent, machineOnline: workspace.directory.machineIsOnline(for: agent))
+            tracker.seedIfNeeded(agent: agent, state: state)
+        }
+    }
+
+    private func detachDMActivity() {
+        if let id = dmActivityListenerId {
+            workspace.removeAgentActivityListener(id)
+            dmActivityListenerId = nil
+        }
+        dmActivity?.stop()
+    }
+
     // MARK: Stream (§2.6)
 
     /// `softBottom`: the task page with the vertical bar (Duo folded). Its head and discussion
@@ -1056,6 +1187,7 @@ struct ChatView: View {
         .simultaneousGesture(TapGesture().onEnded {
             // Touched: the viewport guard stands aside for the rest of the visit.
             track.untouched = false
+            dmActivity?.collapse()
             if composer.mentionQuery != nil { composer.dismissedQuery = composer.mentionQuery }
             composerFocused = false
         })
@@ -1132,6 +1264,7 @@ struct ChatView: View {
             PerfMonitor.shared.setScrolling(phase != .idle)
             #endif
             if phase == .interacting {
+                dmActivity?.collapse()
                 // A touch during a send's lift: it is committed first (the stream where it is drawn).
                 if track.lifting, track.liftSend != 0 { commitLift(tick: track.liftSend) }
                 track.touches += 1
@@ -1801,8 +1934,12 @@ struct ChatView: View {
             onNearTop: { lvkLoadOlder() },
             onNearBottom: { lvkLoadNewer() },
             onTap: {
+                dmActivity?.collapse()
                 if composer.mentionQuery != nil { composer.dismissedQuery = composer.mentionQuery }
                 composerFocused = false
+            },
+            onBeginDragging: {
+                dmActivity?.collapse()
             },
             onPinned: { pinned in
                 // Not on the end of a window loaded from the oldest: newer pages still follow.
