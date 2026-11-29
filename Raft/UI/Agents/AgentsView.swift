@@ -11,9 +11,11 @@ struct AgentsView: View {
     @State private var showsSkeleton = false
     @State private var request: AgentControlRequest?
     @State private var webURL: URL?
+    @State private var showsCreateAgent = false
 
     private var store: AgentsStore { workspace.agents }
     private var showsBanner: Bool { workspace.isOffline || store.refreshFailed }
+    private var canCreateAgents: Bool { model.servers.selectedServer?.canCreateAgents == true }
 
     var body: some View {
         ScrollView {
@@ -22,6 +24,21 @@ struct AgentsView: View {
         .scrollContentBackground(.hidden)
         .background(Color.raftCanvasWarm.ignoresSafeArea())
         .raftNavigationTitle(L10n.t("ios_tab_agents", "Agents"))
+        .toolbar {
+            if canCreateAgents {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showsCreateAgent = true
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 17, weight: .semibold))
+                    }
+                    .accessibilityLabel(Text(verbatim: L10n.t("ios_agent_create_new", "New Agent")))
+                    .raftLargeContent(systemImage: "plus", label: L10n.t("ios_agent_create_new", "New Agent"))
+                    .accessibilityIdentifier("agents-new")
+                }
+            }
+        }
         .safeAreaInset(edge: .top, spacing: 0) {
             if showsBanner, store.phase == .loaded {
                 StatusBanner(updatedAt: store.lastLoadedAt ?? workspace.lastConnectedAt)
@@ -37,6 +54,16 @@ struct AgentsView: View {
             guard store.phase == .loading || store.phase == .idle else { return }
             try? await Task.sleep(for: .milliseconds(300))
             if !Task.isCancelled { showsSkeleton = true }
+        }
+        .sheet(isPresented: $showsCreateAgent) {
+            CreateAgentSheet { created, bufferedDMIds in
+                CreatedAgentNavigator.openDirectMessageOrToast(
+                    agent: created,
+                    bufferedDMChannelIds: bufferedDMIds,
+                    workspace: workspace,
+                    model: model
+                )
+            }
         }
         .agentControlConfirmations($request)
         .safariSheet($webURL)
@@ -57,14 +84,42 @@ struct AgentsView: View {
             if store.isEmpty {
                 EmptyStateView(
                     title: L10n.t("ios_agents_empty_title", "No agents yet"),
-                    detail: L10n.t("ios_agents_empty_detail", "Agents are created on the web. When one joins this server, you’ll see what it’s working on here.")
+                    detail: canCreateAgents
+                        ? L10n.t("ios_agents_empty_detail_can_create", "Tap New Agent to create one. When it joins this server, you’ll see what it’s working on here.")
+                        : L10n.t("ios_agents_empty_detail", "Agents are created on the web. When one joins this server, you’ll see what it’s working on here.")
                 ) {
                     IllustrationSticker(systemImage: "cpu", color: .raftStone)
                 } actions: {
-                    SecondaryButton(title: L10n.t("ios_open_web", "Open on the web"), systemImage: "arrow.up.right", compact: true) {
-                        webURL = model.agentWebURL(nil)
+                    if canCreateAgents {
+                        VStack(spacing: 12) {
+                            PrimaryButton(title: L10n.t("ios_agent_create_new", "New Agent"), systemImage: "plus") {
+                                showsCreateAgent = true
+                            }
+                            .frame(maxWidth: 240)
+                            .accessibilityIdentifier("agents-empty-new")
+
+                            Button {
+                                webURL = model.agentWebURL(nil)
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text(verbatim: L10n.t("ios_open_web", "Open on the web"))
+                                        .underline(true, color: .raftTextSecondary)
+                                    Image(systemName: "arrow.up.right").font(.system(size: 12, weight: .bold))
+                                }
+                                .raftFont(.grotesk(RaftFont.semibold, 13, relativeTo: .footnote))
+                                .foregroundStyle(Color.raftTextSecondary)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("agents-open-web")
+                        }
+                    } else {
+                        SecondaryButton(title: L10n.t("ios_open_web", "Open on the web"), systemImage: "arrow.up.right", compact: true) {
+                            webURL = model.agentWebURL(nil)
+                        }
+                        .accessibilityIdentifier("agents-open-web")
                     }
-                    .accessibilityIdentifier("agents-open-web")
                 }
             } else {
                 list
@@ -89,7 +144,9 @@ struct AgentsView: View {
 
     private var footer: some View {
         VStack(spacing: 6) {
-            Text(verbatim: L10n.t("ios_agents_web_footer", "Create agents and change their settings on the web."))
+            Text(verbatim: canCreateAgents
+                 ? L10n.t("ios_agents_web_footer_can_create", "Change Agent settings on the web.")
+                 : L10n.t("ios_agents_web_footer", "Create agents and change their settings on the web."))
                 .raftFont(.footnote)
                 .foregroundStyle(Color.raftTextTertiary)
                 .multilineTextAlignment(.center)

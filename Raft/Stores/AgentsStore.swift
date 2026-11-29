@@ -56,6 +56,8 @@ final class AgentsStore {
     private(set) var inFlight: [String: AgentControlAction] = [:]
     /// New log steps that arrived per agent since the log was read (the Full log's pill).
     private(set) var newSteps: [String: Int] = [:]
+    /// Bumped per machine when `machine:capabilities` arrives (used by Create Agent rescan).
+    private(set) var capabilitiesRevision: [String: Int] = [:]
 
     /// The caller's role on the server (`owner` / `admin` / `member` / `guest`).
     var serverRole: String?
@@ -143,6 +145,13 @@ final class AgentsStore {
     }
 
     // MARK: Loading
+
+    /// Inserts a newly created agent into the local cache immediately (§23.8).
+    func upsertCreated(_ agent: AgentProfile) {
+        missing.remove(agent.id)
+        agents[agent.id] = agent
+        if phase == .idle { phase = .loaded }
+    }
 
     /// Reads the agents and computers. The list stays on screen while it reloads.
     func load() async {
@@ -375,6 +384,11 @@ final class AgentsStore {
                 machine.status = payload["status"]?.stringValue ?? machine.status
                 if !machine.isOnline { machine.lastHeartbeat = machine.lastHeartbeat ?? ISO8601DateFormatter().string(from: now()) }
                 machines[id] = machine
+            }
+            scheduleRefresh()
+        case SocketEventName.machineCapabilities:
+            if let id = payload["machineId"]?.stringValue {
+                capabilitiesRevision[id, default: 0] += 1
             }
             scheduleRefresh()
         case SocketEventName.agentCreated, SocketEventName.agentUpdated, SocketEventName.agentDeleted, SocketEventName.machineUpdated:

@@ -97,6 +97,9 @@ enum AgentFace {
         ]
     }()
 
+    /// All known pixel avatar keys (sorted for deterministic shuffling/tests).
+    static let allKeys: [String] = backgrounds.keys.sorted()
+
     /// A known face key (unknown and missing keys draw the default robot).
     static func key(_ value: String?) -> String {
         guard let value, backgrounds[value] != nil else { return "robot" }

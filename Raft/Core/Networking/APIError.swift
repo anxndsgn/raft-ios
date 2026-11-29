@@ -1,5 +1,59 @@
 import Foundation
 
+/// One field validation issue in a 400 / 409 Runtime Form error (`{ code, pointer, message? }`).
+struct ServerErrorIssue: Sendable, Hashable, Decodable {
+    var code: String?
+    var pointer: String?
+    var message: String?
+
+    private enum CodingKeys: String, CodingKey { case code, pointer, message }
+
+    init(code: String? = nil, pointer: String? = nil, message: String? = nil) {
+        self.code = code
+        self.pointer = pointer
+        self.message = message
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        code = c.lenient(.code)
+        pointer = c.lenient(.pointer)
+        message = c.lenient(.message)
+    }
+}
+
+/// Server plan agent/seat capacity details returned with `agent_limit_reached` /
+/// `agent_create_limit_reached` (§23.3.1).
+struct ServerCapacityLimit: Sendable, Hashable, Decodable {
+    var limitType: String?
+    var limit: Int?
+    var humans: Int?
+    var agents: Int?
+    var current: Int?
+
+    private enum CodingKeys: String, CodingKey { case limitType, limit, humans, agents, current }
+
+    init(limitType: String? = nil, limit: Int? = nil, humans: Int? = nil, agents: Int? = nil, current: Int? = nil) {
+        self.limitType = limitType
+        self.limit = limit
+        self.humans = humans
+        self.agents = agents
+        self.current = current
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        limitType = c.lenient(.limitType)
+        limit = c.flexibleInt64(.limit).map(Int.init)
+        humans = c.flexibleInt64(.humans).map(Int.init)
+        agents = c.flexibleInt64(.agents).map(Int.init)
+        current = c.flexibleInt64(.current).map(Int.init)
+    }
+
+    /// Best available used count for display (`agents ?? current ?? 0`).
+    var usedCount: Int { agents ?? current ?? 0 }
+}
+
 /// The error envelope Raft routes answer with: `{ error, code, message?, retryable?, ... }`
 /// (server `routes/errorResponse.ts`). Every field is optional and leniently decoded; `code` may
 /// be a non-string on some routes and is then dropped rather than failing the decode.
@@ -18,12 +72,55 @@ struct ServerErrorBody: Sendable, Hashable, Decodable {
     var archivedChannelId: String?
     var archivedChannelName: String?
     var canUnarchiveArchivedChannel: Bool?
+    /// Runtime Form v2/v3 validation issues (`POST agents`).
+    var issues: [ServerErrorIssue]?
+    /// `env_var_not_allowed`: rejected environment variable names.
+    var names: [String]?
+    /// `agent_limit_reached` / `agent_create_limit_reached`.
+    var capacityLimit: ServerCapacityLimit?
+    /// Recovery hint (e.g. `"select_computer"`).
+    var recovery: String?
     /// Top-level keys of the body (names only, never values) for diagnostics.
     var keys: [String]
 
     private enum CodingKeys: String, CodingKey {
         case error, message, code, retryable, methods, lockedUntil, currentRevision
         case archivedChannelId, archivedChannelName, canUnarchiveArchivedChannel
+        case issues, names, capacityLimit, recovery
+    }
+
+    init(
+        error: String? = nil,
+        message: String? = nil,
+        code: String? = nil,
+        retryable: Bool? = nil,
+        methods: [String]? = nil,
+        lockedUntil: String? = nil,
+        currentRevision: Int64? = nil,
+        archivedChannelId: String? = nil,
+        archivedChannelName: String? = nil,
+        canUnarchiveArchivedChannel: Bool? = nil,
+        issues: [ServerErrorIssue]? = nil,
+        names: [String]? = nil,
+        capacityLimit: ServerCapacityLimit? = nil,
+        recovery: String? = nil,
+        keys: [String] = []
+    ) {
+        self.error = error
+        self.message = message
+        self.code = code
+        self.retryable = retryable
+        self.methods = methods
+        self.lockedUntil = lockedUntil
+        self.currentRevision = currentRevision
+        self.archivedChannelId = archivedChannelId
+        self.archivedChannelName = archivedChannelName
+        self.canUnarchiveArchivedChannel = canUnarchiveArchivedChannel
+        self.issues = issues
+        self.names = names
+        self.capacityLimit = capacityLimit
+        self.recovery = recovery
+        self.keys = keys
     }
 
     init(from decoder: Decoder) throws {
@@ -38,6 +135,10 @@ struct ServerErrorBody: Sendable, Hashable, Decodable {
         archivedChannelId = container.lenient(.archivedChannelId)
         archivedChannelName = container.lenient(.archivedChannelName)
         canUnarchiveArchivedChannel = container.lenient(.canUnarchiveArchivedChannel)
+        issues = container.lenient(.issues)
+        names = container.lenient(.names)
+        capacityLimit = container.lenient(.capacityLimit)
+        recovery = container.lenient(.recovery)
         let any = try decoder.container(keyedBy: AnyCodingKey.self)
         keys = any.allKeys.map(\.stringValue).sorted()
     }
@@ -86,6 +187,12 @@ enum APIError: Error, Sendable, Equatable {
     /// The task's current revision from a 409 body.
     var currentRevision: Int64? {
         if case .http(_, let body, _) = self { return body?.currentRevision }
+        return nil
+    }
+
+    /// The decoded server error body, if any.
+    var serverBody: ServerErrorBody? {
+        if case .http(_, let body, _) = self { return body }
         return nil
     }
 }

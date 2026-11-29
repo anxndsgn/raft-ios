@@ -65,6 +65,7 @@ final class Workspace {
     @ObservationIgnored let preferences: AppPreferences
     /// A membership event (`server:member-*`, `server:deleted`) for this user arrived.
     @ObservationIgnored var onMembershipChange: (@MainActor () -> Void)?
+    @ObservationIgnored private var dmNewListeners: [UUID: @MainActor (String) -> Void] = [:]
     @ObservationIgnored private let realtime: (any RealtimeSource)?
     @ObservationIgnored private var conversations: [String: ConversationStore] = [:]
     @ObservationIgnored private var conversationOrder: [String] = []
@@ -388,6 +389,9 @@ final class Workspace {
             // Not in the DM's room yet (rooms are joined at connect): join, then re-read DMs.
             await realtime?.joinChannel(channelId)
             channelList.scheduleDirectMessageRefresh()
+            for listener in dmNewListeners.values {
+                listener(channelId)
+            }
         case .activityChanged(let eventServerId, let source, _, _, _, let requestId):
             if eventServerId.isEmpty || eventServerId == serverId {
                 if let requestId, ownActivityRequests.contains(requestId) {
@@ -434,6 +438,17 @@ final class Workspace {
 
     func noteMembersChanged(_ channelId: String) {
         membersRevision[channelId, default: 0] += 1
+    }
+
+    /// Registers a listener for incoming `dm:new` socket events (used by Create Agent §23.8).
+    func addDirectMessageNewListener(_ listener: @escaping @MainActor (String) -> Void) -> UUID {
+        let token = UUID()
+        dmNewListeners[token] = listener
+        return token
+    }
+
+    func removeDirectMessageNewListener(_ token: UUID) {
+        dmNewListeners.removeValue(forKey: token)
     }
 
     /// The copy of a message this workspace holds (an open conversation, or a thread's parent),

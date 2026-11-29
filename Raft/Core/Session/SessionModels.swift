@@ -82,6 +82,12 @@ struct AuthServer: Sendable, Hashable, Codable, Identifiable {
     /// typographic ones, "xin's team" → "xin’s team", the same wherever it appears.
     var displayName: String { name.replacingOccurrences(of: "'", with: "\u{2019}") }
 
+    /// Whether the caller can create Agents on this server (§23.1: `owner` or `admin`).
+    var canCreateAgents: Bool {
+        let normalized = role?.lowercased()
+        return normalized == "owner" || normalized == "admin"
+    }
+
     init(
         id: String, name: String, slug: String? = nil, ownerId: String? = nil, plan: String? = nil,
         role: String? = nil, avatarUrl: String? = nil, hideHumansFromMembers: Bool = false,
