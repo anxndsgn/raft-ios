@@ -124,6 +124,9 @@ enum MessageCollapse {
     /// top and bottom from the text's top.
     static func lineRanges(_ text: NSAttributedString, width: CGFloat) -> [ClosedRange<CGFloat>] {
         guard width > 0, width.isFinite, text.length > 0 else { return [] }
+        #if RAFT_PERF
+        MainActor.assumeIsolated { PerfMonitor.count("collapse_lines") }
+        #endif
         let setter = CTFramesetterCreateWithAttributedString(text)
         let height: CGFloat = 100_000
         let frame = CTFramesetterCreateFrame(setter, CFRange(location: 0, length: 0), CGPath(rect: CGRect(x: 0, y: 0, width: width, height: height), transform: nil), nil)
@@ -300,6 +303,9 @@ struct CollapsibleBodyLayout: Layout {
     }
 
     private func plan(width: CGFloat?, subviews: Subviews) -> Plan {
+        #if RAFT_PERF
+        MainActor.assumeIsolated { PerfMonitor.count("collapse_plan") }
+        #endif
         let blocks = subviews.dropLast()
         var sizes: [CGSize] = []
         var ys: [CGFloat] = []

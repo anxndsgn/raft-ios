@@ -1750,6 +1750,9 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        #if RAFT_PERF
+        PerfMonitor.shared.setScrolling(true)
+        #endif
         rowJumping = false
         dragBeganPinned = keepsEnd && KeyboardPresence.shared.up
         keyboardWentWithDrag = false
@@ -1771,6 +1774,9 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
     }
 
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        #if RAFT_PERF
+        PerfMonitor.shared.setScrolling(false)
+        #endif
         cameToRest()
         verifyShownRows()
     }
@@ -1810,6 +1816,9 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
         lastDragEnd = CACurrentMediaTime()
         if !decelerate {
+            #if RAFT_PERF
+            PerfMonitor.shared.setScrolling(false)
+            #endif
             cameToRest()
             verifyShownRows()
         }

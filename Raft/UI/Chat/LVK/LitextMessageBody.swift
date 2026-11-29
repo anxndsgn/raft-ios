@@ -437,6 +437,9 @@ enum LitextMarkup {
         leading: CGFloat,
         dark: Bool
     ) -> NSAttributedString {
+        #if RAFT_PERF
+        PerfMonitor.count("litext_attr")
+        #endif
         let traits = UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
         func resolved(_ color: Color) -> UIColor { UIColor(color).resolvedColor(with: traits) }
         let text = resolved(.raftTextPrimary)
