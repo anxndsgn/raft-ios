@@ -178,7 +178,7 @@ struct MainTabView: View {
         TabView(selection: selection) {
             ForEach(layout.bar, id: \.self) { page in
                 Tab(value: TabSlot.page(page)) {
-                    PageStack(page: page)
+                    PageStack(page: page, menu: menu)
                 } label: {
                     label(for: page)
                 }
@@ -191,7 +191,7 @@ struct MainTabView: View {
 
     private var lastSlot: some TabContent<TabSlot> {
         Tab(value: TabSlot.more) {
-            PageStack(page: model.overflowTab)
+            PageStack(page: model.overflowTab, menu: menu)
                 .id(model.overflowTab)
         } label: {
             moreLabel
@@ -299,11 +299,17 @@ struct MainTabView: View {
 /// One page's navigation stack and root screen.
 private struct PageStack: View {
     let page: AppTab
+    let menu: MoreMenuController
     @Environment(AppModel.self) private var model
 
     var body: some View {
         NavigationStack(path: Binding(get: { model.path(for: page) }, set: { model.setPath($0, for: page) })) {
             root.routeDestinations()
+        }
+        .background {
+            MoreTabBarAnchor(controller: menu)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
     }
 

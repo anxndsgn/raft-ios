@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UIKit
 @testable import Raft
 
 private func makeTestSession(
@@ -572,5 +573,101 @@ struct AppModelMultiAccountTests {
         let record = AccountRecord(environment: .production, session: session)
         #expect(record.visibleName == "solo@acme.com")
         #expect(record.accessibilityDetail == "app.raft.build")
+    }
+}
+
+// MARK: More Menu Tab Bar Attachment Regression (Build 20)
+
+@MainActor
+struct MoreMenuTabBarAttachmentTests {
+    @Test func overlappingTabBarControllersBindEachMenuToItsOwnTabBarController() {
+        let root = UIViewController()
+        let oldTBC = UITabBarController()
+        let newTBC = UITabBarController()
+
+        let oldTab = UIViewController()
+        let newTab = UIViewController()
+        oldTBC.viewControllers = [oldTab]
+        newTBC.viewControllers = [newTab]
+
+        // Simulate RootView's 0.25s cross-fade: outgoing oldTBC is still first in root.children
+        // when the incoming newTBC mounts after an account switch.
+        root.addChild(oldTBC)
+        root.view.addSubview(oldTBC.view)
+        oldTBC.didMove(toParent: root)
+
+        root.addChild(newTBC)
+        root.view.addSubview(newTBC.view)
+        newTBC.didMove(toParent: root)
+
+        let oldMenu = MoreMenuController()
+        let newMenu = MoreMenuController()
+
+        let oldAnchor = MoreTabBarAnchor.AnchorViewController()
+        oldAnchor.controller = oldMenu
+        oldTab.addChild(oldAnchor)
+        oldTab.view.addSubview(oldAnchor.view)
+        oldAnchor.didMove(toParent: oldTab)
+
+        let newAnchor = MoreTabBarAnchor.AnchorViewController()
+        newAnchor.controller = newMenu
+        newTab.addChild(newAnchor)
+        newTab.view.addSubview(newAnchor.view)
+        newAnchor.didMove(toParent: newTab)
+
+        #expect(oldMenu.tabBarController === oldTBC)
+        #expect(newMenu.tabBarController === newTBC)
+        #expect(newMenu.attachedHostView === newTBC.view)
+        #expect(newMenu.installedRecognizers.count == 4)
+        for recognizer in newMenu.installedRecognizers {
+            #expect(newTBC.view.gestureRecognizers?.contains(recognizer) == true)
+            #expect(oldTBC.view.gestureRecognizers?.contains(recognizer) != true)
+        }
+
+        // Simulate old MainStage finishing its fade-out and dismantling.
+        oldMenu.detach()
+        oldTBC.willMove(toParent: nil)
+        oldTBC.view.removeFromSuperview()
+        oldTBC.removeFromParent()
+
+        #expect(oldMenu.tabBarController == nil)
+        #expect(oldMenu.installedRecognizers.isEmpty)
+        #expect(newMenu.tabBarController === newTBC)
+        #expect(newMenu.attachedHostView === newTBC.view)
+        #expect(newMenu.installedRecognizers.count == 4)
+        for recognizer in newMenu.installedRecognizers {
+            #expect(newTBC.view.gestureRecognizers?.contains(recognizer) == true)
+        }
+    }
+
+    @Test func repeatedAttachToSameTabBarControllerDoesNotDuplicateRecognizers() {
+        let tbc = UITabBarController()
+        let tabA = UIViewController()
+        let tabB = UIViewController()
+        tbc.viewControllers = [tabA, tabB]
+
+        let menu = MoreMenuController()
+
+        let anchorA = MoreTabBarAnchor.AnchorViewController()
+        anchorA.controller = menu
+        tabA.addChild(anchorA)
+        tabA.view.addSubview(anchorA.view)
+        anchorA.didMove(toParent: tabA)
+
+        let firstRecognizers = menu.installedRecognizers
+        #expect(firstRecognizers.count == 4)
+
+        let anchorB = MoreTabBarAnchor.AnchorViewController()
+        anchorB.controller = menu
+        tabB.addChild(anchorB)
+        tabB.view.addSubview(anchorB.view)
+        anchorB.didMove(toParent: tabB)
+
+        #expect(menu.installedRecognizers.count == 4)
+        #expect(zip(firstRecognizers, menu.installedRecognizers).allSatisfy { $0 === $1 })
+        let attachedCount = tbc.view.gestureRecognizers?.filter { candidate in
+            firstRecognizers.contains { $0 === candidate }
+        }.count
+        #expect(attachedCount == 4)
     }
 }

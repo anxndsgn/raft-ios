@@ -40,11 +40,27 @@ final class MoreMenuController {
     @ObservationIgnored var onSelectSlot: ((TabSlot) -> Void)?
     @ObservationIgnored var onOpenChange: ((Bool) -> Void)?
     @ObservationIgnored weak var tabBarController: UITabBarController?
+    @ObservationIgnored private lazy var barHook: MoreBarHook = {
+        let hook = MoreBarHook()
+        hook.controller = self
+        return hook
+    }()
     @ObservationIgnored private let haptics = UISelectionFeedbackGenerator()
     @ObservationIgnored var reduceMotion = UIAccessibility.isReduceMotionEnabled
     @ObservationIgnored private var closing = false
     /// Presented at the bar's shape, waiting for the panel to be drawn before it grows.
     @ObservationIgnored private var growPending = false
+
+    func attach(to tabBarController: UITabBarController) {
+        barHook.attach(to: tabBarController)
+    }
+
+    func detach() {
+        barHook.detach()
+    }
+
+    var attachedHostView: UIView? { barHook.host }
+    var installedRecognizers: [UIGestureRecognizer] { barHook.installedRecognizers }
 
     static let padding: CGFloat = 8
     static let sideWidth: CGFloat = 224
@@ -192,97 +208,162 @@ final class MoreMenuController {
 
 // MARK: Hook on the bar
 
-/// Finds the tab bar controller and adds the last slot's gestures (§16.2c): a tap on the slot
-/// while it is not selected, or selected in a pushed page, is left to the bar (it switches, or
-/// goes back to the root, like any tab); a tap at the root of its page opens the menu; a 0.35 s press, or a drag up of more than 12pt, opens the menu and
-/// tracks the finger over its rows.
+/// Anchors a `MoreMenuController` to its own enclosing `UITabBarController` via UIKit's
+/// `UIViewController.tabBarController` chain. Placed inside each tab's `PageStack` so that during
+/// animated workspace / account transitions (when an outgoing `MainStage` still holds an older
+/// `UITabBarController` in `window.rootViewController.children`), the incoming menu always binds
+/// to its own tab bar controller and never latches onto the dying one.
+struct MoreTabBarAnchor: UIViewControllerRepresentable {
+    let controller: MoreMenuController
+
+    func makeUIViewController(context: Context) -> AnchorViewController {
+        let vc = AnchorViewController()
+        vc.controller = controller
+        return vc
+    }
+
+    func updateUIViewController(_ vc: AnchorViewController, context: Context) {
+        vc.controller = controller
+        vc.attachIfReady()
+    }
+
+    final class AnchorViewController: UIViewController {
+        weak var controller: MoreMenuController?
+
+        override func loadView() {
+            let view = UIView()
+            view.isUserInteractionEnabled = false
+            view.backgroundColor = .clear
+            self.view = view
+        }
+
+        override func didMove(toParent parent: UIViewController?) {
+            super.didMove(toParent: parent)
+            attachIfReady()
+        }
+
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            attachIfReady()
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            attachIfReady()
+        }
+
+        override func viewDidLayoutSubviews() {
+            super.viewDidLayoutSubviews()
+            attachIfReady()
+        }
+
+        func attachIfReady() {
+            guard let tbc = tabBarController else { return }
+            controller?.attach(to: tbc)
+        }
+    }
+}
+
+/// Cleans up the bar's gesture recognizers when `MainTabView` is torn down (for example on an
+/// account or server switch).
 struct MoreSlotHook: UIViewRepresentable {
     let controller: MoreMenuController
 
-    func makeUIView(context: Context) -> HookView {
-        let view = HookView()
-        view.controller = controller
+    final class Coordinator {
+        weak var controller: MoreMenuController?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> UIView {
+        context.coordinator.controller = controller
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        view.backgroundColor = .clear
         return view
     }
 
-    func updateUIView(_ view: HookView, context: Context) {
-        view.controller = controller
-        view.install()
+    func updateUIView(_ view: UIView, context: Context) {
+        context.coordinator.controller = controller
     }
 
-    final class HookView: UIView, UIGestureRecognizerDelegate {
-        static let pressDuration: TimeInterval = 0.35
-        static let pressSlop: CGFloat = 10
-        static let dragToOpen: CGFloat = 12
+    static func dismantleUIView(_ view: UIView, coordinator: Coordinator) {
+        coordinator.controller?.detach()
+    }
+}
 
-        weak var controller: MoreMenuController?
-        private weak var host: UIView?
-        private var press: UILongPressGestureRecognizer?
-        private var pan: UIPanGestureRecognizer?
-        private var tap: UITapGestureRecognizer?
-        /// A drag of the bar's lens that began on another tab (§16.2c 5).
-        private var lens: UIPanGestureRecognizer?
-        private var dwell: DispatchWorkItem?
-        private var dwellStart: CGPoint?
-        private var lensTracking = false
-        static let dwellDuration: TimeInterval = 0.5
-        static let dwellSlop: CGFloat = 8
-        private var start: CGPoint = .zero
-        private var dragged = false
+/// Installs and owns the last slot's gestures (§16.2c) on its `UITabBarController.view`: a tap
+/// on the slot while it is not selected, or selected in a pushed page, is left to the bar (it
+/// switches, or goes back to the root, like any tab); a tap at the root of its page opens the
+/// menu; a 0.35 s press, or a drag up of more than 12pt, opens the menu and tracks the finger
+/// over its rows.
+@MainActor
+private final class MoreBarHook: NSObject, UIGestureRecognizerDelegate {
+    static let pressDuration: TimeInterval = 0.35
+    static let pressSlop: CGFloat = 10
+    static let dragToOpen: CGFloat = 12
 
-        override init(frame: CGRect) {
-            super.init(frame: frame)
-            isUserInteractionEnabled = false
-            backgroundColor = .clear
+    weak var controller: MoreMenuController?
+    private(set) weak var host: UIView?
+    private var press: UILongPressGestureRecognizer?
+    private var pan: UIPanGestureRecognizer?
+    private var tap: UITapGestureRecognizer?
+    /// A drag of the bar's lens that began on another tab (§16.2c 5).
+    private var lens: UIPanGestureRecognizer?
+    private var dwell: DispatchWorkItem?
+    private var dwellStart: CGPoint?
+    private var lensTracking = false
+    static let dwellDuration: TimeInterval = 0.5
+    static let dwellSlop: CGFloat = 8
+    private var start: CGPoint = .zero
+    private var dragged = false
+
+    var installedRecognizers: [UIGestureRecognizer] {
+        [press, pan, tap, lens].compactMap { $0 }
+    }
+
+    /// VoiceOver's "Switch page" on the last slot (§16.2c a11y): SwiftUI's `Tab` has no custom
+    /// actions, so they go on the bar's element for it (identifier `tab-more`).
+    private func installSwitchAction() {
+        guard let controller, let tbc = controller.tabBarController else { return }
+        func find(_ view: UIView) -> UIView? {
+            if view.accessibilityIdentifier == "tab-more" { return view }
+            for sub in view.subviews { if let hit = find(sub) { return hit } }
+            return nil
         }
+        guard let element = TabBarGeometry.barViews(in: tbc).lazy.compactMap(find).first else { return }
+        let name = L10n.t("ios_tab_last_slot_switch_action_a11y", "Switch page")
+        guard element.accessibilityCustomActions?.first?.name != name else { return }
+        element.accessibilityCustomActions = [UIAccessibilityCustomAction(name: name) { [weak controller] _ in
+            controller?.open()
+            return true
+        }]
+    }
 
-        required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    private func readOrientation() {
+        installSwitchAction()
+        guard let controller, let tbc = controller.tabBarController, !controller.isPresented,
+              let capsule = TabBarGeometry.capsule(in: tbc) else { return }
+        let vertical = capsule.height > capsule.width
+        if controller.barIsVertical != vertical { controller.barIsVertical = vertical }
+    }
 
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            install()
+    private func removeRecognizers() {
+        for recognizer in [press, pan, tap, lens] as [UIGestureRecognizer?] {
+            if let recognizer { host?.removeGestureRecognizer(recognizer) }
         }
+        press = nil
+        pan = nil
+        tap = nil
+        lens = nil
+        host = nil
+    }
 
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            install()
-            // The bar turns into the column (and back) when the screen folds or rotates.
-            DispatchQueue.main.async { [weak self] in self?.readOrientation() }
-        }
-
-        /// VoiceOver's "Switch page" on the last slot (§16.2c a11y): SwiftUI's `Tab` has no custom
-        /// actions, so they go on the bar's element for it (identifier `tab-more`).
-        private func installSwitchAction() {
-            guard let controller, let tbc = controller.tabBarController else { return }
-            func find(_ view: UIView) -> UIView? {
-                if view.accessibilityIdentifier == "tab-more" { return view }
-                for sub in view.subviews { if let hit = find(sub) { return hit } }
-                return nil
-            }
-            guard let element = TabBarGeometry.barViews(in: tbc).lazy.compactMap(find).first else { return }
-            let name = L10n.t("ios_tab_last_slot_switch_action_a11y", "Switch page")
-            guard element.accessibilityCustomActions?.first?.name != name else { return }
-            element.accessibilityCustomActions = [UIAccessibilityCustomAction(name: name) { [weak controller] _ in
-                controller?.open()
-                return true
-            }]
-        }
-
-        private func readOrientation() {
-            installSwitchAction()
-            guard let controller, let tbc = controller.tabBarController, !controller.isPresented,
-                  let capsule = TabBarGeometry.capsule(in: tbc) else { return }
-            let vertical = capsule.height > capsule.width
-            if controller.barIsVertical != vertical { controller.barIsVertical = vertical }
-        }
-
-        func install() {
-            guard let window, let tbc = Self.tabBarController(in: window.rootViewController) else { return }
-            controller?.tabBarController = tbc
-            guard let target = tbc.view, host !== target else { return }
-            for recognizer in [press, pan, tap, lens] as [UIGestureRecognizer?] {
-                if let recognizer { host?.removeGestureRecognizer(recognizer) }
-            }
+    func attach(to tbc: UITabBarController) {
+        controller?.tabBarController = tbc
+        guard let target = tbc.view else { return }
+        if host !== target {
+            removeRecognizers()
             let press = UILongPressGestureRecognizer(target: self, action: #selector(handlePress(_:)))
             press.minimumPressDuration = Self.pressDuration
             press.allowableMovement = Self.pressSlop
@@ -309,192 +390,197 @@ struct MoreSlotHook: UIViewRepresentable {
             host = target
             readOrientation()
         }
+        // The bar turns into the column (and back) when the screen folds or rotates, and its
+        // geometry settles after layout finishes.
+        DispatchQueue.main.async { [weak self] in self?.readOrientation() }
+    }
 
-        private static func tabBarController(in controller: UIViewController?) -> UITabBarController? {
-            guard let controller else { return nil }
-            if let tbc = controller as? UITabBarController { return tbc }
-            for child in controller.children {
-                if let found = tabBarController(in: child) { return found }
-            }
-            return nil
+    func detach() {
+        cancelDwell()
+        lensTracking = false
+        dragged = false
+        if let controller, controller.isPresented {
+            controller.close(animated: false)
         }
+        removeRecognizers()
+        controller?.tabBarController = nil
+    }
 
-        private func isBarRecognizer(_ other: UIGestureRecognizer) -> Bool {
-            guard let view = other.view, let tbc = controller?.tabBarController else { return false }
-            return TabBarGeometry.barViews(in: tbc).contains { view.isDescendant(of: $0) }
-        }
+    private func isBarRecognizer(_ other: UIGestureRecognizer) -> Bool {
+        guard let view = other.view, let tbc = controller?.tabBarController else { return false }
+        return TabBarGeometry.barViews(in: tbc).contains { view.isDescendant(of: $0) }
+    }
 
-        /// The bar's own press (its lens) lets go, so lifting the finger does not also switch tabs.
-        private func cancelBarGestures() {
-            guard let tbc = controller?.tabBarController else { return }
-            func walk(_ view: UIView) {
-                for recognizer in view.gestureRecognizers ?? [] where recognizer.isEnabled && recognizer.state != .possible {
-                    recognizer.isEnabled = false
-                    recognizer.isEnabled = true
-                }
-                view.subviews.forEach(walk)
+    /// The bar's own press (its lens) lets go, so lifting the finger does not also switch tabs.
+    private func cancelBarGestures() {
+        guard let tbc = controller?.tabBarController else { return }
+        func walk(_ view: UIView) {
+            for recognizer in view.gestureRecognizers ?? [] where recognizer.isEnabled && recognizer.state != .possible {
+                recognizer.isEnabled = false
+                recognizer.isEnabled = true
             }
-            TabBarGeometry.barViews(in: tbc).forEach(walk)
+            view.subviews.forEach(walk)
         }
+        TabBarGeometry.barViews(in: tbc).forEach(walk)
+    }
 
-        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-            if gestureRecognizer === lens {
-                // Touches that start on another tab of the bar.
-                guard let controller, !controller.isPresented, let tbc = controller.tabBarController,
-                      !tbc.isTabBarHidden, let window = tbc.view.window,
-                      let capsule = TabBarGeometry.capsule(in: tbc),
-                      let slot = TabBarGeometry.lastSlotRect(in: tbc, slots: max(controller.slots.count, 1))
-                else { return false }
-                let point = touch.location(in: window)
-                return capsule.contains(point) && !slot.contains(point)
-            }
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        if gestureRecognizer === lens {
+            // Touches that start on another tab of the bar.
             guard let controller, !controller.isPresented, let tbc = controller.tabBarController,
                   !tbc.isTabBarHidden, let window = tbc.view.window,
-                  let slot = TabBarGeometry.lastSlotRect(in: tbc, slots: max(controller.slots.count, 1)),
-                  slot.contains(touch.location(in: window))
+                  let capsule = TabBarGeometry.capsule(in: tbc),
+                  let slot = TabBarGeometry.lastSlotRect(in: tbc, slots: max(controller.slots.count, 1))
             else { return false }
-            // Not selected: a tap is the bar's (it switches to the slot's page).
-            // Selected but in a pushed page: the bar's re-select goes back to the root.
-            if gestureRecognizer === tap { return controller.slotSelected && controller.slotAtRoot }
-            return true
+            let point = touch.location(in: window)
+            return capsule.contains(point) && !slot.contains(point)
         }
+        guard let controller, !controller.isPresented, let tbc = controller.tabBarController,
+              !tbc.isTabBarHidden, let window = tbc.view.window,
+              let slot = TabBarGeometry.lastSlotRect(in: tbc, slots: max(controller.slots.count, 1)),
+              slot.contains(touch.location(in: window))
+        else { return false }
+        // Not selected: a tap is the bar's (it switches to the slot's page).
+        // Selected but in a pushed page: the bar's re-select goes back to the root.
+        if gestureRecognizer === tap { return controller.slotSelected && controller.slotAtRoot }
+        return true
+    }
 
-        override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            if gestureRecognizer === lens { return true }
-            guard gestureRecognizer === pan, let pan, let window = pan.view?.window else { return true }
-            // Only a drag up (on the vertical bar: toward the content) opens the menu.
-            let move = pan.translation(in: window)
-            if controller?.barIsVertical == true { return move.x < 0 && abs(move.x) > abs(move.y) }
-            return move.y < 0 && abs(move.y) > abs(move.x)
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        if gestureRecognizer === lens { return true }
+        guard gestureRecognizer === pan, let pan, let window = pan.view?.window else { return true }
+        // Only a drag up (on the vertical bar: toward the content) opens the menu.
+        let move = pan.translation(in: window)
+        if controller?.barIsVertical == true { return move.x < 0 && abs(move.x) > abs(move.y) }
+        return move.y < 0 && abs(move.y) > abs(move.x)
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        // The bar's lens follows the finger until ours takes over (`cancelBarGestures`).
+        if gestureRecognizer === lens || other === lens { return true }
+        return gestureRecognizer !== tap && isBarRecognizer(other)
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+        // On the selected slot a tap opens the menu instead of the bar's re-select.
+        gestureRecognizer === tap && isBarRecognizer(other)
+    }
+
+    private func openTracking(at point: CGPoint) {
+        guard let controller, !controller.isPresented else { return }
+        cancelBarGestures()
+        start = point
+        // Next turn: the bar's lens lets go first, or the panel is drawn under it at the bar's shape.
+        DispatchQueue.main.async { controller.open() }
+    }
+
+    @objc private func handleTap(_ tap: UITapGestureRecognizer) {
+        guard tap.state == .ended, let controller, !controller.isPresented else { return }
+        controller.open()
+    }
+
+    @objc private func handlePress(_ press: UILongPressGestureRecognizer) {
+        guard let controller, let window = press.view?.window else { return }
+        let point = press.location(in: window)
+        switch press.state {
+        case .began:
+            dragged = false
+            openTracking(at: point)
+        case .changed:
+            if !dragged, hypot(point.x - start.x, point.y - start.y) > 8 { dragged = true }
+            if dragged { controller.hover(at: point) }
+        case .ended:
+            controller.release(dragged: dragged)
+        case .cancelled, .failed:
+            if dragged { controller.close() }
+        default:
+            break
         }
+    }
 
-        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-            // The bar's lens follows the finger until ours takes over (`cancelBarGestures`).
-            if gestureRecognizer === lens || other === lens { return true }
-            return gestureRecognizer !== tap && isBarRecognizer(other)
-        }
+    /// The slot's area for a lens dragged onto it: 20pt more above the bar (40pt toward the
+    /// content on the vertical bar).
+    private func dwellArea() -> CGRect? {
+        guard let controller, let tbc = controller.tabBarController,
+              let slot = TabBarGeometry.lastSlotRect(in: tbc, slots: max(controller.slots.count, 1)) else { return nil }
+        if controller.barIsVertical { return CGRect(x: slot.minX - 40, y: slot.minY, width: slot.width + 40, height: slot.height) }
+        return CGRect(x: slot.minX, y: slot.minY - 20, width: slot.width, height: slot.height + 20)
+    }
 
-        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-            // On the selected slot a tap opens the menu instead of the bar's re-select.
-            gestureRecognizer === tap && isBarRecognizer(other)
-        }
+    private func cancelDwell() {
+        dwell?.cancel()
+        dwell = nil
+        dwellStart = nil
+    }
 
-        private func openTracking(at point: CGPoint) {
-            guard let controller, !controller.isPresented else { return }
-            cancelBarGestures()
-            start = point
-            // Next turn: the bar's lens lets go first, or the panel is drawn under it at the bar's shape.
-            DispatchQueue.main.async { controller.open() }
-        }
-
-        @objc private func handleTap(_ tap: UITapGestureRecognizer) {
-            guard tap.state == .ended, let controller, !controller.isPresented else { return }
-            controller.open()
-        }
-
-        @objc private func handlePress(_ press: UILongPressGestureRecognizer) {
-            guard let controller, let window = press.view?.window else { return }
-            let point = press.location(in: window)
-            switch press.state {
-            case .began:
-                dragged = false
-                openTracking(at: point)
-            case .changed:
-                if !dragged, hypot(point.x - start.x, point.y - start.y) > 8 { dragged = true }
-                if dragged { controller.hover(at: point) }
-            case .ended:
-                controller.release(dragged: dragged)
-            case .cancelled, .failed:
-                if dragged { controller.close() }
-            default:
-                break
-            }
-        }
-
-        /// The slot's area for a lens dragged onto it: 20pt more above the bar (40pt toward the
-        /// content on the vertical bar).
-        private func dwellArea() -> CGRect? {
-            guard let controller, let tbc = controller.tabBarController,
-                  let slot = TabBarGeometry.lastSlotRect(in: tbc, slots: max(controller.slots.count, 1)) else { return nil }
-            if controller.barIsVertical { return CGRect(x: slot.minX - 40, y: slot.minY, width: slot.width + 40, height: slot.height) }
-            return CGRect(x: slot.minX, y: slot.minY - 20, width: slot.width, height: slot.height + 20)
-        }
-
-        private func cancelDwell() {
-            dwell?.cancel()
-            dwell = nil
-            dwellStart = nil
-        }
-
-        /// The lens from another tab rests on the slot for 0.5 s (8pt slop): the menu opens and
-        /// follows the finger. A lift before that is the bar's: it switches to the slot's page.
-        @objc private func handleLens(_ lens: UIPanGestureRecognizer) {
-            guard let controller, let window = lens.view?.window else { return }
-            let point = lens.location(in: window)
-            switch lens.state {
-            case .began, .changed:
-                if lensTracking {
-                    controller.hover(at: point)
-                    return
-                }
-                guard let area = dwellArea(), area.contains(point), !controller.isPresented else {
-                    cancelDwell()
-                    return
-                }
-                if let start = dwellStart, hypot(point.x - start.x, point.y - start.y) <= Self.dwellSlop { return }
-                cancelDwell()
-                dwellStart = point
-                let work = DispatchWorkItem { [weak self] in
-                    guard let self, let controller = self.controller, self.lens?.state == .changed || self.lens?.state == .began,
-                          !controller.isPresented else { return }
-                    self.dwell = nil
-                    self.lensTracking = true
-                    self.dragged = true
-                    self.openTracking(at: point)
-                }
-                dwell = work
-                DispatchQueue.main.asyncAfter(deadline: .now() + Self.dwellDuration, execute: work)
-            case .ended:
-                cancelDwell()
-                if lensTracking {
-                    lensTracking = false
-                    // The row under the finger, even if it lifted without moving after the open.
-                    if controller.isPresented {
-                        controller.hover(at: point)
-                        controller.release(dragged: true)
-                    }
-                }
-            case .cancelled, .failed:
-                cancelDwell()
-                if lensTracking {
-                    lensTracking = false
-                    if controller.isPresented { controller.close() }
-                }
-            default:
-                break
-            }
-        }
-
-        @objc private func handlePan(_ pan: UIPanGestureRecognizer) {
-            guard let controller, let window = pan.view?.window else { return }
-            let point = pan.location(in: window)
-            let move = pan.translation(in: window)
-            switch pan.state {
-            case .began, .changed:
-                if !controller.isPresented {
-                    let distance = controller.barIsVertical ? -move.x : -move.y
-                    guard distance > Self.dragToOpen else { return }
-                    dragged = true
-                    openTracking(at: point)
-                }
+    /// The lens from another tab rests on the slot for 0.5 s (8pt slop): the menu opens and
+    /// follows the finger. A lift before that is the bar's: it switches to the slot's page.
+    @objc private func handleLens(_ lens: UIPanGestureRecognizer) {
+        guard let controller, let window = lens.view?.window else { return }
+        let point = lens.location(in: window)
+        switch lens.state {
+        case .began, .changed:
+            if lensTracking {
                 controller.hover(at: point)
-            case .ended:
-                if controller.isPresented { controller.release(dragged: true) }
-            case .cancelled, .failed:
-                if controller.isPresented { controller.close() }
-            default:
-                break
+                return
             }
+            guard let area = dwellArea(), area.contains(point), !controller.isPresented else {
+                cancelDwell()
+                return
+            }
+            if let start = dwellStart, hypot(point.x - start.x, point.y - start.y) <= Self.dwellSlop { return }
+            cancelDwell()
+            dwellStart = point
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, let controller = self.controller, self.lens?.state == .changed || self.lens?.state == .began,
+                      !controller.isPresented else { return }
+                self.dwell = nil
+                self.lensTracking = true
+                self.dragged = true
+                self.openTracking(at: point)
+            }
+            dwell = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.dwellDuration, execute: work)
+        case .ended:
+            cancelDwell()
+            if lensTracking {
+                lensTracking = false
+                // The row under the finger, even if it lifted without moving after the open.
+                if controller.isPresented {
+                    controller.hover(at: point)
+                    controller.release(dragged: true)
+                }
+            }
+        case .cancelled, .failed:
+            cancelDwell()
+            if lensTracking {
+                lensTracking = false
+                if controller.isPresented { controller.close() }
+            }
+        default:
+            break
+        }
+    }
+
+    @objc private func handlePan(_ pan: UIPanGestureRecognizer) {
+        guard let controller, let window = pan.view?.window else { return }
+        let point = pan.location(in: window)
+        let move = pan.translation(in: window)
+        switch pan.state {
+        case .began, .changed:
+            if !controller.isPresented {
+                let distance = controller.barIsVertical ? -move.x : -move.y
+                guard distance > Self.dragToOpen else { return }
+                dragged = true
+                openTracking(at: point)
+            }
+            controller.hover(at: point)
+        case .ended:
+            if controller.isPresented { controller.release(dragged: true) }
+        case .cancelled, .failed:
+            if controller.isPresented { controller.close() }
+        default:
+            break
         }
     }
 }
