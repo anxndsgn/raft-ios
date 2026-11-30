@@ -682,12 +682,12 @@ struct ImageViewerView: View {
 
 /// The close's flight (31): the image between where the close began and the thumbnail, driven by
 /// one animated progress. Only the progress animates, so a moving end is followed, not sprung to.
-private struct HeroFlight: ViewModifier, @MainActor Animatable {
+private struct HeroFlight: ViewModifier, Animatable {
     var from: CGRect
     var to: CGRect
-    var progress: Double
+    nonisolated var progress: Double
 
-    var animatableData: Double {
+    nonisolated var animatableData: Double {
         get { progress }
         set { progress = newValue }
     }

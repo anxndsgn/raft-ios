@@ -191,14 +191,19 @@ enum MessageCollapse {
         return cache
     }()
 
+    private static let lineLayoutsLock = OSAllocatedUnfairLock(initialState: 0)
+
     /// Counts Core Text layouts (`lineRanges` calls through the cache), for tests.
-    nonisolated(unsafe) static var lineLayouts = 0
+    static var lineLayouts: Int {
+        get { lineLayoutsLock.withLock { $0 } }
+        set { lineLayoutsLock.withLock { $0 = newValue } }
+    }
 
     /// `lineRanges`, kept by `key` (laid out once per message block, width and size).
     static func cachedLineRanges(_ key: LinesKey, _ text: () -> NSAttributedString) -> [ClosedRange<CGFloat>] {
         let box = LinesKeyBox(key)
         if let hit = linesCache.object(forKey: box) { return hit.lines }
-        lineLayouts += 1
+        lineLayoutsLock.withLock { $0 += 1 }
         let lines = lineRanges(text(), width: key.width)
         linesCache.setObject(LinesBox(lines), forKey: box)
         return lines
@@ -349,9 +354,14 @@ extension EnvironmentValues {
 // MARK: Layout
 
 /// The folded body's state for its mask (written by `CollapsibleBodyLayout`, read by
-/// `CollapseFadeMask` in the same pass).
-final class CollapseLayoutBox {
-    var fadeBottom: CGFloat?
+/// `CollapseFadeMask` in the same pass). Thread-safe for SwiftUI async rendering (iOS 27+).
+final class CollapseLayoutBox: Sendable {
+    private let storage = OSAllocatedUnfairLock<CGFloat?>(initialState: nil)
+
+    var fadeBottom: CGFloat? {
+        get { storage.withLock { $0 } }
+        set { storage.withLock { $0 = newValue } }
+    }
 }
 
 private struct CollapseBlockKey: LayoutValueKey {
@@ -363,9 +373,15 @@ private struct CollapseLinesKey: LayoutValueKey {
     static let defaultValue: CollapseLines? = nil
 }
 
-/// Read only on the main thread, in the body's layout.
-struct CollapseLines: @unchecked Sendable {
-    let compute: (CGFloat) -> [ClosedRange<CGFloat>]
+/// Thread-safe wrapper for the layout-time line-range callback.
+struct CollapseLines: Sendable {
+    let compute: @Sendable (CGFloat) -> [ClosedRange<CGFloat>]
+}
+
+/// Immutable `NSAttributedString` carrier so `CollapseTextLines` never captures `@MainActor`
+/// view state in a layout closure.
+private struct AttributedStringBox: @unchecked Sendable {
+    let value: NSAttributedString
 }
 
 /// A text block's lines for the fold, laid out once per message block, width and size
@@ -374,12 +390,12 @@ struct CollapseTextLines {
     var id: String
     var text: String
     var fontSize: CGFloat
-    var attributed: () -> NSAttributedString
+    var attributed: NSAttributedString
 
-    var compute: (CGFloat) -> [ClosedRange<CGFloat>] {
-        let id = id, text = text, size = fontSize, attributed = attributed
+    var compute: @Sendable (CGFloat) -> [ClosedRange<CGFloat>] {
+        let id = id, text = text, size = fontSize, box = AttributedStringBox(value: attributed)
         return { width in
-            MessageCollapse.cachedLineRanges(.init(id: id, text: text, width: width, fontSize: size), attributed)
+            MessageCollapse.cachedLineRanges(.init(id: id, text: text, width: width, fontSize: size)) { box.value }
         }
     }
 }
@@ -387,7 +403,7 @@ struct CollapseTextLines {
 /// A body block's kind for the cut, and its clip (it is shown only as tall as it is offered).
 struct CollapseBlockModifier: ViewModifier {
     var kind: MessageCollapse.Block.Kind
-    var lines: ((CGFloat) -> [ClosedRange<CGFloat>])?
+    var lines: (@Sendable (CGFloat) -> [ClosedRange<CGFloat>])?
 
     func body(content: Content) -> some View {
         TopClipLayout { content }

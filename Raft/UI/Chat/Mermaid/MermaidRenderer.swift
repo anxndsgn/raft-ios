@@ -1,6 +1,45 @@
 import Foundation
+import os
 import UIKit
 import WebKit
+
+/// Thread-safe memory and disk cache of measured diagram sizes (`MermaidMetrics`), shared by
+/// `MermaidRenderer` and `MermaidCardHeightLayout`. Kept separate from `@MainActor MermaidRenderer`
+/// so SwiftUI's async rendering thread (iOS 27+) can query cached diagram dimensions without ever
+/// touching `@MainActor` isolation or initialising the renderer off the main thread.
+final class MermaidMetricsCache: Sendable {
+    static let shared = MermaidMetricsCache()
+
+    private let lock = OSAllocatedUnfairLock(initialState: [String: MermaidMetrics]())
+    let directory: URL
+
+    init(directory: URL = MermaidMetricsCache.defaultDirectory()) {
+        self.directory = directory
+    }
+
+    static func defaultDirectory() -> URL {
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let dir = base.appendingPathComponent("Mermaid-v4", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    func metrics(for key: MermaidKey) -> MermaidMetrics? {
+        if let hit = lock.withLock({ $0[key.sizeKey] }) { return hit }
+        let file = directory.appendingPathComponent(key.sizeKey + ".json")
+        guard let data = try? Data(contentsOf: file),
+              let value = try? JSONDecoder().decode(MermaidMetrics.self, from: data)
+        else { return nil }
+        lock.withLock { $0[key.sizeKey] = value }
+        return value
+    }
+
+    func store(_ value: MermaidMetrics, for key: MermaidKey, persist: Bool = true) {
+        lock.withLock { $0[key.sizeKey] = value }
+        guard persist, let data = try? JSONEncoder().encode(value) else { return }
+        try? data.write(to: directory.appendingPathComponent(key.sizeKey + ".json"))
+    }
+}
 
 /// One shared, hidden `WKWebView` that lays out and draws every Mermaid diagram (§21.2).
 ///
@@ -33,22 +72,12 @@ final class MermaidRenderer: NSObject {
         cache.totalCostLimit = 64 * 1024 * 1024
         return cache
     }()
-    private var metrics: [String: MermaidMetrics] = [:]
     private var failures: [String: MermaidFailure] = [:]
-    private let directory: URL = {
-        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        let dir = base.appendingPathComponent("Mermaid-v4", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
-    }()
+    private var directory: URL { MermaidMetricsCache.shared.directory }
 
     /// The layout for `key`, from memory or disk; nil before the first render.
-    func cachedMetrics(_ key: MermaidKey) -> MermaidMetrics? {
-        if let hit = metrics[key.sizeKey] { return hit }
-        let file = directory.appendingPathComponent(key.sizeKey + ".json")
-        guard let data = try? Data(contentsOf: file), let value = try? JSONDecoder().decode(MermaidMetrics.self, from: data) else { return nil }
-        metrics[key.sizeKey] = value
-        return value
+    nonisolated func cachedMetrics(_ key: MermaidKey) -> MermaidMetrics? {
+        MermaidMetricsCache.shared.metrics(for: key)
     }
 
     func cachedFailure(_ key: MermaidKey) -> MermaidFailure? { failures[key.sizeKey] }
@@ -115,10 +144,7 @@ final class MermaidRenderer: NSObject {
         case .success(let value):
             known = value
         }
-        metrics[request.key.sizeKey] = known
-        if let data = try? JSONEncoder().encode(known) {
-            try? data.write(to: directory.appendingPathComponent(request.key.sizeKey + ".json"))
-        }
+        MermaidMetricsCache.shared.store(known, for: request.key)
         let fit = fit(known, request)
         // Only what the card shows (§21.2): the capped part, at the card's scale.
         let rect = CGRect(x: 0, y: 0, width: fit.displaySize.width / fit.scale, height: fit.displaySize.height / fit.scale)

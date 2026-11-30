@@ -806,14 +806,14 @@ enum SentFade {
     }
 }
 
-private struct SentFadeModifier: ViewModifier, @MainActor Animatable {
-    var progress: Double
+private struct SentFadeModifier: ViewModifier, Animatable {
+    nonisolated var progress: Double
     let sent: Bool
     let incoming: Bool
     let idle: Double
     let out: Double
 
-    var animatableData: Double {
+    nonisolated var animatableData: Double {
         get { progress }
         set { progress = newValue }
     }

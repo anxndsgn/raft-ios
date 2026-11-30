@@ -94,7 +94,7 @@ struct LitextMessageText: View {
                     // text's height (the row's height is the SwiftUI text's, as before).
                     .padding(.top, -LitextBodyLabel.overflow(size: font.size * (font.systemScale ?? 1)).top)
                     .padding(.bottom, -LitextBodyLabel.overflow(size: font.size * (font.systemScale ?? 1)).bottom)
-                    .collapseBlock(.text, active: folds, lines: collapse.map { CollapseTextLines(id: $0.id, text: text, fontSize: font.size * (font.systemScale ?? 1), attributed: { attributed }) })
+                    .collapseBlock(.text, active: folds, lines: collapse.map { CollapseTextLines(id: $0.id, text: text, fontSize: font.size * (font.systemScale ?? 1), attributed: attributed) })
                 case .code(let code, _):
                     MessageCodeBlock(code: code, font: font, color: .raftTextPrimary)
                         .collapseBlock(.code(minVisible: codeMinVisible(font)), active: folds)

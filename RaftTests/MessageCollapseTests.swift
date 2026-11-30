@@ -263,4 +263,18 @@ struct MessageCollapseTests {
         }.value
         #expect(equal)
     }
+
+    @Test func collapseLayoutBoxAndLineRangesAreSafeOffMainThread() async {
+        let box = CollapseLayoutBox()
+        let text = String(repeating: "Hello world off main thread. ", count: 20)
+        let attributed = NSAttributedString(string: text, attributes: [.font: UIFont.systemFont(ofSize: 17)])
+        let compute = CollapseTextLines(id: "off-main-lines-\(UUID().uuidString)", text: text, fontSize: 17, attributed: attributed).compute
+        let (fadeBottom, linesCount) = await Task.detached(priority: .userInitiated) {
+            box.fadeBottom = 240
+            let lines = compute(260)
+            return (box.fadeBottom, lines.count)
+        }.value
+        #expect(fadeBottom == 240)
+        #expect(linesCount > 1)
+    }
 }

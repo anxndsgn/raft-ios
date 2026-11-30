@@ -153,4 +153,46 @@ struct MermaidFitTests {
         let scale = MermaidFit.exportScale(size: CGSize(width: 300, height: 2000))
         #expect((2000 + 48) * scale <= 4096.001)
     }
+
+    @Test func cardHeightAndMetricsCacheAreSafeOffMainThread() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mermaid-cache-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let cache = MermaidMetricsCache(directory: dir)
+        let source = "flowchart TD\nA-->B\nB-->C"
+        let fontSize: CGFloat = 14
+        let width: CGFloat = 325
+        let maxHeight: CGFloat = 437
+        let key = MermaidKey(source: source, fontSize: fontSize, maxWidth: width - 24)
+
+        // Cache miss on a background thread falls back to estimated height without touching @MainActor.
+        let estimated = await Task.detached(priority: .userInitiated) {
+            MermaidBlockView.cardHeight(source: source, fontSize: fontSize, width: width, maxHeight: maxHeight, cache: cache)
+        }.value
+        #expect(estimated == 30 + 2 + MermaidFit.estimatedHeight(source: source, maxHeight: maxHeight) + 12)
+
+        // Persist metrics and verify a fresh cache loads from disk off the main thread.
+        let stored = MermaidMetrics(width: 194, height: 280, type: "flowchart", count: 3, accTitle: nil, accDescr: nil)
+        cache.store(stored, for: key, persist: true)
+        let coldCache = MermaidMetricsCache(directory: dir)
+        let layout = MermaidCardHeightLayout(height: { w in
+            MermaidBlockView.cardHeight(source: source, fontSize: fontSize, width: w, maxHeight: maxHeight, cache: coldCache)
+        })
+        let fitted = await Task.detached(priority: .userInitiated) {
+            layout.height(width)
+        }.value
+        let expectedFitted: CGFloat = 30 + 2 + 280 + 12
+        #expect(fitted == expectedFitted)
+
+        // Wide diagram that clips horizontally adds the 44pt wide band instead of 12pt.
+        let wideKey = MermaidKey(source: source + "\nC-->D", fontSize: fontSize, maxWidth: width - 24)
+        let wideMetrics = MermaidMetrics(width: 872, height: 100, type: "flowchart", count: 4, accTitle: nil, accDescr: nil)
+        coldCache.store(wideMetrics, for: wideKey, persist: false)
+        let wideHeight = await Task.detached(priority: .userInitiated) {
+            MermaidBlockView.cardHeight(source: source + "\nC-->D", fontSize: fontSize, width: width, maxHeight: maxHeight, cache: coldCache)
+        }.value
+        #expect(abs(wideHeight - (30 + 2 + 75 + 44)) < 0.001)
+    }
 }

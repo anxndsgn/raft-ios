@@ -135,7 +135,15 @@ struct MermaidBlockView: View {
                 // pass later: the row's sizer (a fresh view, `cardWidth` 0) measured the estimate
                 // while the row drew the fit — rows laid out at one height and drawn at another,
                 // and the fold's cut planned on the wrong card height (build 14, b13 review).
-                MermaidCardHeightLayout(height: { width in Self.cardHeight(source: source, fontSize: fontSize, width: width, maxHeight: maxHeight) }) {
+                // Snapshot `source`, `fontSize` and `maxHeight` on `@MainActor` here so the
+                // `@Sendable` layout closure never touches `self` or `MermaidRenderer.keyWindow`
+                // on SwiftUI's async rendering thread (iOS 27+).
+                let source = self.source
+                let fontSize = self.fontSize
+                let maxHeight = self.maxHeight
+                MermaidCardHeightLayout(height: { width in
+                    Self.cardHeight(source: source, fontSize: fontSize, width: width, maxHeight: maxHeight)
+                }) {
                     card
                 }
             }
@@ -317,11 +325,17 @@ struct MermaidBlockView: View {
 
     /// The card's height at `width` (its outer width): the header, the diagram area as fitted
     /// from the size cache (else the estimate) and its bottom (the wide band or 12).
-    static func cardHeight(source: String, fontSize: CGFloat, width: CGFloat, maxHeight: CGFloat) -> CGFloat {
+    nonisolated static func cardHeight(
+        source: String,
+        fontSize: CGFloat,
+        width: CGFloat,
+        maxHeight: CGFloat,
+        cache: MermaidMetricsCache = .shared
+    ) -> CGFloat {
         let inner = max(0, width - 24)
         var area = MermaidFit.estimatedHeight(source: source, maxHeight: maxHeight)
         var band = false
-        if inner > 0, let known = MermaidRenderer.shared.cachedMetrics(MermaidKey(source: source, fontSize: fontSize, maxWidth: inner)) {
+        if inner > 0, let known = cache.metrics(for: MermaidKey(source: source, fontSize: fontSize, maxWidth: inner)) {
             let fit = MermaidFit.fit(size: CGSize(width: known.width, height: known.height), innerWidth: inner, maxHeight: maxHeight)
             area = fit.displaySize.height
             band = fit.clipsRight && !fit.clipsBottom
@@ -476,7 +490,7 @@ private struct MermaidCardPressStyle: ButtonStyle {
 /// Its child offered the width given and the height `height(width)` — the card's size never
 /// taken from what it drew before.
 struct MermaidCardHeightLayout: Layout {
-    var height: (CGFloat) -> CGFloat
+    var height: @Sendable (CGFloat) -> CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard let child = subviews.first else { return .zero }

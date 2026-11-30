@@ -212,12 +212,12 @@ struct MessageActionsOverlay: View {
     static let cardPadding = EdgeInsets(top: 12, leading: 6, bottom: 12, trailing: 6)
     /// The menu's width: its widest row on one line, from 250 to 300. Only a row that does not
     /// fit in 300 (long translations, large text) wraps; the others stay on one line.
-    static let menuMinWidth: CGFloat = 250
-    static let menuMaxWidth: CGFloat = 300
-    static let menuPadding: CGFloat = 6
+    nonisolated static let menuMinWidth: CGFloat = 250
+    nonisolated static let menuMaxWidth: CGFloat = 300
+    nonisolated static let menuPadding: CGFloat = 6
 
     /// The menu's outer width for rows whose widest one-line width is `widestRow`.
-    static func menuWidth(widestRow: CGFloat) -> CGFloat {
+    nonisolated static func menuWidth(widestRow: CGFloat) -> CGFloat {
         min(max(widestRow + menuPadding * 2, menuMinWidth), menuMaxWidth)
     }
     /// The list row's horizontal padding (`MessageRowView`).
