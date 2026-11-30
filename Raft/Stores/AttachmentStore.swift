@@ -1,16 +1,78 @@
 import Foundation
 
 /// Signed attachment URLs (`GET attachments/{id}/url`, short-lived) and downloaded copies for
-/// Quick Look. One per workspace.
+/// Quick Look and the full-screen image viewer. One per workspace, owning a reusable ephemeral
+/// `URLSession` (no shared cookies/cache) invalidated when the workspace stops or deallocates.
 @MainActor
 final class AttachmentStore {
+    private final class SessionSlot: @unchecked Sendable {
+        private let lock = NSLock()
+        private let factory: @Sendable () -> URLSession
+        private var managed: ManagedURLSession?
+        private var invalidated = false
+
+        init(factory: @escaping @Sendable () -> URLSession) {
+            self.factory = factory
+        }
+
+        func acquire() -> ManagedURLSession? {
+            lock.withLock {
+                guard !invalidated else { return nil }
+                if let managed { return managed }
+                let created = ManagedURLSession(session: factory(), ownsSession: true)
+                managed = created
+                return created
+            }
+        }
+
+        func invalidate() {
+            let existing: ManagedURLSession? = lock.withLock {
+                invalidated = true
+                let current = managed
+                managed = nil
+                return current
+            }
+            existing?.invalidate()
+        }
+
+        var hasActiveSession: Bool {
+            lock.withLock { managed != nil && !invalidated }
+        }
+
+        var isInvalidated: Bool {
+            lock.withLock { invalidated }
+        }
+    }
+
     private let api: RaftAPI?
+    private let sessionSlot: SessionSlot
     private var urls: [String: (url: URL, fetchedAt: Date)] = [:]
     private var files: [String: URL] = [:]
     private var inFlight: [String: Task<URL, Error>] = [:]
 
-    init(api: RaftAPI?) {
+    init(
+        api: RaftAPI?,
+        sessionFactory: @escaping @Sendable () -> URLSession = CoreServices.makeIsolatedURLSession
+    ) {
         self.api = api
+        self.sessionSlot = SessionSlot(factory: sessionFactory)
+    }
+
+    deinit {
+        sessionSlot.invalidate()
+    }
+
+    var hasActiveDownloadSession: Bool { sessionSlot.hasActiveSession }
+    var isInvalidated: Bool { sessionSlot.isInvalidated }
+
+    /// Cancels in-flight attachment downloads and invalidates the reusable `URLSession` (called on
+    /// workspace teardown, account switch, and sign-out).
+    func invalidate() {
+        sessionSlot.invalidate()
+        for task in inFlight.values { task.cancel() }
+        inFlight.removeAll()
+        urls.removeAll()
+        files.removeAll()
     }
 
     /// The original file's URL, reused for five minutes.
@@ -52,34 +114,42 @@ final class AttachmentStore {
         return result
     }
 
-    static func tempAttachmentsDirectory() -> URL {
+    nonisolated static func tempAttachmentsDirectory() -> URL {
         FileManager.default.temporaryDirectory.appending(path: "attachments", directoryHint: .isDirectory)
     }
 
-    static func cleanupTempDirectory() {
+    nonisolated static func cleanupTempDirectory() {
         try? FileManager.default.removeItem(at: tempAttachmentsDirectory())
     }
 
     /// A local copy named like the attachment (Quick Look needs a file and uses its extension).
     func localFile(for attachment: MessageAttachment) async throws -> URL {
+        guard !sessionSlot.isInvalidated else { throw URLError(.cancelled) }
         if let file = files[attachment.id], FileManager.default.fileExists(atPath: file.path) { return file }
         if let task = inFlight[attachment.id] { return try await task.value }
         let remote = try await url(for: attachment.id)
+        guard let managed = sessionSlot.acquire() else { throw URLError(.cancelled) }
+        let attachmentId = attachment.id
+        let filename = attachment.filename
         let task = Task<URL, Error> {
-            let downloadSession = CoreServices.makeIsolatedURLSession()
-            defer { downloadSession.invalidateAndCancel() }
-            let (temporary, _) = try await downloadSession.download(from: remote)
-            let folder = Self.tempAttachmentsDirectory().appending(path: attachment.id, directoryHint: .isDirectory)
-            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let name = attachment.filename.isEmpty ? attachment.id : attachment.filename.replacingOccurrences(of: "/", with: "_")
-            let destination = folder.appending(path: name)
-            try? FileManager.default.removeItem(at: destination)
-            try FileManager.default.moveItem(at: temporary, to: destination)
+            var request = URLRequest(url: remote)
+            request.httpShouldHandleCookies = false
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            let (destination, _) = try await managed.download(for: request) { temporary, _ in
+                let folder = Self.tempAttachmentsDirectory().appending(path: attachmentId, directoryHint: .isDirectory)
+                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let name = filename.isEmpty ? attachmentId : filename.replacingOccurrences(of: "/", with: "_")
+                let destination = folder.appending(path: name)
+                try? FileManager.default.removeItem(at: destination)
+                try FileManager.default.moveItem(at: temporary, to: destination)
+                return destination
+            }
             return destination
         }
         inFlight[attachment.id] = task
         defer { inFlight[attachment.id] = nil }
         let file = try await task.value
+        guard !sessionSlot.isInvalidated else { throw URLError(.cancelled) }
         files[attachment.id] = file
         return file
     }

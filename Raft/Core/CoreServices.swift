@@ -1,14 +1,14 @@
 import Foundation
 
-/// Thread-safe owner for an isolated `URLSession` so late HTTP/WebSocket task creation
+/// Thread-safe owner for an isolated `URLSession` so late HTTP/WebSocket/download task creation
 /// after `invalidate()` fails cleanly instead of throwing an Obj-C `NSGenericException`.
 final class ManagedURLSession: @unchecked Sendable {
-    private final class DataTaskBox: @unchecked Sendable {
+    private final class TaskBox: @unchecked Sendable {
         private let lock = NSLock()
-        private var task: URLSessionDataTask?
+        private var task: URLSessionTask?
         private var cancelled = false
 
-        func set(_ newTask: URLSessionDataTask) {
+        func set(_ newTask: URLSessionTask) {
             let shouldCancel: Bool = lock.withLock {
                 task = newTask
                 return cancelled
@@ -17,7 +17,7 @@ final class ManagedURLSession: @unchecked Sendable {
         }
 
         func cancel() {
-            let current: URLSessionDataTask? = lock.withLock {
+            let current: URLSessionTask? = lock.withLock {
                 cancelled = true
                 return task
             }
@@ -35,6 +35,10 @@ final class ManagedURLSession: @unchecked Sendable {
         self.ownsSession = ownsSession
     }
 
+    var isInvalidated: Bool {
+        lock.withLock { invalidated }
+    }
+
     func makeWebSocketTask(with request: URLRequest) -> URLSessionWebSocketTask? {
         lock.withLock {
             guard !invalidated else { return nil }
@@ -43,7 +47,7 @@ final class ManagedURLSession: @unchecked Sendable {
     }
 
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {
-        let taskBox = DataTaskBox()
+        let taskBox = TaskBox()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 let task: URLSessionDataTask? = lock.withLock {
@@ -53,6 +57,45 @@ final class ManagedURLSession: @unchecked Sendable {
                             continuation.resume(throwing: error)
                         } else if let data, let response {
                             continuation.resume(returning: (data, response))
+                        } else {
+                            continuation.resume(throwing: URLError(.unknown))
+                        }
+                    }
+                    created.resume()
+                    return created
+                }
+                if let task {
+                    taskBox.set(task)
+                } else {
+                    continuation.resume(throwing: URLError(.cancelled))
+                }
+            }
+        } onCancel: {
+            taskBox.cancel()
+        }
+    }
+
+    /// Downloads `request` and invokes `moveTo` synchronously inside the completion handler before
+    /// `URLSession` removes its temporary download file.
+    func download(
+        for request: URLRequest,
+        moveTo destination: @escaping @Sendable (URL, URLResponse) throws -> URL
+    ) async throws -> (URL, URLResponse) {
+        let taskBox = TaskBox()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let task: URLSessionDownloadTask? = lock.withLock {
+                    guard !invalidated else { return nil }
+                    let created = session.downloadTask(with: request) { temporary, response, error in
+                        if let error {
+                            continuation.resume(throwing: error)
+                        } else if let temporary, let response {
+                            do {
+                                let moved = try destination(temporary, response)
+                                continuation.resume(returning: (moved, response))
+                            } catch {
+                                continuation.resume(throwing: error)
+                            }
                         } else {
                             continuation.resume(throwing: URLError(.unknown))
                         }

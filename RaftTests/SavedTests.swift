@@ -503,6 +503,423 @@ struct ImageViewerFitTests {
         let zoomed = ImageViewerFit.centering(content: CGSize(width: 920, height: 575), bounds: bounds, fit: fit)
         #expect(zoomed == fit)
     }
+
+    /// Frame 1 synchronous `restInsets` on iPhone Duo matches the settled layout exactly and
+    /// ignores provisional `NavigationStack` frames like `(-84.17, -30, 168.67, 60)`.
+    @Test func synchronousInitialLayoutMatchesDuoAndRejectsProvisionalFrame() {
+        let host = ImageViewerHostMetrics(
+            screen: CGRect(x: 0, y: 0, width: 466, height: 678),
+            window: WindowMetrics(size: CGSize(width: 466, height: 678), safeArea: UIEdgeInsets(top: 0, left: 0, bottom: 34, right: 84)),
+            verticalBar: true
+        )
+        let frame1 = ImageViewerFit.insets(ImageViewerFit.layout(host: host, pageCount: 1))
+        let provisional = CGRect(x: -84.17, y: -30, width: 168.67, height: 60)
+        #expect(!ImageViewerFit.isValidSafeFrame(provisional, in: host.screen))
+        #expect(!ImageViewerFit.isValidSubrect(provisional, in: host.screen))
+
+        let withProvisional = ImageViewerFit.insets(ImageViewerFit.layout(
+            host: host,
+            safeFrame: provisional,
+            capsuleFrame: provisional,
+            pageCount: 1
+        ))
+        let settled = ImageViewerFit.insets(ImageViewerFit.layout(
+            host: host,
+            safeFrame: CGRect(x: 0, y: 24, width: 382, height: 620),
+            capsuleFrame: CGRect(x: 16, y: 584, width: 350, height: 60),
+            pageCount: 1
+        ))
+        let expected = UIEdgeInsets(top: 0, left: 0, bottom: 106, right: 84)
+        #expect(frame1 == expected)
+        #expect(withProvisional == expected)
+        #expect(settled == expected)
+    }
+
+    /// Standard iPhone (horizontal bar): Frame 1 synchronous `restInsets` matches the settled
+    /// layout for both single and multi-image viewers, and does not collapse when the nav bar is
+    /// still hidden during the first 100ms of the opening flight.
+    @Test func synchronousInitialLayoutMatchesHorizontalBarWithoutHiddenBarRetarget() {
+        let host = ImageViewerHostMetrics(
+            screen: CGRect(x: 0, y: 0, width: 402, height: 874),
+            window: WindowMetrics(size: CGSize(width: 402, height: 874), safeArea: UIEdgeInsets(top: 62, left: 0, bottom: 34, right: 0)),
+            verticalBar: false
+        )
+        let singleFrame1 = ImageViewerFit.insets(ImageViewerFit.layout(host: host, pageCount: 1, expectedHorizontalBarHeight: 54))
+        // Simulated NavigationStack safeFrame while `.toolbarVisibility(.hidden)` is active (top = 62 instead of 116).
+        let singleHiddenBar = ImageViewerFit.insets(ImageViewerFit.layout(
+            host: host,
+            safeFrame: CGRect(x: 0, y: 62, width: 402, height: 778),
+            capsuleFrame: CGRect(x: 16, y: 780, width: 370, height: 60),
+            pageCount: 1,
+            expectedHorizontalBarHeight: 54
+        ))
+        let singleSettled = ImageViewerFit.insets(ImageViewerFit.layout(
+            host: host,
+            safeFrame: CGRect(x: 0, y: 116, width: 402, height: 724),
+            capsuleFrame: CGRect(x: 16, y: 780, width: 370, height: 60),
+            pageCount: 1,
+            expectedHorizontalBarHeight: 54
+        ))
+        #expect(singleFrame1 == UIEdgeInsets(top: 116, left: 0, bottom: 106, right: 0))
+        #expect(singleHiddenBar == singleSettled)
+        #expect(singleFrame1 == singleSettled)
+
+        let multiFrame1 = ImageViewerFit.insets(ImageViewerFit.layout(host: host, pageCount: 2, expectedHorizontalBarHeight: 54))
+        let multiSettled = ImageViewerFit.insets(ImageViewerFit.layout(
+            host: host,
+            safeFrame: CGRect(x: 0, y: 116, width: 402, height: 724),
+            capsuleFrame: CGRect(x: 16, y: 780, width: 370, height: 60),
+            counterFrame: CGRect(x: 170, y: 122, width: 60, height: 32),
+            pageCount: 2,
+            expectedHorizontalBarHeight: 54
+        ))
+        #expect(multiFrame1 == UIEdgeInsets(top: 166, left: 0, bottom: 106, right: 0))
+        #expect(multiFrame1 == multiSettled)
+    }
+}
+
+@MainActor
+struct ImageViewerFlightStateMachineTests {
+    private static func makeThumb(width: CGFloat = 200, height: CGFloat = 150) -> UIImage {
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: width, height: height))
+        return renderer.image { ctx in
+            UIColor.systemBlue.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        }
+    }
+
+    @Test func startsHeroFlightSynchronouslyOnFrame1WhenHostIsReady() throws {
+        let json = #"[{"id":"a1","filename":"photo.png","mimeType":"image/png","sizeBytes":100}]"#
+        let images = try JSONDecoder().decode([MessageAttachment].self, from: Data(json.utf8))
+        let core = TestCore(session: sampleSession())
+        let viewer = ImageViewerModel()
+        let thumb = Self.makeThumb(width: 400, height: 300)
+        let sourceRect = CGRect(x: 64, y: 310, width: 240, height: 180)
+        let duoSize = CGSize(width: 466, height: 678)
+        let duoSafe = UIEdgeInsets(top: 0, left: 0, bottom: 34, right: 84)
+
+        var completions: [() -> Void] = []
+        viewer.performAnimation = { _, _, body, completion in
+            body()
+            if let completion { completions.append(completion) }
+        }
+        viewer.reduceMotionOverride = false
+        viewer.updateHostWindow(WindowMetrics(size: duoSize, safeArea: duoSafe))
+        viewer.updateHostScreen(CGRect(origin: .zero, size: duoSize))
+        viewer.updateHostVerticalBar(true)
+        viewer.noteSource(sourceRect, for: "a1")
+        viewer.noteThumbnail(thumb, for: "a1")
+
+        viewer.open(images: images, at: 0, sender: .human(id: "u", name: "U"), date: nil, attachments: AttachmentStore(api: core.api))
+
+        // Synchronously ready on Frame 1 (zero layout wait, zero Task hop).
+        #expect(viewer.begun == true)
+        #expect(viewer.covering == true)
+        #expect(viewer.hiddenAttachmentId == "a1")
+        #expect(viewer.stage == .opening)
+        #expect(viewer.restInsets == UIEdgeInsets(top: 0, left: 0, bottom: 106, right: 84))
+        #expect(viewer.openFrom == sourceRect)
+        let expectedTarget = ImageViewerDismiss.fitted(thumb.size, in: CGRect(origin: .zero, size: duoSize).inset(by: viewer.restInsets))
+        #expect(viewer.openTo == expectedTarget)
+        #expect(viewer.openProgress == 1)
+        #expect(viewer.backdrop == 1)
+        #expect(viewer.chromeIn == true)
+        #expect(viewer.canClose == true)
+
+        // Provisional or mid-flight stage measurements never retarget restInsets while opening.
+        let provisional = CGRect(x: -84.17, y: -30, width: 168.67, height: 60)
+        viewer.updateStageMeasurements(
+            safeFrame: provisional,
+            capsuleFrame: provisional,
+            counterFrame: nil,
+            chromeVisible: true,
+            barsVisible: false
+        )
+        #expect(viewer.restInsets == UIEdgeInsets(top: 0, left: 0, bottom: 106, right: 84))
+
+        // Open spring completion transitions cleanly to .shown.
+        #expect(completions.count == 1)
+        completions.removeFirst()()
+        #expect(viewer.stage == .shown)
+
+        // Swipe-down close drives both closeProgress and backdrop to completion under closeSpring.
+        viewer.drag = CGSize(width: 0, height: 200)
+        viewer.close(zoomed: false)
+        #expect(viewer.stage == .closing)
+        #expect(viewer.closeProgress == 1)
+        #expect(viewer.backdrop == 0)
+        #expect(viewer.chromeIn == false)
+        #expect(viewer.closeFrom != nil)
+        #expect(completions.count == 1)
+        completions.removeFirst()()
+
+        // Close spring completion cleanly resets all flight state for the next open.
+        #expect(viewer.session == nil)
+        #expect(viewer.begun == false)
+        #expect(viewer.covering == false)
+        #expect(viewer.openProgress == 0)
+        #expect(viewer.closeProgress == 0)
+        #expect(viewer.backdrop == 0)
+        #expect(viewer.drag == .zero)
+        #expect(viewer.chromeIn == false)
+        #expect(viewer.canClose == false)
+    }
+
+    @Test func midOpenCloseReversesOpenFlightSmoothlyAndIgnoresStaleOpenCompletion() throws {
+        let json = #"[{"id":"a1","filename":"photo.png","mimeType":"image/png","sizeBytes":100}]"#
+        let images = try JSONDecoder().decode([MessageAttachment].self, from: Data(json.utf8))
+        let core = TestCore(session: sampleSession())
+        let viewer = ImageViewerModel()
+        let thumb = Self.makeThumb(width: 400, height: 300)
+        let sourceRect = CGRect(x: 64, y: 310, width: 240, height: 180)
+        let duoSize = CGSize(width: 466, height: 678)
+        let duoSafe = UIEdgeInsets(top: 0, left: 0, bottom: 34, right: 84)
+
+        var completions: [() -> Void] = []
+        viewer.performAnimation = { _, _, body, completion in
+            body()
+            if let completion { completions.append(completion) }
+        }
+        viewer.reduceMotionOverride = false
+        viewer.updateHostWindow(WindowMetrics(size: duoSize, safeArea: duoSafe))
+        viewer.updateHostScreen(CGRect(origin: .zero, size: duoSize))
+        viewer.updateHostVerticalBar(true)
+        viewer.noteSource(sourceRect, for: "a1")
+        viewer.noteThumbnail(thumb, for: "a1")
+
+        viewer.open(images: images, at: 0, sender: .human(id: "u", name: "U"), date: nil, attachments: AttachmentStore(api: core.api))
+
+        #expect(viewer.stage == .opening)
+        #expect(viewer.canClose == true)
+        #expect(viewer.openProgress == 1)
+        #expect(viewer.backdrop == 1)
+        #expect(viewer.chromeIn == true)
+        #expect(completions.count == 1)
+
+        // Tap Close mid-open: reverses openProgress/backdrop/chromeIn on the active open flight
+        // (closeFrom stays nil so ImageViewerHeroLayer keeps the same Animatable HeroFlight node).
+        viewer.close(zoomed: false)
+        #expect(viewer.stage == .closing)
+        #expect(viewer.canClose == false)
+        #expect(viewer.closeFrom == nil)
+        #expect(viewer.openProgress == 0)
+        #expect(viewer.backdrop == 0)
+        #expect(viewer.chromeIn == false)
+        #expect(completions.count == 2)
+
+        // Second Close tap while already closing is ignored.
+        viewer.close(zoomed: false)
+        #expect(completions.count == 2)
+
+        // Stale openSpring completion firing during close never flips stage back to .shown.
+        completions[0]()
+        #expect(viewer.stage == .closing)
+        #expect(viewer.session != nil)
+
+        // Close spring completion cleans up the session completely.
+        completions[1]()
+        #expect(viewer.session == nil)
+        #expect(viewer.begun == false)
+        #expect(viewer.covering == false)
+        #expect(viewer.openProgress == 0)
+        #expect(viewer.backdrop == 0)
+        #expect(viewer.chromeIn == false)
+    }
+
+    @Test func midOpenCloseBeforeHostLayoutDismissesImmediately() throws {
+        let json = #"[{"id":"a1","filename":"photo.png","mimeType":"image/png","sizeBytes":100}]"#
+        let images = try JSONDecoder().decode([MessageAttachment].self, from: Data(json.utf8))
+        let core = TestCore(session: sampleSession())
+        let viewer = ImageViewerModel()
+
+        viewer.open(images: images, at: 0, sender: .human(id: "u", name: "U"), date: nil, attachments: AttachmentStore(api: core.api))
+        #expect(viewer.session != nil)
+        #expect(viewer.begun == false)
+        #expect(viewer.canClose == true)
+
+        viewer.close(zoomed: false)
+        #expect(viewer.session == nil)
+        #expect(viewer.canClose == false)
+    }
+
+    @Test func reduceMotionOpensDirectlyToShownFade() throws {
+        let json = #"[{"id":"a1","filename":"photo.png","mimeType":"image/png","sizeBytes":100}]"#
+        let images = try JSONDecoder().decode([MessageAttachment].self, from: Data(json.utf8))
+        let core = TestCore(session: sampleSession())
+        let viewer = ImageViewerModel()
+        let size = CGSize(width: 466, height: 678)
+        viewer.reduceMotionOverride = true
+        viewer.updateHostWindow(WindowMetrics(size: size, safeArea: UIEdgeInsets(top: 0, left: 0, bottom: 34, right: 84)))
+        viewer.updateHostScreen(CGRect(origin: .zero, size: size))
+        viewer.updateHostVerticalBar(true)
+        viewer.noteSource(CGRect(x: 64, y: 310, width: 240, height: 180), for: "a1")
+        viewer.noteThumbnail(Self.makeThumb(), for: "a1")
+
+        viewer.open(images: images, at: 0, sender: .human(id: "u", name: "U"), date: nil, attachments: AttachmentStore(api: core.api))
+
+        #expect(viewer.begun == true)
+        #expect(viewer.covering == true)
+        #expect(viewer.stage == .shown)
+        #expect(viewer.backdrop == 1)
+        viewer.dismiss()
+    }
+}
+
+private final class AttachmentDownloadStubProtocol: URLProtocol, @unchecked Sendable {
+    private final class State: @unchecked Sendable {
+        private let lock = NSLock()
+        private var payloads: [URL: Data] = [:]
+        private var observedRequests: [URLRequest] = []
+
+        func register(url: URL, data: Data) {
+            lock.withLock { payloads[url] = data }
+        }
+
+        func reset() {
+            lock.withLock {
+                payloads.removeAll()
+                observedRequests.removeAll()
+            }
+        }
+
+        func record(_ request: URLRequest) -> Data? {
+            lock.withLock {
+                observedRequests.append(request)
+                return request.url.flatMap { payloads[$0] }
+            }
+        }
+
+        func requests() -> [URLRequest] {
+            lock.withLock { observedRequests }
+        }
+    }
+
+    private static let state = State()
+
+    static func register(url: URL, data: Data) { state.register(url: url, data: data) }
+    static func reset() { state.reset() }
+    static func requests() -> [URLRequest] { state.requests() }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let url = request.url, let data = Self.state.record(request) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.fileDoesNotExist))
+            return
+        }
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "image/png"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: data)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}
+
+@MainActor
+struct AttachmentStoreSessionReuseTests {
+    private nonisolated static func makeStubSession(counter: LockedCounter) -> URLSession {
+        counter.increment()
+        let config = URLSessionConfiguration.ephemeral
+        config.httpCookieStorage = nil
+        config.httpShouldSetCookies = false
+        config.urlCache = nil
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.protocolClasses = [AttachmentDownloadStubProtocol.self]
+        return URLSession(configuration: config)
+    }
+
+    private final class LockedCounter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = 0
+        func increment() { lock.withLock { value += 1 } }
+        var count: Int { lock.withLock { value } }
+    }
+
+    @Test func reusesOneIsolatedSessionAcrossDownloadsAndInvalidatesCleanly() async throws {
+        AttachmentDownloadStubProtocol.reset()
+        defer {
+            AttachmentDownloadStubProtocol.reset()
+            AttachmentStore.cleanupTempDirectory()
+        }
+
+        let url1 = URL(string: "https://cdn.raft.test/file-1.png")!
+        let url2 = URL(string: "https://cdn.raft.test/file-2.png")!
+        let url3 = URL(string: "https://cdn.raft.test/file-3.png")!
+        AttachmentDownloadStubProtocol.register(url: url1, data: Data("img-one".utf8))
+        AttachmentDownloadStubProtocol.register(url: url2, data: Data("img-two".utf8))
+        AttachmentDownloadStubProtocol.register(url: url3, data: Data("img-three".utf8))
+
+        let core = TestCore(session: sampleSession())
+        core.server.on("GET attachments/att-reuse-1/url", .json(200, #"{"url":"\#(url1.absoluteString)","expiresAt":"2026-12-01T00:00:00Z"}"#))
+        core.server.on("GET attachments/att-reuse-2/url", .json(200, #"{"url":"\#(url2.absoluteString)","expiresAt":"2026-12-01T00:00:00Z"}"#))
+        core.server.on("GET attachments/att-reuse-3/url", .json(200, #"{"url":"\#(url3.absoluteString)","expiresAt":"2026-12-01T00:00:00Z"}"#))
+
+        let createdSessions = LockedCounter()
+        let store = AttachmentStore(api: core.api) {
+            Self.makeStubSession(counter: createdSessions)
+        }
+
+        // Lazy: no URLSession allocated until a download actually occurs.
+        #expect(createdSessions.count == 0)
+        #expect(!store.hasActiveDownloadSession)
+
+        let att1 = try RaftJSON.decode(MessageAttachment.self, from: Data(#"{"id":"att-reuse-1","filename":"one.png","mimeType":"image/png","sizeBytes":7}"#.utf8))
+        let att2 = try RaftJSON.decode(MessageAttachment.self, from: Data(#"{"id":"att-reuse-2","filename":"two.png","mimeType":"image/png","sizeBytes":7}"#.utf8))
+        let att3 = try RaftJSON.decode(MessageAttachment.self, from: Data(#"{"id":"att-reuse-3","filename":"three.png","mimeType":"image/png","sizeBytes":9}"#.utf8))
+
+        let file1 = try await store.localFile(for: att1)
+        let file2 = try await store.localFile(for: att2)
+
+        #expect(try Data(contentsOf: file1) == Data("img-one".utf8))
+        #expect(try Data(contentsOf: file2) == Data("img-two".utf8))
+        // Exactly ONE isolated URLSession created and reused across both cold downloads.
+        #expect(createdSessions.count == 1)
+        #expect(store.hasActiveDownloadSession)
+
+        // Requests carry no cookies and no Authorization header to storage origin.
+        let requests = AttachmentDownloadStubProtocol.requests()
+        #expect(requests.count == 2)
+        for req in requests {
+            #expect(req.httpShouldHandleCookies == false)
+            #expect(req.value(forHTTPHeaderField: "Authorization") == nil)
+            #expect(req.value(forHTTPHeaderField: "Cookie") == nil)
+        }
+
+        // Invalidation releases the session and rejects subsequent downloads cleanly without creating a new session.
+        store.invalidate()
+        #expect(store.isInvalidated)
+        #expect(!store.hasActiveDownloadSession)
+
+        var rejectedAfterInvalidate = false
+        do {
+            _ = try await store.localFile(for: att3)
+        } catch let error as URLError where error.code == .cancelled {
+            rejectedAfterInvalidate = true
+        }
+        #expect(rejectedAfterInvalidate)
+        #expect(createdSessions.count == 1)
+    }
+
+    @Test func workspaceStopInvalidatesAttachmentSessionAndIsolatesPerAccount() async {
+        let coreA = TestCore(session: sampleSession())
+        let coreB = TestCore(session: sampleSession())
+        let prefs = AppPreferences(defaults: UserDefaults(suiteName: "raft.tests.att.\(UUID().uuidString)")!)
+        let wsA = Workspace(serverId: "s-1", currentUserId: "u-a", accountId: "acct-a", api: coreA.api, preferences: prefs, realtime: nil)
+        let wsB = Workspace(serverId: "s-1", currentUserId: "u-b", accountId: "acct-b", api: coreB.api, preferences: prefs, realtime: nil)
+
+        #expect(wsA.attachments !== wsB.attachments)
+        #expect(!wsA.attachments.isInvalidated)
+        #expect(!wsB.attachments.isInvalidated)
+
+        await wsA.stop()
+        #expect(wsA.attachments.isInvalidated)
+        #expect(!wsB.attachments.isInvalidated)
+
+        await wsB.stop()
+        #expect(wsB.attachments.isInvalidated)
+    }
 }
 
 @MainActor

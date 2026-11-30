@@ -350,6 +350,7 @@ struct MessageImageTile: View {
         .allowsHitTesting(interactive)
         // The viewer flies out of (and back into) this frame; hidden while it shows this image.
         .opacity(viewer?.hiddenAttachmentId == attachment.id ? 0 : 1)
+        .transaction(value: viewer?.hiddenAttachmentId == attachment.id) { $0.animation = nil }
         .onGeometryChange(for: CGRect.self) { proxy in
             proxy.frame(in: .global)
         } action: { frame in

@@ -213,6 +213,7 @@ final class Workspace {
         artifactSummaries.clear()
         artifactImages.clear()
         artifactsHome.clear()
+        attachments.invalidate()
         ownActivityRequests.clear()
         await realtime?.stop(reason: "workspace closed")
     }
