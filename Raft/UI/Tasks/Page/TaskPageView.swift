@@ -56,7 +56,12 @@ private struct TaskPageScreen: View {
         if model.isDeleted {
             TaskDeletedView(number: model.number)
         } else if pushSettled, let conversation = model.conversationRef, model.task != nil, preparedDiscussion == conversation.channelId {
-            ChatView(store: workspace.conversation(for: conversation), ref: conversation, task: TaskPageContext(model: model))
+            ChatView(
+                store: workspace.conversation(for: conversation),
+                ref: conversation,
+                task: TaskPageContext(model: model),
+                composer: workspace.composer(forKey: "chat:\(conversation.channelId)")
+            )
         } else {
             TaskHeadOnlyPage(model: model)
         }

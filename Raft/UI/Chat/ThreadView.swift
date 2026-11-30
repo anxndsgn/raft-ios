@@ -10,7 +10,7 @@ struct ThreadView: View {
     @Environment(Workspace.self) private var workspace
     @Environment(\.scenePhase) private var scenePhase
     @Environment(QuestionCardCenter.self) private var questionCards: QuestionCardCenter?
-    @State private var composer = ComposerModel()
+    @State private var composer: ComposerModel
     @State private var interactions = MessageInteractions()
     @FocusState private var composerFocused: Bool
     @State private var position = ScrollPosition(edge: .top)
@@ -80,8 +80,9 @@ struct ThreadView: View {
     /// §23.7: turning it on or off measures every row again (the reading position kept).
     @AppStorage(MessageCollapse.storageKey) private var collapsesLong = false
 
-    init(store: ThreadStore) {
+    init(store: ThreadStore, composer: ComposerModel = ComposerModel()) {
         self.store = store
+        _composer = State(initialValue: composer)
         guard LVKSwitch.applies(.thread) else { return }
         if store.phase == .loaded, !store.opensAtReply {
             // Held from an earlier visit, its replies in, opened for no reply: the list opens
@@ -588,6 +589,7 @@ struct ThreadView: View {
             replies?.isVisible = false
             KeyboardMotion.shared.stopListening(keyboard.listener)
             keyboard.follower.detach()
+            workspace.pruneEmptyComposer(forKey: draftKey)
             // Answers waiting out their Undo go now (qcard-spec §8.1).
             questionCards?.flush()
         }
@@ -1081,15 +1083,19 @@ struct ThreadView: View {
         }
     }
 
+    private var draftKey: String { "thread:\(store.parentMessageId)" }
+
     /// As `ChatView.retire`: a new model once the collapse has run (#13).
     private func retire(_ draft: ComposerModel) {
         Task { @MainActor in
             let text = draft.text
             try? await Task.sleep(for: ComposerModel.retiresAfterCommit)
             guard composer === draft else { return }
+            let next = draft.successor(sentText: text)
+            workspace.setComposer(next, forKey: draftKey)
             var still = Transaction(animation: nil)
             still.disablesAnimations = true
-            withTransaction(still) { composer = draft.successor(sentText: text) }
+            withTransaction(still) { composer = next }
         }
     }
 

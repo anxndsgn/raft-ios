@@ -83,6 +83,7 @@ final class Workspace {
     @ObservationIgnored private var threads: [String: ThreadStore] = [:]
     @ObservationIgnored private var threadOrder: [String] = []
     @ObservationIgnored private var activeComposers: [ObjectIdentifier: WeakComposer] = [:]
+    @ObservationIgnored private var savedDrafts: [String: ComposerModel] = [:]
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
     @ObservationIgnored private var roomsJoinedCount = 0
     @ObservationIgnored private var started = false
@@ -207,6 +208,7 @@ final class Workspace {
         started = false
         for store in conversations.values { store.isVisible = false }
         activeComposers.removeAll()
+        savedDrafts.removeAll()
         artifactFlags.clear()
         artifactSummaries.clear()
         artifactImages.clear()
@@ -248,11 +250,40 @@ final class Workspace {
         activeComposers.removeValue(forKey: ObjectIdentifier(composer))
     }
 
-    /// True when any mounted composer has unsent text/attachments/quote, or any open conversation
-    /// or thread has pending/failed outgoing messages.
+    /// Returns the in-memory draft composer for `key` (channel or thread), creating a fresh one
+    /// when absent or already sent. Held only in memory for this workspace so navigating back from
+    /// a channel keeps an unsent draft until it is sent, cleared, or discarded on account/server
+    /// switch or sign-out.
+    func composer(forKey key: String) -> ComposerModel {
+        if let existing = savedDrafts[key], !existing.sent {
+            return existing
+        }
+        let fresh = ComposerModel()
+        savedDrafts[key] = fresh
+        return fresh
+    }
+
+    /// Replaces the cached draft composer for `key` (e.g. after sending replaces it with a fresh model).
+    func setComposer(_ composer: ComposerModel, forKey key: String) {
+        savedDrafts[key] = composer
+    }
+
+    /// Drops an empty or already-sent composer from the cache when a conversation disappears so
+    /// `savedDrafts` only retains active unsent drafts.
+    func pruneEmptyComposer(forKey key: String) {
+        if let existing = savedDrafts[key], !existing.hasDraft {
+            savedDrafts.removeValue(forKey: key)
+        }
+    }
+
+    /// True when any mounted or retained composer has unsent text/attachments/quote, or any open
+    /// conversation or thread has pending/failed outgoing messages.
     var hasUnsentDrafts: Bool {
         activeComposers = activeComposers.filter { $0.value.value != nil }
         if activeComposers.values.contains(where: { $0.value?.hasDraft == true }) {
+            return true
+        }
+        if savedDrafts.values.contains(where: { $0.hasDraft }) {
             return true
         }
         if conversations.values.contains(where: { !$0.pending.isEmpty }) {

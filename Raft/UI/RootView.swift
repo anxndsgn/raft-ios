@@ -179,10 +179,17 @@ struct RouteView: View {
     @ViewBuilder private var page: some View {
         switch route {
         case .conversation(let ref):
-            ChatView(store: workspace.conversation(for: ref), ref: ref)
+            ChatView(
+                store: workspace.conversation(for: ref),
+                ref: ref,
+                composer: workspace.composer(forKey: "chat:\(ref.channelId)")
+            )
                 .hidesTabBarWhenPushed()
         case .thread(let ref):
-            ThreadView(store: workspace.thread(for: ref))
+            ThreadView(
+                store: workspace.thread(for: ref),
+                composer: workspace.composer(forKey: "thread:\(ref.parentMessageId)")
+            )
                 .hidesTabBarWhenPushed()
         case .servers:
             ServerPickerView(showsBack: true)

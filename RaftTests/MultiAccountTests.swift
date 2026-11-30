@@ -371,6 +371,32 @@ struct AppModelMultiAccountTests {
         #expect(model.hasUnsentDrafts == false)
     }
 
+    @Test func retainedChannelDraftSurvivesLeaveAndTriggersSwitchWarning() async throws {
+        let s1 = makeTestSession(userId: "u-1", name: "Alice", email: "alice@acme.com", accessToken: "tok-1")
+        let s2 = makeTestSession(userId: "u-2", name: "Bob", email: "bob@acme.com", accessToken: "tok-2")
+        let (model, _, _) = try makeModel(accounts: [(.production, s1, false), (.production, s2, false)], activeIndex: 0)
+        await model.start()
+
+        let ws = try #require(model.workspace)
+        let draft = ws.composer(forKey: "chat:c-general")
+        draft.text = "half typed message"
+        // Simulates leaving the channel (Composer.onDisappear unregisters active composer, ChatView calls pruneEmptyComposer).
+        ws.unregisterComposer(draft)
+        ws.pruneEmptyComposer(forKey: "chat:c-general")
+
+        #expect(model.hasUnsentDrafts == true)
+        #expect(ws.composer(forKey: "chat:c-general") === draft)
+
+        model.requestSwitchAccount(model.accounts[1])
+        #expect(model.pendingSwitchDraft?.target.id == model.accounts[1].id)
+        #expect(model.activeAccount?.userId == "u-1")
+
+        // Clearing the draft removes the warning on leave.
+        draft.text = ""
+        ws.pruneEmptyComposer(forKey: "chat:c-general")
+        #expect(model.hasUnsentDrafts == false)
+    }
+
     @Test func accountLimitBlocksAddButAllowsReauth() async throws {
         let items = (1...5).map { idx in
             (RaftEnvironment.production, makeTestSession(userId: "u-\(idx)", name: "User \(idx)", email: "u\(idx)@acme.com", accessToken: "tok-\(idx)"), idx == 5)

@@ -422,7 +422,7 @@ struct ChatView: View {
     @State private var dmHeaderPressed = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(QuestionCardCenter.self) private var questionCards: QuestionCardCenter?
-    @State private var composer = ComposerModel()
+    @State private var composer: ComposerModel
     @State private var interactions = MessageInteractions()
     @FocusState private var composerFocused: Bool
     @State private var position = ScrollPosition(edge: .bottom)
@@ -533,10 +533,11 @@ struct ChatView: View {
     /// §23.7: turning it on or off measures every row again (the reading position kept).
     @AppStorage(MessageCollapse.storageKey) private var collapsesLong = false
 
-    init(store: ConversationStore, ref: ConversationRef, task: TaskPageContext? = nil) {
+    init(store: ConversationStore, ref: ConversationRef, task: TaskPageContext? = nil, composer: ComposerModel = ComposerModel()) {
         self.store = store
         self.ref = ref
         self.task = task
+        _composer = State(initialValue: composer)
         let top = ref.focusMessageId == nil && (task?.opensAtTop(loadedCount: store.phase == .loaded ? store.messages.count : nil) ?? false)
         _opensAtTop = State(initialValue: top)
         if top { _position = State(initialValue: ScrollPosition(edge: .top)) }
@@ -915,6 +916,7 @@ struct ChatView: View {
                 KeyboardMotion.shared.stopListening(keyboardListener)
                 track.keyboardFollower.detach()
                 detachDMActivity()
+                workspace.pruneEmptyComposer(forKey: draftKey)
                 // Answers waiting out their Undo go now (qcard-spec §8.1).
                 questionCards?.flush()
             }
@@ -2438,14 +2440,18 @@ struct ChatView: View {
     /// The sent draft (drawn empty, `ComposerModel.sent`) gives way to a new model once the
     /// collapse has run (`retiresAfterCommit`): still, as the panel is already at that height
     /// (send-flow b6 #13).
+    private var draftKey: String { "chat:\(store.channelId)" }
+
     private func retire(_ draft: ComposerModel) {
         Task { @MainActor in
             let text = draft.text
             try? await Task.sleep(for: ComposerModel.retiresAfterCommit)
             guard composer === draft else { return }
+            let next = draft.successor(sentText: text)
+            workspace.setComposer(next, forKey: draftKey)
             var still = Transaction(animation: nil)
             still.disablesAnimations = true
-            withTransaction(still) { composer = draft.successor(sentText: text) }
+            withTransaction(still) { composer = next }
         }
     }
 
