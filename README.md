@@ -12,7 +12,8 @@ An unofficial, third-party native iOS client for [Raft](https://raft.build), bui
 - **Agents:** Dedicated Agents tab with live status, activity, and agent detail pages.
 - **Activity & Search:** Activity inbox and full-text message search across conversations.
 - **Customizable Tab Bar:** Reorder bottom tab bar slots in Settings.
-- **Custom Server Support:** Connect to official Raft servers or self-hosted instances.
+- **Multi-Account Switching:** Stay signed in to up to 5 accounts across official and self-hosted Raft servers, switch from Home or Settings, and keep account data isolated.
+- **Custom Server Support:** Connect to official Raft servers or self-hosted instances, with multiple saved custom hosts.
 - **Localization:** English and Simplified Chinese (简体中文).
 
 ## Requirements
@@ -44,10 +45,11 @@ Rafto is built to interoperate with Raft and references the official upstream Ra
 
 Please refer to the `LICENSE` and `NOTICE` files in each upstream repository for the authoritative terms.
 
-## Third-Party Open-Source Dependencies
+## Third-Party Open-Source Dependencies & Acknowledgements
 
-Rafto uses the following third-party open-source projects and assets:
+Rafto uses or draws inspiration from the following third-party open-source projects and assets:
 
+- **[comma](https://github.com/afk-surf/comma)** — Open-source inspiration and reference for Rafto's bottom navigation bar.
 - **[ListViewKit](https://github.com/Lakr233/ListViewKit)** — High-performance list view for UIKit/SwiftUI.
 - **[Litext](https://github.com/Lakr233/Litext)** — Fast CoreText-based text layout and rendering.
 - **Space Grotesk & Space Mono** — Licensed under the SIL Open Font License, Version 1.1 (`OFL-1.1`).
