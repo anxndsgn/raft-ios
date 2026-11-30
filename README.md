@@ -53,3 +53,7 @@ Rafto uses or draws inspiration from the following third-party open-source proje
 - **[ListViewKit](https://github.com/Lakr233/ListViewKit)** — High-performance list view for UIKit/SwiftUI.
 - **[Litext](https://github.com/Lakr233/Litext)** — Fast CoreText-based text layout and rendering.
 - **Space Grotesk & Space Mono** — Licensed under the SIL Open Font License, Version 1.1 (`OFL-1.1`).
+
+## License
+
+Rafto is licensed under the [MIT License](LICENSE). Copyright © 2026 anxndsgn.
