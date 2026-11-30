@@ -64,7 +64,7 @@ struct ArtifactViewerView: View {
         ArtifactViewerScope(
             webBaseURL: model.core.environment.webURL,
             environmentId: model.core.environment.id,
-            accountId: workspace.currentUserId,
+            accountId: workspace.accountId,
             serverId: workspace.serverId,
             isDark: colorScheme == .dark
         )

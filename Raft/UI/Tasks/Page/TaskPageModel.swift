@@ -446,6 +446,10 @@ final class TaskPageModel {
     /// Source lines read this run, by message id (ids are unique across servers).
     private static var readSources: [String: TaskFacts.SourceState] = [:]
 
+    static func clearReadSources() {
+        readSources.removeAll()
+    }
+
     // MARK: Loading
 
     /// The task (cache, then the full row), then its conversation.

@@ -28,6 +28,10 @@ extension RealtimeClient: RealtimeSource {}
 final class Workspace {
     let serverId: String
     let currentUserId: String
+    /// Per-account isolation key (`AccountRecord.id`, defaulting to `currentUserId` in tests/previews).
+    let accountId: String
+    /// Uniquely identifies this workspace view hierarchy across both account and server switches.
+    var identityKey: String { "\(accountId)|\(serverId)" }
     let channelList: ChannelListStore
     let activity: ActivityStore
     /// People and agents (loaded by the app, not by `start()`).
@@ -78,38 +82,57 @@ final class Workspace {
     @ObservationIgnored private var conversationOrder: [String] = []
     @ObservationIgnored private var threads: [String: ThreadStore] = [:]
     @ObservationIgnored private var threadOrder: [String] = []
+    @ObservationIgnored private var activeComposers: [ObjectIdentifier: WeakComposer] = [:]
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
     @ObservationIgnored private var roomsJoinedCount = 0
     @ObservationIgnored private var started = false
+    @ObservationIgnored private var isStopped = false
     @ObservationIgnored let cacheLimit = 12
 
     init(
         serverId: String,
         currentUserId: String,
+        accountId: String? = nil,
         api: RaftAPI,
         preferences: AppPreferences,
-        realtime: (any RealtimeSource)?
+        realtime: (any RealtimeSource)?,
+        homeListCache: HomeListCache? = nil
     ) {
+        let resolvedAccountId = accountId ?? currentUserId
         self.serverId = serverId
         self.currentUserId = currentUserId
+        self.accountId = resolvedAccountId
         self.api = api
         self.preferences = preferences
         self.realtime = realtime
-        channelList = ChannelListStore(api: api, serverId: serverId, currentUserId: currentUserId)
+        channelList = ChannelListStore(
+            api: api,
+            serverId: serverId,
+            currentUserId: currentUserId,
+            accountId: resolvedAccountId,
+            cache: homeListCache
+        )
         activity = ActivityStore(api: api, currentUserId: currentUserId)
         directory = DirectoryStore(api: api, serverId: serverId)
         saved = SavedStore(api: api, preferences: preferences)
         homeExtras = HomeExtrasStore(api: api, serverId: serverId, preferences: preferences, saved: saved)
         attachments = AttachmentStore(api: api)
-        taskStore = TaskStore(api: api, serverId: serverId, currentUserId: currentUserId, preferences: preferences, channelList: channelList)
+        taskStore = TaskStore(
+            api: api,
+            serverId: serverId,
+            currentUserId: currentUserId,
+            accountId: resolvedAccountId,
+            preferences: preferences,
+            channelList: channelList
+        )
         agents = AgentsStore(api: api, serverId: serverId, currentUserId: currentUserId, preferences: preferences)
         computers = ComputersStore(api: api, serverId: serverId, currentUserId: currentUserId, preferences: preferences)
-        artifactFlags = ArtifactFeatureFlagStore(api: api, accountId: currentUserId, serverId: serverId)
+        artifactFlags = ArtifactFeatureFlagStore(api: api, accountId: resolvedAccountId, serverId: serverId)
         artifactSummaries = ArtifactSummaryStore(api: api, serverId: serverId, flags: artifactFlags)
         artifactImages = ArtifactImageStore(api: api, serverId: serverId)
         artifactsHome = ArtifactsHomeStore(
             api: api,
-            accountId: currentUserId,
+            accountId: resolvedAccountId,
             serverId: serverId,
             preferences: preferences,
             flags: artifactFlags,
@@ -147,11 +170,12 @@ final class Workspace {
 
     /// Connects the socket and loads Home.
     func start() async {
-        guard !started else { return }
+        guard !started, !isStopped else { return }
         started = true
         if let realtime {
             let events = await realtime.events()
             let statuses = await realtime.statuses()
+            guard !isStopped, !Task.isCancelled else { return }
             tasks.append(Task { [weak self] in
                 for await event in events {
                     guard let self else { return }
@@ -165,6 +189,7 @@ final class Workspace {
             })
             await realtime.start()
         }
+        guard !isStopped, !Task.isCancelled else { return }
         tasks.append(Task { [weak self] in
             await self?.artifactFlags.load()
         })
@@ -172,6 +197,7 @@ final class Workspace {
     }
 
     func stop() async {
+        isStopped = true
         for task in tasks { task.cancel() }
         tasks = []
         activitySubscriptionTask?.cancel()
@@ -180,6 +206,7 @@ final class Workspace {
         agentActivityListeners = [:]
         started = false
         for store in conversations.values { store.isVisible = false }
+        activeComposers.removeAll()
         artifactFlags.clear()
         artifactSummaries.clear()
         artifactImages.clear()
@@ -204,6 +231,37 @@ final class Workspace {
         if directory.loaded { directory.scheduleAgentsRefresh() }
         if agents.phase == .loaded { await agents.refreshIfStale() }
         if computers.phase == .loaded { await computers.refreshIfStale() }
+    }
+
+    // MARK: Drafts
+
+    private final class WeakComposer {
+        weak var value: ComposerModel?
+        init(_ value: ComposerModel) { self.value = value }
+    }
+
+    func registerComposer(_ composer: ComposerModel) {
+        activeComposers[ObjectIdentifier(composer)] = WeakComposer(composer)
+    }
+
+    func unregisterComposer(_ composer: ComposerModel) {
+        activeComposers.removeValue(forKey: ObjectIdentifier(composer))
+    }
+
+    /// True when any mounted composer has unsent text/attachments/quote, or any open conversation
+    /// or thread has pending/failed outgoing messages.
+    var hasUnsentDrafts: Bool {
+        activeComposers = activeComposers.filter { $0.value.value != nil }
+        if activeComposers.values.contains(where: { $0.value?.hasDraft == true }) {
+            return true
+        }
+        if conversations.values.contains(where: { !$0.pending.isEmpty }) {
+            return true
+        }
+        if threads.values.contains(where: { !$0.pendingBeforeThread.isEmpty || ($0.replies?.pending.isEmpty == false) }) {
+            return true
+        }
+        return false
     }
 
     // MARK: Stores
@@ -390,6 +448,12 @@ final class Workspace {
     /// Open stores (tests, diagnostics).
     var openConversationIds: [String] { conversationOrder }
     var openThreadParentIds: [String] { threadOrder }
+
+    /// True if any open conversation or thread still has unsent/failed outgoing messages.
+    var hasPendingUnsentMessages: Bool {
+        conversations.values.contains { !$0.pending.isEmpty }
+            || threads.values.contains { !($0.replies?.pending.isEmpty ?? true) || !$0.pendingBeforeThread.isEmpty }
+    }
 
     private func touch(_ key: String, in order: inout [String]) {
         order.removeAll { $0 == key }

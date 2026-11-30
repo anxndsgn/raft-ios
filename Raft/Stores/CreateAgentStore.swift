@@ -226,7 +226,7 @@ final class CreateAgentStore {
         let initialTarget = Self.chooseInitialTarget(
             onlineMachines: onlineMachines,
             currentUserId: workspace.currentUserId,
-            rememberedMachineId: createPrefs.lastMachineId(serverId: workspace.serverId),
+            rememberedMachineId: createPrefs.lastMachineId(serverId: workspace.serverId, accountId: workspace.accountId),
             cloudAvailable: cloudAvailable
         )
         target = initialTarget
@@ -461,7 +461,7 @@ final class CreateAgentStore {
         do {
             let created = try await api.createAgent(request, clientCapabilities: clientCapabilities)
             if let chosenMachineId, let chosenRuntimeId {
-                createPrefs.save(serverId: workspace.serverId, machineId: chosenMachineId, runtimeId: chosenRuntimeId)
+                createPrefs.save(serverId: workspace.serverId, machineId: chosenMachineId, runtimeId: chosenRuntimeId, accountId: workspace.accountId)
             }
             agentsStore.upsertCreated(created)
             return .created(created, bufferedDMChannelIds: bufferedDMIds)
@@ -493,7 +493,7 @@ final class CreateAgentStore {
 
             let picked = Self.chooseInitialRuntime(
                 options: catalog.options,
-                rememberedRuntimeId: createPrefs.lastRuntimeId(serverId: workspace.serverId, machineId: machineId)
+                rememberedRuntimeId: createPrefs.lastRuntimeId(serverId: workspace.serverId, machineId: machineId, accountId: workspace.accountId)
             )
             selectedRuntimeId = picked
             if let picked {

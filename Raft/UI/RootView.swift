@@ -23,6 +23,7 @@ struct RootView: View {
     }
 
     var body: some View {
+        @Bindable var model = model
         ZStack {
             switch stage {
             case .launch:
@@ -34,13 +35,60 @@ struct RootView: View {
                 if let workspace = model.workspace {
                     MainStage(workspace: workspace)
                         .environment(workspace)
-                        .id(workspace.serverId)
+                        .id(workspace.identityKey)
                         .transition(.opacity)
                 }
             }
         }
         .animation(.easeInOut(duration: 0.25), value: stage)
         .modifier(RaftToastOverlay())
+        .sheet(item: $model.accountSheet, onDismiss: {
+            model.flushPendingAccountLimitAlert()
+        }) { mode in
+            AddAccountSheet(mode: mode, initialEnvironment: model.environment)
+        }
+        .alert(
+            L10n.t("ios_accounts_limit_alert_title", "Account limit reached"),
+            isPresented: $model.showsAccountLimitAlert
+        ) {
+            Button(L10n.t("common_ok", "OK"), role: .cancel) {}
+        } message: {
+            Text(L10n.f("ios_accounts_limit_alert_message", "You can keep up to %1$d accounts signed in on this device. Sign out of one to add another.", AccountLimits.maxAccounts))
+        }
+        .alert(
+            model.pendingSwitchDraft?.title ?? "",
+            isPresented: Binding(
+                get: { model.pendingSwitchDraft != nil },
+                set: { if !$0 { model.pendingSwitchDraft = nil } }
+            ),
+            presenting: model.pendingSwitchDraft
+        ) { _ in
+            Button(L10n.t("common_cancel", "Cancel"), role: .cancel) {
+                model.pendingSwitchDraft = nil
+            }
+            Button(L10n.t("ios_accounts_switch_action", "Switch"), role: .destructive) {
+                model.confirmSwitchWithDraftLoss()
+            }
+        } message: { confirmation in
+            Text(verbatim: confirmation.message)
+        }
+        .alert(
+            model.pendingSignOut?.title ?? "",
+            isPresented: Binding(
+                get: { model.pendingSignOut != nil },
+                set: { if !$0 { model.pendingSignOut = nil } }
+            ),
+            presenting: model.pendingSignOut
+        ) { _ in
+            Button(L10n.t("common_cancel", "Cancel"), role: .cancel) {
+                model.pendingSignOut = nil
+            }
+            Button(L10n.t("settings_account_logout_action", "Sign out"), role: .destructive) {
+                model.confirmPendingSignOut()
+            }
+        } message: { confirmation in
+            Text(verbatim: confirmation.message)
+        }
         .task { await model.start() }
         .onChange(of: model.session.phase) { model.syncWorkspace() }
         .onChange(of: model.servers.selectedServerId) { model.syncWorkspace() }
@@ -172,6 +220,8 @@ struct RouteView: View {
         case .computer(let machineId):
             ComputerDetailView(machineId: machineId)
                 .hidesTabBarWhenPushed()
+        case .accounts:
+            AccountsView()
         case .tabBarSettings:
             TabBarSettingsView()
         case .artifactViewer(let request):

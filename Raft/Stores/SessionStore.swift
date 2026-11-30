@@ -5,6 +5,13 @@ import Observation
 @MainActor
 protocol BrowserAuthenticating: AnyObject {
     func authenticate(url: URL, callbackScheme: String) async throws -> URL
+    func authenticate(url: URL, callbackScheme: String, ephemeral: Bool) async throws -> URL
+}
+
+extension BrowserAuthenticating {
+    func authenticate(url: URL, callbackScheme: String, ephemeral: Bool) async throws -> URL {
+        try await authenticate(url: url, callbackScheme: callbackScheme)
+    }
 }
 
 extension WebAuthenticator: BrowserAuthenticating {
@@ -43,6 +50,10 @@ final class SessionStore {
 
     @ObservationIgnored let core: CoreServices
     @ObservationIgnored private var watchTask: Task<Void, Never>?
+    /// Optional callbacks observed by `AppModel` to synchronize multi-account state without races.
+    @ObservationIgnored var onSignedIn: (@MainActor (StoredSession) -> Void)?
+    @ObservationIgnored var onUpdated: (@MainActor (StoredSession) -> Void)?
+    @ObservationIgnored var onExpired: (@MainActor () -> Void)?
 
     init(core: CoreServices) {
         self.core = core
@@ -69,14 +80,18 @@ final class SessionStore {
             for await event in await manager.events() {
                 guard let self else { return }
                 switch event {
-                case .signedIn(let value), .updated(let value):
+                case .signedIn(let value):
                     self.apply(value)
+                case .updated(let value):
+                    self.apply(value)
+                    self.onUpdated?(value)
                 case .signedOut:
                     self.apply(nil)
                 case .expired:
                     self.apply(nil)
                     self.sessionExpired = true
                     self.notice = "Your session expired. Sign in again."
+                    self.onExpired?()
                 }
             }
         }
@@ -104,10 +119,10 @@ final class SessionStore {
         }
     }
 
-    func signInWithBrowser(using authenticator: BrowserAuthenticating) async {
+    func signInWithBrowser(using authenticator: BrowserAuthenticating, ephemeral: Bool = false) async {
         await perform {
             let attempt = try await self.core.auth.startBrowserLogin()
-            let callback = try await authenticator.authenticate(url: attempt.loginURL, callbackScheme: attempt.callbackScheme)
+            let callback = try await authenticator.authenticate(url: attempt.loginURL, callbackScheme: attempt.callbackScheme, ephemeral: ephemeral)
             let outcome = try await self.core.auth.completeBrowserLogin(attempt, callbackURL: callback)
             self.handle(outcome)
         }
@@ -142,6 +157,7 @@ final class SessionStore {
             sessionExpired = false
             notice = nil
             signedInInteractively = true
+            onSignedIn?(value)
             session = value
             phase = .signedIn
         case .secondFactorRequired(let prompt):

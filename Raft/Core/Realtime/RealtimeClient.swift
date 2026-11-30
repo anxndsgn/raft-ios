@@ -14,6 +14,17 @@ protocol WebSocketConnector: Sendable {
 
 struct URLSessionWebSocketConnector: WebSocketConnector {
     var session: URLSession = .shared
+    var taskFactory: (@Sendable (URLRequest) -> URLSessionWebSocketTask?)?
+
+    init(session: URLSession = .shared) {
+        self.session = session
+        self.taskFactory = nil
+    }
+
+    init(taskFactory: @escaping @Sendable (URLRequest) -> URLSessionWebSocketTask?) {
+        self.session = .shared
+        self.taskFactory = taskFactory
+    }
 
     func connect(url: URL, headers: [String: String]) -> any WebSocketConnection {
         #if DEBUG
@@ -21,8 +32,18 @@ struct URLSessionWebSocketConnector: WebSocketConnector {
         #endif
         var request = URLRequest(url: url, timeoutInterval: 30)
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
+        if let taskFactory {
+            guard let task = taskFactory(request) else { return ClosedWebSocketConnection() }
+            return URLSessionWebSocketConnection(task: task)
+        }
         return URLSessionWebSocketConnection(task: session.webSocketTask(with: request))
     }
+}
+
+private final class ClosedWebSocketConnection: WebSocketConnection, @unchecked Sendable {
+    func send(_ text: String) async throws { throw RealtimeError.connectionLost }
+    func receive() async throws -> String { throw RealtimeError.connectionLost }
+    func close() {}
 }
 
 final class URLSessionWebSocketConnection: WebSocketConnection, @unchecked Sendable {
@@ -440,6 +461,7 @@ actor RealtimeClient {
 
     private func runConnection() async -> ConnectionEnd {
         guard let token = await tokens.realtimeToken(), !token.isEmpty else { return .terminal("signed_out") }
+        if Task.isCancelled || loop == nil { return .terminal("stopped") }
         generation += 1
         let current = generation
         let headers = RequestHeaders.build(appInfo: config.appInfo, accessToken: nil, serverId: nil)

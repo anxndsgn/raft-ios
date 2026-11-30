@@ -76,6 +76,8 @@ struct HTTPTokenRefresher: TokenRefreshing {
 /// - Refused refresh: the session is cleared and `.expired` is published.
 actor SessionManager: CredentialProvider {
     let environment: RaftEnvironment
+    private var sessionKey: String
+    private var persistsToStore: Bool
     private let store: SessionVault
     private let refresher: any TokenRefreshing
     private let installationId: String
@@ -86,15 +88,31 @@ actor SessionManager: CredentialProvider {
     /// Refresh attempts made (tests and diagnostics).
     private(set) var refreshCount = 0
 
-    init(environment: RaftEnvironment, store: SessionVault, refresher: any TokenRefreshing) {
+    init(
+        environment: RaftEnvironment,
+        sessionKey: String? = nil,
+        persistsToStore: Bool = true,
+        store: SessionVault,
+        refresher: any TokenRefreshing
+    ) {
         self.environment = environment
+        let resolvedKey = sessionKey ?? environment.sessionKey
+        self.sessionKey = resolvedKey
+        self.persistsToStore = persistsToStore
         self.store = store
         self.refresher = refresher
         installationId = store.installationId()
-        session = store.load(environment)
+        session = persistsToStore ? store.load(key: resolvedKey) : nil
     }
 
     var current: StoredSession? { session }
+
+    /// Binds this manager to a per-account Keychain key and enables persistence.
+    func bind(sessionKey: String) {
+        self.sessionKey = sessionKey
+        self.persistsToStore = true
+        persist()
+    }
 
     func events() -> AsyncStream<SessionEvent> {
         let (stream, continuation) = AsyncStream<SessionEvent>.makeStream(bufferingPolicy: .bufferingNewest(16))
@@ -141,14 +159,14 @@ actor SessionManager: CredentialProvider {
         inFlight?.task.cancel()
         inFlight = nil
         session = nil
-        store.clear(environment)
+        if persistsToStore { store.clear(key: sessionKey) }
         publish(.signedOut)
     }
 
     private func persist() {
-        guard let session else { return }
+        guard persistsToStore, let session else { return }
         // A failed Keychain write keeps the in-memory session for this launch.
-        try? store.save(session, environment: environment)
+        try? store.save(session, key: sessionKey)
     }
 
     // MARK: CredentialProvider
@@ -211,14 +229,14 @@ actor SessionManager: CredentialProvider {
     private func expire(ifRefreshToken refreshToken: String) {
         guard session?.tokens.refreshToken == refreshToken else { return }
         session = nil
-        store.clear(environment)
+        if persistsToStore { store.clear(key: sessionKey) }
         publish(.expired)
     }
 
     func expireSession() {
         guard session != nil else { return }
         session = nil
-        store.clear(environment)
+        if persistsToStore { store.clear(key: sessionKey) }
         publish(.expired)
     }
 }

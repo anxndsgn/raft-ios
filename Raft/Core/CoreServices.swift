@@ -1,31 +1,138 @@
 import Foundation
 
-/// The core for one environment: session, HTTP client, auth and API. Built again when the
-/// environment changes, so nothing (tokens, sockets) crosses deployments.
+/// Thread-safe owner for an isolated `URLSession` so late HTTP/WebSocket task creation
+/// after `invalidate()` fails cleanly instead of throwing an Obj-C `NSGenericException`.
+final class ManagedURLSession: @unchecked Sendable {
+    private final class DataTaskBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var task: URLSessionDataTask?
+        private var cancelled = false
+
+        func set(_ newTask: URLSessionDataTask) {
+            let shouldCancel: Bool = lock.withLock {
+                task = newTask
+                return cancelled
+            }
+            if shouldCancel { newTask.cancel() }
+        }
+
+        func cancel() {
+            let current: URLSessionDataTask? = lock.withLock {
+                cancelled = true
+                return task
+            }
+            current?.cancel()
+        }
+    }
+
+    let session: URLSession
+    private let ownsSession: Bool
+    private let lock = NSLock()
+    private var invalidated = false
+
+    init(session: URLSession, ownsSession: Bool) {
+        self.session = session
+        self.ownsSession = ownsSession
+    }
+
+    func makeWebSocketTask(with request: URLRequest) -> URLSessionWebSocketTask? {
+        lock.withLock {
+            guard !invalidated else { return nil }
+            return session.webSocketTask(with: request)
+        }
+    }
+
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        let taskBox = DataTaskBox()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let task: URLSessionDataTask? = lock.withLock {
+                    guard !invalidated else { return nil }
+                    let created = session.dataTask(with: request) { data, response, error in
+                        if let error {
+                            continuation.resume(throwing: error)
+                        } else if let data, let response {
+                            continuation.resume(returning: (data, response))
+                        } else {
+                            continuation.resume(throwing: URLError(.unknown))
+                        }
+                    }
+                    created.resume()
+                    return created
+                }
+                if let task {
+                    taskBox.set(task)
+                } else {
+                    continuation.resume(throwing: URLError(.cancelled))
+                }
+            }
+        } onCancel: {
+            taskBox.cancel()
+        }
+    }
+
+    func invalidate() {
+        let shouldInvalidate: Bool = lock.withLock {
+            let run = ownsSession && !invalidated
+            invalidated = true
+            return run
+        }
+        if shouldInvalidate {
+            session.invalidateAndCancel()
+        }
+    }
+}
+
+/// The core for one account/environment: session, isolated HTTP/WebSocket URLSession, auth and API.
+/// Built again when the account or environment changes, so nothing (tokens, cookies, HTTP caches,
+/// sockets) crosses accounts or deployments.
 struct CoreServices: Sendable {
     let environment: RaftEnvironment
     let appInfo: AppInfo
+    private let managedSession: ManagedURLSession
+    var urlSession: URLSession { managedSession.session }
     let session: SessionManager
     let http: RaftHTTPClient
     let auth: AuthService
     let api: RaftAPI
 
+    /// An isolated `URLSession` with no shared cookies and no shared HTTP cache.
+    static func makeIsolatedURLSession() -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: configuration)
+    }
+
     static func make(
         environment: RaftEnvironment,
+        sessionKey: String? = nil,
+        persistsToStore: Bool = true,
         appInfo: AppInfo = .current,
         secure: any SecureStore = KeychainStore(),
-        urlSession: URLSession = .shared
+        transport: HTTPTransport? = nil,
+        urlSession: URLSession? = nil
     ) -> CoreServices {
-        let transport = HTTPTransport(session: urlSession, appInfo: appInfo, environment: { environment })
+        let resolvedSession = urlSession ?? makeIsolatedURLSession()
+        let ownsSession = urlSession == nil
+        let managedSession = ManagedURLSession(session: resolvedSession, ownsSession: ownsSession)
+        let resolvedTransport = transport ?? HTTPTransport(appInfo: appInfo, environment: { environment }) { request in
+            try await managedSession.data(for: request)
+        }
         let session = SessionManager(
             environment: environment,
+            sessionKey: sessionKey,
+            persistsToStore: persistsToStore,
             store: SessionVault(secure: secure),
-            refresher: HTTPTokenRefresher(transport: transport)
+            refresher: HTTPTokenRefresher(transport: resolvedTransport)
         )
-        let http = RaftHTTPClient(transport: transport, credentials: session)
+        let http = RaftHTTPClient(transport: resolvedTransport, credentials: session)
         return CoreServices(
             environment: environment,
             appInfo: appInfo,
+            managedSession: managedSession,
             session: session,
             http: http,
             auth: AuthService(client: http, session: session, appInfo: appInfo),
@@ -33,12 +140,22 @@ struct CoreServices: Sendable {
         )
     }
 
-    /// A realtime client for `serverId` on this environment's socket origin.
-    func makeRealtime(serverId: String, connector: any WebSocketConnector = URLSessionWebSocketConnector()) -> RealtimeClient {
-        RealtimeClient(
+    /// Releases the isolated `URLSession` created for this core (safe to call on switch / sign-out).
+    func invalidateSession() {
+        managedSession.invalidate()
+    }
+
+    /// A realtime client for `serverId` on this environment's socket origin, using the same
+    /// isolated `URLSession` by default.
+    func makeRealtime(serverId: String, connector: (any WebSocketConnector)? = nil) -> RealtimeClient {
+        let managed = managedSession
+        let resolvedConnector = connector ?? URLSessionWebSocketConnector(taskFactory: { request in
+            managed.makeWebSocketTask(with: request)
+        })
+        return RealtimeClient(
             config: .init(socketBaseURL: environment.socketBaseURL, serverId: serverId, appInfo: appInfo),
             tokens: session,
-            connector: connector
+            connector: resolvedConnector
         )
     }
 }

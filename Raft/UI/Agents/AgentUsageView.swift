@@ -13,9 +13,22 @@ struct AgentUsageView: View {
     @Environment(AppModel.self) private var app
     @Environment(Workspace.self) private var workspace
     @Environment(\.scenePhase) private var scenePhase
-    @AppStorage("usageRange") private var storedRange = AgentUsageRange.week.rawValue
     @State private var model: AgentUsageModel?
     @State private var showsSkeleton = false
+
+    private var rangeStorageKey: String { "raft.usageRange.\(workspace.accountId)" }
+
+    private func loadStoredRange() -> AgentUsageRange {
+        guard let raw = UserDefaults.standard.object(forKey: rangeStorageKey) as? Int,
+              let range = AgentUsageRange(rawValue: raw) else {
+            return .week
+        }
+        return range
+    }
+
+    private func saveStoredRange(_ range: AgentUsageRange) {
+        UserDefaults.standard.set(range.rawValue, forKey: rangeStorageKey)
+    }
 
     private var agent: AgentProfile? { workspace.agents.agent(agentId) }
     private var agentName: String { agent?.visibleName ?? "" }
@@ -34,7 +47,7 @@ struct AgentUsageView: View {
         .refreshable { await model?.load(silent: true) }
         .task {
             if model == nil {
-                model = AgentUsageModel(agentId: agentId, range: AgentUsageRange(rawValue: storedRange) ?? .week, api: workspace.api, serverId: workspace.serverId)
+                model = AgentUsageModel(agentId: agentId, range: loadStoredRange(), api: workspace.api, serverId: workspace.serverId)
             }
         }
         .task(id: TaskKey(range: model?.range, ready: model != nil)) {
@@ -104,7 +117,7 @@ struct AgentUsageView: View {
     private func rangePicker(_ model: AgentUsageModel) -> some View {
         Picker(UsageStrings.title, selection: Binding(get: { model.range }, set: { range in
             model.range = range
-            storedRange = range.rawValue
+            saveStoredRange(range)
         })) {
             Text(verbatim: UsageStrings.rangeLabel(.week)).tag(AgentUsageRange.week)
             Text(verbatim: UsageStrings.rangeLabel(.month)).tag(AgentUsageRange.month)

@@ -180,7 +180,7 @@ struct MessageSearchView: View {
         #endif
         return MessageSearchStore(
             api: workspace.api,
-            recent: RecentSearches(serverId: workspace.serverId, userId: workspace.currentUserId),
+            recent: RecentSearches(serverId: workspace.serverId, userId: workspace.currentUserId, accountId: workspace.accountId),
             isOffline: { [weak workspace] in workspace?.isOffline ?? false }
         )
     }

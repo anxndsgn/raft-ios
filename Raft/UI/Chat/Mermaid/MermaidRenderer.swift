@@ -39,6 +39,13 @@ final class MermaidMetricsCache: Sendable {
         guard persist, let data = try? JSONEncoder().encode(value) else { return }
         try? data.write(to: directory.appendingPathComponent(key.sizeKey + ".json"))
     }
+
+    func clear(removeDiskFiles: Bool = true) {
+        lock.withLock { $0.removeAll() }
+        guard removeDiskFiles else { return }
+        try? FileManager.default.removeItem(at: directory)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
 }
 
 /// One shared, hidden `WKWebView` that lays out and draws every Mermaid diagram (§21.2).
@@ -342,6 +349,14 @@ final class MermaidRenderer: NSObject {
         webView?.stopLoading()
         webView?.removeFromSuperview()
         webView = nil
+    }
+
+    /// Drops cached rendered diagrams (memory + disk) and tears down the hidden WebView.
+    func clear() {
+        images.removeAllObjects()
+        failures.removeAll()
+        tearDown()
+        MermaidMetricsCache.shared.clear()
     }
 
     // MARK: One at a time

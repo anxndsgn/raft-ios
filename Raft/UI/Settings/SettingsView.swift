@@ -13,7 +13,6 @@ struct SettingsView: View {
     @State private var twoStepEnabled: Bool?
     @State private var webPage: URL?
     @State private var showsSwitcher = false
-    @State private var confirmingSignOut = false
     @State private var sendingFeedback = false
     @State private var copyTick = 0
     #if DEBUG
@@ -30,8 +29,12 @@ struct SettingsView: View {
                     accountGroup
                     aboutGroup
                     RaftGroupCard {
-                        DangerTextButton(title: L10n.t("settings_account_logout", "Sign out")) {
-                            confirmingSignOut = true
+                        DangerTextButton(
+                            title: model.accounts.count > 1
+                                ? L10n.t("ios_settings_sign_out_current", "Sign out of this account")
+                                : L10n.t("settings_account_logout", "Sign out")
+                        ) {
+                            model.requestSignOut()
                         }
                         .frame(maxWidth: .infinity, minHeight: 50)
                         .accessibilityIdentifier("settings-sign-out")
@@ -49,18 +52,10 @@ struct SettingsView: View {
         .background(Color.raftCanvasWarm.ignoresSafeArea())
         .raftNavigationTitle(L10n.t("settings_title", "Settings"))
         .safariSheet($webPage)
-        .alert(L10n.t("ios_signout_title", "Sign out of Raft?"), isPresented: $confirmingSignOut) {
-            Button(L10n.t("common_cancel", "Cancel"), role: .cancel) {}
-            Button(L10n.t("settings_account_logout_action", "Sign out"), role: .destructive) {
-                Task { await model.signOut() }
-            }
-        } message: {
-            Text(L10n.t("ios_signout_message", "You’ll need to sign in again to see your servers on this iPhone. Drafts that haven’t been sent will be lost."))
-        }
         .sensoryFeedback(.success, trigger: copyTick)
         .task {
             #if DEBUG
-            if PreviewGallery.screen == "20" { confirmingSignOut = true }
+            if PreviewGallery.screen == "20" { model.requestSignOut() }
             #endif
             await refreshNotificationStatus()
         }
@@ -102,6 +97,12 @@ struct SettingsView: View {
                     if let email = user?.email {
                         Text(verbatim: email)
                             .raftFont(.preview)
+                            .foregroundStyle(Color.raftTextTertiary)
+                            .lineLimit(1)
+                    }
+                    if model.accounts.count > 1 || model.environment.kind == .custom {
+                        Text(verbatim: model.environment.webDisplayHost)
+                            .font(.custom(RaftFont.mono, size: 12, relativeTo: .caption))
                             .foregroundStyle(Color.raftTextTertiary)
                             .lineLimit(1)
                     }
@@ -247,6 +248,14 @@ struct SettingsView: View {
             GroupTitle(text: L10n.t("settings_account_title", "Account"))
             RaftGroupCard {
                 Button {
+                    model.push(.accounts)
+                } label: {
+                    accountsEntryRow
+                }
+                .buttonStyle(RowButtonStyle())
+                .accessibilityIdentifier("settings-accounts")
+                RowDivider(inset: 50)
+                Button {
                     showsSwitcher = true
                 } label: {
                     SettingsRowLabel(
@@ -290,6 +299,43 @@ struct SettingsView: View {
                 .accessibilityIdentifier("settings-two-step")
             }
         }
+    }
+
+    private var accountsEntryRow: some View {
+        let count = max(model.accounts.count, model.session.phase == .signedIn ? 1 : 0)
+        let hasExpired = model.hasExpiredAccounts
+        return HStack(spacing: 12) {
+            SettingsRowIcon(systemImage: "person.2")
+            Text(L10n.t("ios_settings_accounts", "Accounts"))
+                .raftFont(.rowTitleMedium)
+                .foregroundStyle(Color.raftTextPrimary)
+                .padding(.vertical, 4)
+            Spacer(minLength: 8)
+            if hasExpired {
+                ExpiredAccountBadge(compact: true)
+            } else {
+                Text(verbatim: "\(count)/\(AccountLimits.maxAccounts)")
+                    .font(.custom(RaftFont.mono, size: 13, relativeTo: .footnote))
+                    .foregroundStyle(Color.raftTextTertiary)
+                    .lineLimit(1)
+            }
+            Image(systemName: "chevron.right")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color.raftTextDisabled)
+                .padding(.leading, -4)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 14)
+        .frame(minHeight: 50)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(L10n.t("ios_settings_accounts", "Accounts")))
+        .accessibilityValue(
+            hasExpired
+                ? Text(L10n.t("ios_accounts_status_expired", "Sign in again"))
+                : Text(L10n.f("ios_accounts_quota_a11y", "%1$d of %2$d accounts", count, AccountLimits.maxAccounts))
+        )
+        .accessibilityAddTraits(.isButton)
     }
 
     /// The language the app is showing, named in that language's own words for the current locale.

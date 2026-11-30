@@ -319,6 +319,7 @@ struct SettingsRowLabel: View {
 /// 4 wider (24 at the default size); at AX sizes it tops the title's first line.
 struct SettingsRowIcon: View {
     let systemImage: String
+    var tint: Color = .raftTextSecondary
     @ScaledMetric(relativeTo: .body) private var icon: CGFloat = 20
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -327,7 +328,7 @@ struct SettingsRowIcon: View {
         Image(systemName: systemImage)
             // 17pt draws the 20pt symbol of the spec at the default size.
             .font(.system(size: side * 17 / 20, weight: .regular))
-            .foregroundStyle(Color.raftTextSecondary)
+            .foregroundStyle(tint)
             .frame(width: side + 4, height: typeSize.isAccessibilitySize ? side + 6 : nil)
             .padding(.top, typeSize.isAccessibilitySize ? 2 : 0)
             .accessibilityHidden(true)

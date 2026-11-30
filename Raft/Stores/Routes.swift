@@ -70,6 +70,8 @@ enum AppRoute: Hashable, Sendable {
     case agentReminders(String)
     /// A computer's detail page (§22.3), by machine id.
     case computer(String)
+    /// Settings › Accounts.
+    case accounts
     /// Settings › Tab bar (53).
     case tabBarSettings
     /// An Artifact viewer page (§17.8).

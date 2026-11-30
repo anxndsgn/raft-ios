@@ -62,6 +62,12 @@ struct ArtifactViewerScope: Hashable, Sendable {
         "\(baseKey)|warm"
     }
 
+    /// Deterministic UUID for `WKWebsiteDataStore(forIdentifier:)`, isolating cookies, localStorage,
+    /// and IndexedDB per account.
+    var websiteDataStoreIdentifier: UUID {
+        AccountRecord.webDataStoreIdentifier(forAccountId: accountId)
+    }
+
     /// Computes a browser-compatible `window.location.origin` string (`scheme://host[:port]`),
     /// omitting default HTTP/HTTPS ports.
     static func originString(from url: URL) -> String {
@@ -543,6 +549,7 @@ final class ArtifactPooledWebView {
         now: Date = Date()
     ) -> ArtifactPooledWebView {
         let config = WKWebViewConfiguration()
+        config.websiteDataStore = WKWebsiteDataStore(forIdentifier: scope.websiteDataStoreIdentifier)
         config.ignoresViewportScaleLimits = true
         config.allowsInlineMediaPlayback = true
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
@@ -630,6 +637,19 @@ final class ArtifactPooledWebView {
 @MainActor
 final class ArtifactViewerKeepAlivePool {
     static let shared = ArtifactViewerKeepAlivePool()
+
+    /// Removes the persistent `WKWebsiteDataStore` belonging to `accountId` (call on account sign-out
+    /// after `clearAll()` has torn down any live `WKWebView`s for that account).
+    static func removeWebsiteDataStore(forAccountId accountId: String) async {
+        guard !accountId.isEmpty else { return }
+        // Touch `.default()` first so WebKit initializes its website data store subsystem; calling
+        // `remove(forIdentifier:)` before any `WKWebsiteDataStore` exists in-process crashes WebKit.
+        _ = WKWebsiteDataStore.default()
+        let identifier = AccountRecord.webDataStoreIdentifier(forAccountId: accountId)
+        let existing = await WKWebsiteDataStore.allDataStoreIdentifiers
+        guard existing.contains(identifier) else { return }
+        try? await WKWebsiteDataStore.remove(forIdentifier: identifier)
+    }
 
     static let maxArtifactSlots = 3
     static let ttl: TimeInterval = 600

@@ -104,7 +104,7 @@ struct MainTabView: View {
     var body: some View {
         tabShell
             .onAppear { configureMenu() }
-            .task(id: workspace.serverId) {
+            .task(id: workspace.identityKey) {
                 if workspace.computers.canViewMachines, workspace.computers.phase == .idle {
                     await workspace.computers.load()
                 }
@@ -154,7 +154,7 @@ struct MainTabView: View {
         let scope = ArtifactViewerScope(
             webBaseURL: model.core.environment.webURL,
             environmentId: model.core.environment.id,
-            accountId: workspace.currentUserId,
+            accountId: workspace.accountId,
             serverId: workspace.serverId,
             isDark: scheme == .dark
         )
@@ -169,7 +169,7 @@ struct MainTabView: View {
 
     private var artifactPrewarmKey: String {
         let tokenHash = (model.session.session?.tokens.accessToken).map(ArtifactViewerKeepAlivePool.tokenHash) ?? 0
-        return "\(workspace.serverId)|\(workspace.currentUserId)|\(workspace.artifactFlags.isArtifactsEnabled)|\(scheme == .dark)|\(model.core.environment.id)|\(tokenHash)"
+        return "\(workspace.accountId)|\(workspace.serverId)|\(workspace.currentUserId)|\(workspace.artifactFlags.isArtifactsEnabled)|\(scheme == .dark)|\(model.core.environment.id)|\(tokenHash)"
     }
 
     private var slotAtRoot: Bool { model.path(for: model.overflowTab).isEmpty }
@@ -328,6 +328,10 @@ private struct PageStack: View {
 enum MoreTabImage {
     @MainActor private static var cache: [String: UIImage] = [:]
 
+    @MainActor static func clearCache() {
+        cache.removeAll()
+    }
+
     @MainActor static func image(symbol: String, avatar: SlotAvatar? = nil, selected: Bool, vertical: Bool, dot: Bool, dark: Bool, scale: CGFloat) -> UIImage {
         let key = "\(avatar.map { "avatar:\($0.initials):\($0.photo.map { ObjectIdentifier($0).hashValue } ?? 0)" } ?? symbol)|\(selected)|\(vertical)|\(dot)|\(dark)|\(scale)"
         if let hit = cache[key] { return hit }
@@ -388,6 +392,10 @@ struct SlotAvatar: Equatable {
     }
 
     @MainActor private static var cache: [String: UIImage] = [:]
+
+    @MainActor static func clearCache() {
+        cache.removeAll()
+    }
 
     @MainActor func image(side: CGFloat, scale: CGFloat) -> UIImage {
         let key = "\(initials)|\(photo.map { ObjectIdentifier($0).hashValue } ?? 0)|\(side)|\(scale)"

@@ -3,58 +3,73 @@ import UIKit
 
 // MARK: Sign-in page host capsule (37a / 37f)
 
-/// `globe · Host · value ⌃⌄` at the bottom of the sign-in page; opens the Host sheet.
+/// `globe · Host · value ⌃⌄` (or locked `lock.fill` during re-sign-in) at the bottom of the
+/// sign-in page; opens the Host sheet when unlocked.
 struct HostCapsule: View {
     let environment: RaftEnvironment
+    var locked = false
     let action: () -> Void
 
     private var isCustom: Bool { environment.kind == .custom }
     private var value: String { isCustom ? environment.webDisplayHost : L10n.t("ios_host_official", "Official") }
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 7) {
-                Image(systemName: "globe")
-                    .font(.system(size: 16))
-                    .foregroundStyle(Color.raftTextSecondary)
-                Text(L10n.t("ios_host_title", "Host"))
-                    .raftFont(.grotesk(RaftFont.semibold, 15, relativeTo: .subheadline))
-                    .foregroundStyle(Color.raftTextSecondary)
-                    .fixedSize()
-                Text(verbatim: "·")
-                    .raftFont(.grotesk(RaftFont.semibold, 15, relativeTo: .subheadline))
-                    .foregroundStyle(Color.raftTextTertiary)
-                Group {
-                    if isCustom {
-                        Text(verbatim: value)
-                            .font(.custom(RaftFont.monoBold, size: 14, relativeTo: .subheadline))
-                    } else {
-                        Text(verbatim: value)
-                            .raftFont(.grotesk(RaftFont.semibold, 15, relativeTo: .subheadline))
-                    }
+        Group {
+            if locked {
+                capsuleLabel
+                    .glassEffect(.regular, in: .capsule)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(L10n.f("ios_host_locked_a11y", "Host, %1$@, locked", value)))
+            } else {
+                Button(action: action) {
+                    capsuleLabel
                 }
-                .foregroundStyle(Color.raftTextPrimary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .id(value)
-                .transition(.opacity)
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Color.raftTextTertiary)
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: .capsule)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(L10n.f("ios_host_a11y_label", "Host, %1$@", value)))
+                .accessibilityHint(Text(L10n.t("ios_host_a11y_hint", "Opens host settings")))
+                .accessibilityAddTraits(.isButton)
             }
-            .padding(.leading, 12)
-            .padding(.trailing, 14)
-            .frame(minHeight: 34)
-            .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .capsule)
         .animation(.easeInOut(duration: 0.2), value: value)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(L10n.f("ios_host_a11y_label", "Host, %1$@", value)))
-        .accessibilityHint(Text(L10n.t("ios_host_a11y_hint", "Opens host settings")))
-        .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("host-capsule")
+    }
+
+    private var capsuleLabel: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "globe")
+                .font(.system(size: 16))
+                .foregroundStyle(Color.raftTextSecondary)
+            Text(L10n.t("ios_host_title", "Host"))
+                .raftFont(.grotesk(RaftFont.semibold, 15, relativeTo: .subheadline))
+                .foregroundStyle(Color.raftTextSecondary)
+                .fixedSize()
+            Text(verbatim: "·")
+                .raftFont(.grotesk(RaftFont.semibold, 15, relativeTo: .subheadline))
+                .foregroundStyle(Color.raftTextTertiary)
+            Group {
+                if isCustom {
+                    Text(verbatim: value)
+                        .font(.custom(RaftFont.monoBold, size: 14, relativeTo: .subheadline))
+                } else {
+                    Text(verbatim: value)
+                        .raftFont(.grotesk(RaftFont.semibold, 15, relativeTo: .subheadline))
+                }
+            }
+            .foregroundStyle(Color.raftTextPrimary)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .id(value)
+            .transition(.opacity)
+            Image(systemName: locked ? "lock.fill" : "chevron.up.chevron.down")
+                .font(.system(size: locked ? 12 : 13))
+                .foregroundStyle(Color.raftTextTertiary)
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 14)
+        .frame(minHeight: 34)
+        .contentShape(Capsule())
     }
 }
 
@@ -62,6 +77,8 @@ struct HostCapsule: View {
 
 /// Official | Custom. Official switches back (its sign-in, if any, is still there); Custom checks
 /// the addresses against the server, then saves them on this device and switches.
+/// When `onSelect` is provided (Add Account modal), selecting a host notifies the modal controller
+/// without disturbing the currently active account's core/session.
 struct HostSheet: View {
     enum Mode: Hashable {
         case official
@@ -80,12 +97,40 @@ struct HostSheet: View {
     @FocusState private var apiFocused: Bool
 
     private let probe: HostProbe
+    private let onSelect: ((RaftEnvironment) -> Void)?
 
-    init(current: RaftEnvironment, saved: (web: URL, api: URL)?, probe: HostProbe = .live) {
+    init(
+        current: RaftEnvironment,
+        saved: (web: URL, api: URL)?,
+        probe: HostProbe = .live,
+        onSelect: ((RaftEnvironment) -> Void)? = nil
+    ) {
         _mode = State(initialValue: current.kind == .custom ? .custom : .official)
-        _web = State(initialValue: saved?.web.absoluteString ?? "")
-        _api = State(initialValue: saved?.api.absoluteString ?? "")
+        if current.kind == .custom {
+            _web = State(initialValue: current.webURL.absoluteString)
+            _api = State(initialValue: current.customAPIAddress.absoluteString)
+        } else {
+            _web = State(initialValue: saved?.web.absoluteString ?? "")
+            _api = State(initialValue: saved?.api.absoluteString ?? "")
+        }
         self.probe = probe
+        self.onSelect = onSelect
+    }
+
+    /// Deduplicated custom hosts known on this device (saved history + any signed-in custom accounts).
+    private var savedCustomHosts: [SavedCustomHost] {
+        var list = model.environmentStore.savedCustomHosts
+        for account in model.accounts where account.environment.kind == .custom {
+            let entry = SavedCustomHost(
+                webURL: account.environment.webURL,
+                apiURL: account.environment.customAPIAddress,
+                lastUsedAt: account.addedAt
+            )
+            if !list.contains(where: { $0.id == entry.id }) {
+                list.append(entry)
+            }
+        }
+        return list
     }
 
     var body: some View {
@@ -172,10 +217,14 @@ struct HostSheet: View {
     private var custom: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
+                if !savedCustomHosts.isEmpty {
+                    savedHostsCard
+                        .padding(.bottom, 18)
+                }
                 field(.web)
                 field(.api).padding(.top, 14)
                 VStack(alignment: .leading, spacing: 14) {
-                    Text(L10n.t("ios_host_footer", "Saved on this iPhone only. Official and custom hosts keep separate sign-ins, so switching back won’t sign you out."))
+                    Text(L10n.t("ios_host_footer", "Saved on this device only. Each account keeps its own sign-in, so switching hosts won’t sign you out."))
                     Text(L10n.t("ios_host_limits", "Email sign-in works on any host. Browser sign-in needs your host to allow returning to the app."))
                 }
                 .raftFont(.footnote)
@@ -190,6 +239,64 @@ struct HostSheet: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .scrollDismissesKeyboard(.interactively)
+    }
+
+    private var savedHostsCard: some View {
+        let hosts = savedCustomHosts
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(L10n.t("ios_host_saved_section", "Saved hosts"))
+                .raftFont(.footnoteStrong)
+                .foregroundStyle(Color.raftTextTertiary)
+                .padding(.leading, 4)
+                .padding(.bottom, 8)
+                .accessibilityAddTraits(.isHeader)
+
+            VStack(spacing: 0) {
+                ForEach(Array(hosts.enumerated()), id: \.element.id) { index, host in
+                    if index > 0 { RowDivider(inset: 14) }
+                    let selected = web == host.webURL.absoluteString && api == host.apiURL.absoluteString
+                    Button {
+                        webFocused = false
+                        apiFocused = false
+                        error = nil
+                        web = host.webURL.absoluteString
+                        api = host.apiURL.absoluteString
+                    } label: {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(verbatim: host.displayHost)
+                                    .font(.custom(RaftFont.monoBold, size: 14, relativeTo: .subheadline))
+                                    .foregroundStyle(Color.raftTextPrimary)
+                                    .lineLimit(1)
+                                Text(verbatim: host.apiURL.absoluteString)
+                                    .font(.custom(RaftFont.mono, size: 12, relativeTo: .caption))
+                                    .foregroundStyle(Color.raftTextTertiary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                            Spacer(minLength: 8)
+                            if selected {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundStyle(Color.raftTextPrimary)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .frame(minHeight: 54)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(RowButtonStyle())
+                    .disabled(busy)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+                    .accessibilityIdentifier("host-saved-\(host.displayHost)")
+                }
+            }
+            .clipShape(.rect(cornerRadius: 16, style: .continuous))
+            .raftCardSurface()
+        }
     }
 
     @ViewBuilder private func field(_ which: HostField) -> some View {
@@ -259,7 +366,7 @@ struct HostSheet: View {
     // MARK: Actions
 
     private func focusIfFirstTime() {
-        guard mode == .custom, web.isEmpty, api.isEmpty else { return }
+        guard mode == .custom, web.isEmpty, api.isEmpty, savedCustomHosts.isEmpty else { return }
         Task {
             // After the sheet's presentation, or the keyboard does not come up.
             try? await Task.sleep(for: .milliseconds(350))
@@ -270,7 +377,11 @@ struct HostSheet: View {
     private func useOfficial() {
         let official = model.environmentStore.official
         dismiss()
-        Task { await model.switchHost(to: official) }
+        if let onSelect {
+            onSelect(official)
+        } else {
+            Task { await model.switchHost(to: official) }
+        }
     }
 
     private func connect() {
@@ -287,8 +398,14 @@ struct HostSheet: View {
                 guard !Task.isCancelled else { return }
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
                 busy = false
-                dismiss()
-                await model.switchHost(to: environment)
+                if let onSelect {
+                    model.environmentStore.recordCustomHost(web: environment.webURL, api: environment.customAPIAddress)
+                    dismiss()
+                    onSelect(environment)
+                } else {
+                    dismiss()
+                    await model.switchHost(to: environment)
+                }
             } catch let problem as HostCheckError {
                 busy = false
                 guard !Task.isCancelled else { return }

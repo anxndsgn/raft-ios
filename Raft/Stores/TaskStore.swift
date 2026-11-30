@@ -128,6 +128,7 @@ final class TaskStore {
         api: RaftAPI,
         serverId: String,
         currentUserId: String,
+        accountId: String? = nil,
         preferences: AppPreferences,
         channelList: ChannelListStore,
         prefsDefaults: UserDefaults? = .standard
@@ -137,7 +138,7 @@ final class TaskStore {
         self.currentUserId = currentUserId
         self.preferences = preferences
         self.channelList = channelList
-        prefs = TaskListPrefs(serverId: serverId, defaults: prefsDefaults)
+        prefs = TaskListPrefs(serverId: serverId, accountId: accountId ?? currentUserId, defaults: prefsDefaults)
     }
 
     // MARK: Lookup
@@ -1089,9 +1090,16 @@ final class TaskListPrefs {
     @ObservationIgnored private let prefix: String
 
     /// `defaults: nil` keeps everything in memory (previews, tests).
-    init(serverId: String, defaults: UserDefaults?) {
+    /// When `accountId` is supplied, keys are partitioned per `(accountId, serverId)` so two
+    /// accounts on the same server never share task list preferences.
+    init(serverId: String, accountId: String? = nil, defaults: UserDefaults?) {
         self.defaults = defaults
-        let keyPrefix = "raft.tasks.\(serverId)."
+        let keyPrefix: String
+        if let accountId, !accountId.isEmpty {
+            keyPrefix = "raft.tasks.\(accountId).\(serverId)."
+        } else {
+            keyPrefix = "raft.tasks.\(serverId)."
+        }
         prefix = keyPrefix
         let read: (String) -> Any? = { name in defaults?.object(forKey: keyPrefix + name) }
         scope = (read("scope") as? String).flatMap(TaskScope.init(rawValue:)) ?? .mine

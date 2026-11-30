@@ -283,6 +283,7 @@ struct ComposerPanel: View {
     let mode: Mode
     @Bindable var model: ComposerModel
     var focus: FocusState<Bool>.Binding
+    @Environment(Workspace.self) private var workspace: Workspace?
     /// Picker rows for the current `@query` (empty: no picker).
     var candidates: [MentionCandidate] = []
     let send: () -> Void
@@ -434,6 +435,11 @@ struct ComposerPanel: View {
         // drop shadow showed as a grey shadow under it (Colo). Joining crossfades to the glass
         // composer instead of morphing.
         .modifier(ComposerGlass(focused: focus.wrappedValue || tallJoin, namespace: glass, reduceTransparency: reduceTransparency || join != nil, dark: scheme == .dark))
+        .onAppear { workspace?.registerComposer(model) }
+        .onDisappear { workspace?.unregisterComposer(model) }
+        .onChange(of: ObjectIdentifier(model)) { _, _ in
+            workspace?.registerComposer(model)
+        }
     }
 
     /// Accessibility sizes: the Join bar takes two rows (text over a full-width button), r26.

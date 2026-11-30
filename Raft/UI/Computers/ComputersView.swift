@@ -90,6 +90,7 @@ struct ComputersView: View {
                 ForEach(Array(store.groups.enumerated()), id: \.element.id) { index, group in
                     ComputerGroupSection(
                         group: group,
+                        accountId: workspace.accountId,
                         serverId: store.serverId,
                         now: context.date,
                         top: index == 0 ? 0 : 24,
@@ -138,6 +139,7 @@ struct ComputersView: View {
 
 private struct ComputerGroupSection: View {
     let group: ComputerGroup
+    let accountId: String
     let serverId: String
     let now: Date
     let top: CGFloat
@@ -145,13 +147,14 @@ private struct ComputerGroupSection: View {
     @AppStorage private var offlineCollapsed: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(group: ComputerGroup, serverId: String, now: Date, top: CGFloat, request: Binding<ComputerControlRequest?>) {
+    init(group: ComputerGroup, accountId: String, serverId: String, now: Date, top: CGFloat, request: Binding<ComputerControlRequest?>) {
         self.group = group
+        self.accountId = accountId
         self.serverId = serverId
         self.now = now
         self.top = top
         self._request = request
-        self._offlineCollapsed = AppStorage(wrappedValue: false, "computers.offlineCollapsed.\(serverId)")
+        self._offlineCollapsed = AppStorage(wrappedValue: false, "computers.offlineCollapsed.\(accountId).\(serverId)")
     }
 
     private var isCollapsed: Bool {

@@ -88,25 +88,31 @@ struct CreateAgentPreferences: Sendable {
         return .standard
     }
 
-    private func machineKey(serverId: String) -> String {
-        "raft.createAgent.lastMachine.\(serverId)"
+    private func machineKey(serverId: String, accountId: String?) -> String {
+        if let accountId, !accountId.isEmpty {
+            return "raft.createAgent.lastMachine.\(accountId).\(serverId)"
+        }
+        return "raft.createAgent.lastMachine.\(serverId)"
     }
 
-    private func runtimeKey(serverId: String, machineId: String) -> String {
-        "raft.createAgent.lastRuntime.\(serverId).\(machineId)"
+    private func runtimeKey(serverId: String, machineId: String, accountId: String?) -> String {
+        if let accountId, !accountId.isEmpty {
+            return "raft.createAgent.lastRuntime.\(accountId).\(serverId).\(machineId)"
+        }
+        return "raft.createAgent.lastRuntime.\(serverId).\(machineId)"
     }
 
-    func lastMachineId(serverId: String) -> String? {
-        defaults.string(forKey: machineKey(serverId: serverId))
+    func lastMachineId(serverId: String, accountId: String? = nil) -> String? {
+        defaults.string(forKey: machineKey(serverId: serverId, accountId: accountId))
     }
 
-    func lastRuntimeId(serverId: String, machineId: String) -> String? {
-        defaults.string(forKey: runtimeKey(serverId: serverId, machineId: machineId))
+    func lastRuntimeId(serverId: String, machineId: String, accountId: String? = nil) -> String? {
+        defaults.string(forKey: runtimeKey(serverId: serverId, machineId: machineId, accountId: accountId))
     }
 
-    func save(serverId: String, machineId: String, runtimeId: String) {
-        defaults.set(machineId, forKey: machineKey(serverId: serverId))
-        defaults.set(runtimeId, forKey: runtimeKey(serverId: serverId, machineId: machineId))
+    func save(serverId: String, machineId: String, runtimeId: String, accountId: String? = nil) {
+        defaults.set(machineId, forKey: machineKey(serverId: serverId, accountId: accountId))
+        defaults.set(runtimeId, forKey: runtimeKey(serverId: serverId, machineId: machineId, accountId: accountId))
     }
 }
 

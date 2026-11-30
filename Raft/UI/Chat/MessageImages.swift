@@ -17,6 +17,13 @@ final class RaftImageCache {
         images.object(forKey: url as NSURL)
     }
 
+    /// Drops all cached thumbnails and cancels in-flight loads (account switch / sign-out).
+    func clear() {
+        for load in loads.values { load.cancel() }
+        loads.removeAll()
+        images.removeAllObjects()
+    }
+
     func load(_ url: URL) async -> UIImage? {
         if let image = image(for: url) { return image }
         if let load = loads[url] { return await load.value }
@@ -94,6 +101,12 @@ final class LocalSendImages {
     func alias(_ id: String, to localId: String) {
         guard let image = images[localId] else { return }
         set(image, for: id)
+    }
+
+    /// Drops all locally cached outgoing images (account switch / sign-out).
+    func clear() {
+        images.removeAll()
+        order.removeAll()
     }
 
     static func isLocal(_ id: String) -> Bool { id.hasPrefix("local:") }

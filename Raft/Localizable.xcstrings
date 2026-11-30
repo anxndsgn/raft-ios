@@ -4517,6 +4517,726 @@
         }
       }
     },
+    "ios_accounts_action_sign_in_again" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in again"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新登录"
+          }
+        }
+      }
+    },
+    "ios_accounts_action_switch" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch to this account"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切换到此账号"
+          }
+        }
+      }
+    },
+    "ios_accounts_add" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add account"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加账号"
+          }
+        }
+      }
+    },
+    "ios_accounts_add_limit_hint_a11y" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Account limit reached"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "账号数量已达上限"
+          }
+        }
+      }
+    },
+    "ios_accounts_add_title" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add account"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加账号"
+          }
+        }
+      }
+    },
+    "ios_accounts_already_signed_in_toast" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Already signed in — switched to %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该账号已登录，已切换到 %1$@"
+          }
+        }
+      }
+    },
+    "ios_accounts_current_badge" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Current"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前"
+          }
+        }
+      }
+    },
+    "ios_accounts_limit_alert_message" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can keep up to %1$d accounts signed in on this device. Sign out of one to add another."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台设备最多可保存 %1$d 个账号。请先退出一个账号再添加新的。"
+          }
+        }
+      }
+    },
+    "ios_accounts_limit_alert_title" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Account limit reached"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "账号数量已达上限"
+          }
+        }
+      }
+    },
+    "ios_accounts_limit_footer" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Up to %1$d accounts can be signed in on this device."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台设备最多可保存 %1$d 个账号。"
+          }
+        }
+      }
+    },
+    "ios_accounts_limit_reached_inline" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You’ve reached the %1$d-account limit. Sign out of one to add another."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已达 %1$d 个账号上限。退出一个后再添加新的。"
+          }
+        }
+      }
+    },
+    "ios_accounts_more_a11y" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "More options for %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 的更多操作"
+          }
+        }
+      }
+    },
+    "ios_accounts_quota_a11y" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$d of %2$d accounts"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保存 %1$d 个账号，最多 %2$d 个"
+          }
+        }
+      }
+    },
+    "ios_accounts_resignin_banner" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your session for %1$@ expired. Sign in again to continue."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 的登录已过期，请重新登录。"
+          }
+        }
+      }
+    },
+    "ios_accounts_resignin_banner_generic" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your session expired. Sign in again to continue."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录已过期，请重新登录。"
+          }
+        }
+      }
+    },
+    "ios_accounts_resignin_title" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in again"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新登录"
+          }
+        }
+      }
+    },
+    "ios_accounts_row_a11y" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@, %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@，%2$@"
+          }
+        }
+      }
+    },
+    "ios_accounts_row_current_a11y" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@, %2$@, current account"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@，%2$@，当前账号"
+          }
+        }
+      }
+    },
+    "ios_accounts_row_expired_a11y" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@, %2$@, sign in again"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@，%2$@，需重新登录"
+          }
+        }
+      }
+    },
+    "ios_accounts_row_expired_hint_a11y" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens sign-in for this account"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开此账号的登录页"
+          }
+        }
+      }
+    },
+    "ios_accounts_row_switch_hint_a11y" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switches to this account"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切换到这个账号"
+          }
+        }
+      }
+    },
+    "ios_accounts_section_signed_in" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signed-in accounts"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已登录的账号"
+          }
+        }
+      }
+    },
+    "ios_accounts_signed_out_switched_toast" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signed out of %1$@ — switched to %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已退出 %1$@，已切换到 %2$@"
+          }
+        }
+      }
+    },
+    "ios_accounts_signed_out_toast" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signed out of %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已退出 %1$@"
+          }
+        }
+      }
+    },
+    "ios_accounts_signout_a11y" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign out of %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出 %1$@"
+          }
+        }
+      }
+    },
+    "ios_accounts_signout_current_expired_next_draft_message" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You’ll need to sign in again to use another account. Drafts that haven’t been sent will be lost."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出后需要重新登录其他账号。未发送的草稿会丢失。"
+          }
+        }
+      }
+    },
+    "ios_accounts_signout_current_expired_next_message" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You’ll need to sign in again to use another account."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出后需要重新登录其他账号。"
+          }
+        }
+      }
+    },
+    "ios_accounts_signout_current_next_draft_message" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You’ll switch to %1$@. Drafts that haven’t been sent will be lost."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出后将切换到 %1$@。未发送的草稿会丢失。"
+          }
+        }
+      }
+    },
+    "ios_accounts_signout_current_next_message" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You’ll switch to %1$@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出后将切换到 %1$@。"
+          }
+        }
+      }
+    },
+    "ios_accounts_signout_inactive_message" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This account will be removed from this device. Your current account stays signed in."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此账号将从这台设备移除，当前账号不受影响。"
+          }
+        }
+      }
+    },
+    "ios_accounts_signout_last_draft_message" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You’ll need to sign in again to see your servers on this device. Drafts that haven’t been sent will be lost."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "之后需要重新登录才能在这台设备上看到你的服务器。未发送的草稿会丢失。"
+          }
+        }
+      }
+    },
+    "ios_accounts_signout_last_message" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You’ll need to sign in again to see your servers on this device."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "之后需要重新登录才能在这台设备上看到你的服务器。"
+          }
+        }
+      }
+    },
+    "ios_accounts_signout_title" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign out of %1$@?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出 %1$@？"
+          }
+        }
+      }
+    },
+    "ios_accounts_status_expired" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in again"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需重新登录"
+          }
+        }
+      }
+    },
+    "ios_accounts_switch_action" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切换"
+          }
+        }
+      }
+    },
+    "ios_accounts_switch_draft_message" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drafts that haven’t been sent will be lost."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未发送的草稿会丢失。"
+          }
+        }
+      }
+    },
+    "ios_accounts_switch_draft_title" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch to %1$@?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切换到 %1$@？"
+          }
+        }
+      }
+    },
+    "ios_accounts_switch_failed" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t switch account. Try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法切换账号，请重试。"
+          }
+        }
+      }
+    },
+    "ios_accounts_switched_toast" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switched to %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已切换到 %1$@"
+          }
+        }
+      }
+    },
+    "ios_accounts_switching_a11y" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switching to %1$@…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在切换到 %1$@…"
+          }
+        }
+      }
+    },
     "ios_activity_empty_title" : {
       "comment" : "gen-strings: Raft/UI/Activity/ActivityView.swift:158",
       "extractionState" : "manual",
@@ -12454,7 +13174,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "此账户使用通行密钥登录。请轻点“在浏览器中继续”。"
+            "value" : "此账号使用通行密钥登录。请轻点“在浏览器中继续”。"
           }
         }
       }
@@ -13006,13 +13726,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Saved on this iPhone only. Official and custom hosts keep separate sign-ins, so switching back won’t sign you out."
+            "value" : "Saved on this device only. Each account keeps its own sign-in, so switching hosts won’t sign you out."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "只保存在这台 iPhone 上。官方和自定义的登录状态各自保留，切回来不用重新登录。"
+            "value" : "只保存在这台设备上。每个账号的登录状态各自保留，切换服务地址不会退出登录。"
           }
         }
       }
@@ -13035,6 +13755,24 @@
         }
       }
     },
+    "ios_host_locked_a11y" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Host, %1$@, locked"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务地址，%1$@，已锁定"
+          }
+        }
+      }
+    },
     "ios_host_official" : {
       "comment" : "gen-strings: Raft/UI/Auth/HostSheet.swift:12, Raft/UI/Auth/HostSheet.swift:95, Raft/UI/Auth/HostSheet.swift:149",
       "extractionState" : "manual",
@@ -13049,6 +13787,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "官方"
+          }
+        }
+      }
+    },
+    "ios_host_saved_section" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved hosts"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保存的服务地址"
           }
         }
       }
@@ -15795,6 +16551,24 @@
         }
       }
     },
+    "ios_settings_accounts" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accounts"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "账号管理"
+          }
+        }
+      }
+    },
     "ios_settings_appearance" : {
       "comment" : "gen-strings: Raft/UI/Settings/SettingsView.swift:210",
       "extractionState" : "manual",
@@ -15903,6 +16677,24 @@
         }
       }
     },
+    "ios_settings_sign_out_current" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign out of this account"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出当前账号"
+          }
+        }
+      }
+    },
     "ios_settings_tab_bar" : {
       "comment" : "gen-strings: Raft/UI/Settings/SettingsView.swift:233, Raft/UI/Settings/TabBarSettingsView.swift:33",
       "extractionState" : "manual",
@@ -15982,13 +16774,49 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@, switch server"
+            "value" : "%1$@, switch account or server"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@，切换服务器"
+            "value" : "%1$@，切换账号或服务器"
+          }
+        }
+      }
+    },
+    "ios_switcher_section_accounts" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accounts"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "账号"
+          }
+        }
+      }
+    },
+    "ios_switcher_section_servers" : {
+      "comment" : "multi-account",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Servers"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器"
           }
         }
       }
@@ -21257,7 +22085,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "账户"
+            "value" : "账号"
           }
         }
       }

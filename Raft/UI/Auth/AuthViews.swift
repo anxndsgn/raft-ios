@@ -10,6 +10,8 @@ struct AuthFlowView: View {
             Group {
                 if model.session.phase == .signedIn && !model.signingOut {
                     ServerPickerView(showsBack: false)
+                } else if model.showsAccountChooserFallback {
+                    AccountChooserView()
                 } else {
                     LoginView()
                 }
@@ -324,13 +326,16 @@ struct LoginView: View {
 // MARK: 03 TOTP
 
 struct TwoFactorView: View {
+    var sessionOverride: SessionStore? = nil
+    var onSwitchToBackup: (() -> Void)? = nil
+
     @Environment(AppModel.self) private var model
     @State private var code = ""
     @State private var showsError = false
     @State private var errorHaptic = 0
     @FocusState private var focused: Bool
 
-    private var session: SessionStore { model.session }
+    private var session: SessionStore { sessionOverride ?? model.session }
 
     private var prompt: SecondFactorPrompt? {
         if case .secondFactor(let prompt) = session.phase { return prompt }
@@ -378,7 +383,11 @@ struct TwoFactorView: View {
                 .accessibilityIdentifier("verify-button")
                 if prompt?.usableMethods.contains(.backupCode) ?? true {
                     LinkButton(title: L10n.t("settings_step_up_use_backup_code", "Use a backup code")) {
-                        if !model.authPath.isEmpty { model.authPath[model.authPath.count - 1] = .backupCode }
+                        if let onSwitchToBackup {
+                            onSwitchToBackup()
+                        } else if !model.authPath.isEmpty {
+                            model.authPath[model.authPath.count - 1] = .backupCode
+                        }
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.top, 6)
@@ -488,6 +497,10 @@ private struct CodeBox: View {
 // MARK: 04 Backup code
 
 struct BackupCodeView: View {
+    var sessionOverride: SessionStore? = nil
+    var webURLOverride: ((String) -> URL)? = nil
+    var onSwitchToTOTP: (() -> Void)? = nil
+
     @Environment(AppModel.self) private var model
     @State private var code = ""
     @State private var showsError = false
@@ -495,7 +508,7 @@ struct BackupCodeView: View {
     @State private var errorHaptic = 0
     @FocusState private var focused: Bool
 
-    private var session: SessionStore { model.session }
+    private var session: SessionStore { sessionOverride ?? model.session }
 
     private var prompt: SecondFactorPrompt? {
         if case .secondFactor(let prompt) = session.phase { return prompt }
@@ -551,12 +564,16 @@ struct BackupCodeView: View {
                 VStack(spacing: 0) {
                     if prompt?.usableMethods.contains(.totp) ?? true {
                         LinkButton(title: L10n.t("settings_step_up_use_authenticator", "Use authenticator code")) {
-                            if !model.authPath.isEmpty { model.authPath[model.authPath.count - 1] = .totp }
+                            if let onSwitchToTOTP {
+                                onSwitchToTOTP()
+                            } else if !model.authPath.isEmpty {
+                                model.authPath[model.authPath.count - 1] = .totp
+                            }
                         }
                         .padding(.top, 6)
                     }
                     LinkButton(title: L10n.t("settings_step_up_lost_authenticator", "Lost the device with your authenticator?"), underline: false, weak: true) {
-                        safariURL = model.webURL("login")
+                        safariURL = webURLOverride?("login") ?? model.webURL("login")
                     }
                 }
                 .frame(maxWidth: .infinity)

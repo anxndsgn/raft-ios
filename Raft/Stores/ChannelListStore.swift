@@ -104,20 +104,42 @@ final class ChannelListStore {
     private(set) var unreadIsStale = false
     /// Member counts read from `channels/{id}/members` (list rows do not carry one).
     private(set) var memberCounts: [String: Int] = [:]
+    /// True while showing hydrated disk-cached rows before the first live load completes.
+    private(set) var isShowingCachedData = false
 
     @ObservationIgnored let serverId: String
     @ObservationIgnored let currentUserId: String
+    @ObservationIgnored let accountId: String?
     @ObservationIgnored private let api: RaftAPI
+    @ObservationIgnored private let cache: HomeListCache?
     @ObservationIgnored let unreadRefresh = Coalescer(delay: .seconds(2))
     @ObservationIgnored let dmRefresh = Coalescer(delay: .milliseconds(300))
     @ObservationIgnored private var refreshing = false
     @ObservationIgnored private var countingMembers: Set<String> = []
     @ObservationIgnored private var membersInFlight = 0
 
-    init(api: RaftAPI, serverId: String, currentUserId: String) {
+    init(
+        api: RaftAPI,
+        serverId: String,
+        currentUserId: String,
+        accountId: String? = nil,
+        cache: HomeListCache? = nil
+    ) {
         self.api = api
         self.serverId = serverId
         self.currentUserId = currentUserId
+        self.accountId = accountId
+        self.cache = cache
+        if let cache, let accountId, !accountId.isEmpty,
+           let snapshot = cache.load(accountId: accountId, serverId: serverId),
+           (!snapshot.channels.isEmpty || !snapshot.directMessages.isEmpty) {
+            channels = snapshot.channels
+            directMessages = snapshot.directMessages
+            seedReadVersions()
+            phase = .loaded
+            lastLoadedAt = snapshot.savedAt
+            isShowingCachedData = true
+        }
     }
 
     // MARK: Rows
@@ -232,6 +254,8 @@ final class ChannelListStore {
             seedReadVersions()
             phase = .loaded
             lastLoadedAt = Date()
+            isShowingCachedData = false
+            persistCache()
         case (.failure(let error), _), (_, .failure(let error)):
             if channels.isEmpty && directMessages.isEmpty {
                 phase = .failed(ErrorText.describe(error))
@@ -267,6 +291,16 @@ final class ChannelListStore {
         guard let list = try? await api.directMessages() else { return }
         directMessages = list.dms
         seedReadVersions()
+        persistCache()
+    }
+
+    private func persistCache() {
+        guard let cache, let accountId, !accountId.isEmpty else { return }
+        cache.save(
+            HomeListSnapshot(channels: channels, directMessages: directMessages, savedAt: Date()),
+            accountId: accountId,
+            serverId: serverId
+        )
     }
 
     func scheduleDirectMessageRefresh() {

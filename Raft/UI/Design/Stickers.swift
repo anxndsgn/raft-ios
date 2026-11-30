@@ -367,6 +367,15 @@ final class AvatarImageCache {
         invalidate(url)
     }
 
+    /// Drops all cached avatar bitmaps and cancels in-flight downloads (account switch / sign-out).
+    func clear() {
+        for entry in loads.values { entry.task.cancel() }
+        loads.removeAll()
+        images.removeAllObjects()
+        bypassURLCache.removeAll()
+        versions.removeAll()
+    }
+
     func load(_ url: URL) async -> UIImage? {
         if let image = image(for: url) { return image }
         let startVersion = versions[url] ?? 0
@@ -415,6 +424,10 @@ struct ServerAvatar: View {
     }
 
     @MainActor private static var cache: [String: UIImage] = [:]
+
+    @MainActor static func clearCache() {
+        cache.removeAll()
+    }
 
     @MainActor static func image(initial: String, side: CGFloat, radius: CGFloat = 4, dark: Bool, scale: CGFloat) -> UIImage {
         let key = "\(initial)|\(side)|\(radius)|\(dark)|\(scale)"

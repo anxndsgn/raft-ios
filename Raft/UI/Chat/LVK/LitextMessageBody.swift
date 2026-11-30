@@ -460,6 +460,10 @@ enum LitextMarkup {
         return cache
     }()
 
+    static func clearCache() {
+        cache.removeAllObjects()
+    }
+
     /// Built once per text, mentions, size and appearance (build 15: rebuilt on every body).
     static func attributed(
         _ content: String,

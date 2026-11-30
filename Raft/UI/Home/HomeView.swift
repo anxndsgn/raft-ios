@@ -93,10 +93,10 @@ struct HomeView: View {
             showsBanner = true
             AccessibilityNotification.Announcement(L10n.t("ios_reconnecting", "Reconnecting…")).post()
         }
-        .task(id: list.phase == .loading) {
-            // The skeleton only after 300ms without data (§4).
+        .task(id: list.phase == .loading || model.isSwitchingAccount) {
+            // The skeleton only after 300ms without data (§4, multi-account §5.4).
             showsSkeleton = false
-            guard list.phase == .loading else { return }
+            guard list.phase == .loading || model.isSwitchingAccount else { return }
             try? await Task.sleep(for: .milliseconds(300))
             if !Task.isCancelled { showsSkeleton = true }
         }
@@ -159,19 +159,24 @@ struct HomeView: View {
     // MARK: Content
 
     @ViewBuilder private var content: some View {
-        switch list.phase {
-        case .idle, .loading:
-            Group {
-                if showsSkeleton { HomeSkeleton() } else { Color.clear.frame(height: 1) }
+        if model.isSwitchingAccount && showsSkeleton {
+            HomeSkeleton()
+                .homePlainRow()
+        } else {
+            switch list.phase {
+            case .idle, .loading:
+                Group {
+                    if showsSkeleton { HomeSkeleton() } else { Color.clear.frame(height: 1) }
+                }
+                .homePlainRow()
+            case .failed:
+                LoadErrorView(title: L10n.t("home_error_load", "Could not load Home"), top: 72) {
+                    Task { await list.refresh() }
+                }
+                .homePlainRow()
+            case .loaded:
+                loaded
             }
-            .homePlainRow()
-        case .failed:
-            LoadErrorView(title: L10n.t("home_error_load", "Could not load Home"), top: 72) {
-                Task { await list.refresh() }
-            }
-            .homePlainRow()
-        case .loaded:
-            loaded
         }
     }
 
@@ -523,7 +528,7 @@ struct HomeView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressDimButtonStyle())
-            .accessibilityLabel(Text(L10n.f("ios_switch_server_a11y", "%1$@, switch server", server?.displayName ?? "")))
+            .accessibilityLabel(Text(L10n.f("ios_switch_server_a11y", "%1$@, switch account or server", server?.displayName ?? "")))
             .accessibilityIdentifier("server-switcher")
             #if DEBUG
             .task {

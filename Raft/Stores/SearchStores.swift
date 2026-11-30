@@ -34,6 +34,12 @@ enum DirectMessageOpens {
         return try await task.value
     }
 
+    /// Cancels any in-flight DM opens (called on account switch / sign-out).
+    static func cancelAll() {
+        for task in pending.values { task.cancel() }
+        pending.removeAll()
+    }
+
     /// `work`'s value, or `DirectMessageOpenError.timedOut` after `limit`.
     nonisolated static func withTimeout<T: Sendable>(_ limit: Duration, _ work: @escaping @Sendable () async throws -> T) async throws -> T {
         try await withThrowingTaskGroup(of: T.self) { group in
@@ -57,7 +63,7 @@ extension Workspace {
         guard !isOffline else { throw DirectMessageOpenError.offline }
         guard !preferences.readOnly else { throw StoreError.readOnly }
         let api = self.api
-        let dm = try await DirectMessageOpens.open(key: "\(serverId)|\(peer.type)|\(peer.id)") {
+        let dm = try await DirectMessageOpens.open(key: "\(accountId)|\(serverId)|\(peer.type)|\(peer.id)") {
             try await api.openDirectMessage(peerType: peer.type, peerId: peer.id)
         }
         channelList.insertDirectMessage(dm)
@@ -81,8 +87,12 @@ final class RecentSearches {
     @ObservationIgnored private let defaults: UserDefaults?
 
     /// `defaults` nil: kept in memory only (previews).
-    init(serverId: String, userId: String, defaults: UserDefaults? = .standard) {
-        key = "raft.search.recent.\(serverId).\(userId)"
+    init(serverId: String, userId: String, accountId: String? = nil, defaults: UserDefaults? = .standard) {
+        if let accountId, !accountId.isEmpty {
+            key = "raft.search.recent.\(accountId).\(serverId)"
+        } else {
+            key = "raft.search.recent.\(serverId).\(userId)"
+        }
         self.defaults = defaults
         items = defaults?.stringArray(forKey: key) ?? []
     }

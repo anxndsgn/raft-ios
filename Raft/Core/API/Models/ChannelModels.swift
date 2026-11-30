@@ -1,7 +1,7 @@
 import Foundation
 
 /// A channel in the home list (`GET channels`).
-struct Channel: Sendable, Hashable, Decodable, Identifiable {
+struct Channel: Sendable, Hashable, Codable, Identifiable {
     var id: String
     var name: String
     /// `channel`, `dm`, `thread`, ...: kept as sent.
@@ -70,6 +70,31 @@ struct Channel: Sendable, Hashable, Decodable, Identifiable {
         }
         channelRole = c.lenient(.channelRole)
         channelAdminBasis = c.lenient(.channelAdminBasis)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(name, forKey: .name)
+        try c.encode(type, forKey: .type)
+        try c.encodeIfPresent(description, forKey: .description)
+        try c.encodeIfPresent(archivedAt, forKey: .archivedAt)
+        try c.encode(joined, forKey: .joined)
+        try c.encodeIfPresent(lastMessageAt, forKey: .lastMessageAt)
+        try c.encodeIfPresent(maxReadSeq, forKey: .maxReadSeq)
+        try c.encodeIfPresent(readStateVersion, forKey: .readStateVersion)
+        try c.encode(activityMuted, forKey: .activityMuted)
+        try c.encodeIfPresent(loungeAgentId, forKey: .loungeAgentId)
+        try c.encodeIfPresent(serverId, forKey: .serverId)
+        try c.encodeIfPresent(muteFromSeq, forKey: .muteFromSeq)
+        try c.encodeIfPresent(notificationLevel, forKey: .notificationLevel)
+        try c.encodeIfPresent(memberCount, forKey: .memberCount)
+        try c.encodeIfPresent(createdById, forKey: .createdById)
+        try c.encodeIfPresent(createdByName, forKey: .createdByName)
+        try c.encodeIfPresent(createdAt, forKey: .createdAt)
+        try c.encodeIfPresent(channelCapabilities, forKey: .channelCapabilities)
+        try c.encodeIfPresent(channelRole, forKey: .channelRole)
+        try c.encodeIfPresent(channelAdminBasis, forKey: .channelAdminBasis)
     }
 
     var isArchived: Bool { !(archivedAt ?? "").isEmpty }
@@ -196,7 +221,7 @@ struct ChannelRoster: Sendable, Hashable, Decodable {
 }
 
 /// The lounge (an agent's side conversation) attached to a DM or standing alone.
-struct LoungeLink: Sendable, Hashable, Decodable {
+struct LoungeLink: Sendable, Hashable, Codable {
     var channelId: String
     var joined: Bool
     var unreadCount: Int?
@@ -211,10 +236,18 @@ struct LoungeLink: Sendable, Hashable, Decodable {
         unreadCount = c.flexibleInt(.unreadCount)
         mentionCount = c.flexibleInt(.mentionCount)
     }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(channelId, forKey: .channelId)
+        try c.encode(joined, forKey: .joined)
+        try c.encodeIfPresent(unreadCount, forKey: .unreadCount)
+        try c.encodeIfPresent(mentionCount, forKey: .mentionCount)
+    }
 }
 
 /// A direct-message conversation (`GET channels/dm`).
-struct DirectMessageChannel: Sendable, Hashable, Decodable, Identifiable {
+struct DirectMessageChannel: Sendable, Hashable, Codable, Identifiable {
     var id: String
     var name: String
     var type: String
@@ -256,6 +289,26 @@ struct DirectMessageChannel: Sendable, Hashable, Decodable, Identifiable {
         lounge = c.lenient(.lounge)
         readStateVersion = c.flexibleInt64(.readStateVersion)
         activityMuted = c.lenient(.activityMuted) ?? false
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(name, forKey: .name)
+        try c.encode(type, forKey: .type)
+        try c.encodeIfPresent(description, forKey: .description)
+        try c.encodeIfPresent(lastMessageAt, forKey: .lastMessageAt)
+        try c.encode(peerType, forKey: .peerType)
+        try c.encode(peerId, forKey: .peerId)
+        try c.encode(peerName, forKey: .peerName)
+        try c.encodeIfPresent(peerDisplayName, forKey: .peerDisplayName)
+        try c.encodeIfPresent(peerAvatarUrl, forKey: .peerAvatarUrl)
+        try c.encodeIfPresent(maxReadSeq, forKey: .maxReadSeq)
+        try c.encodeIfPresent(lastMessagePreview, forKey: .lastMessagePreview)
+        try c.encodeIfPresent(lastMessageSenderName, forKey: .lastMessageSenderName)
+        try c.encodeIfPresent(lounge, forKey: .lounge)
+        try c.encodeIfPresent(readStateVersion, forKey: .readStateVersion)
+        try c.encode(activityMuted, forKey: .activityMuted)
     }
 
     var peerVisibleName: String {

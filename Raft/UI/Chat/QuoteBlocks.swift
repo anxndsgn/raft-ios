@@ -139,6 +139,10 @@ enum QuoteDisplay {
         return cache
     }()
 
+    static func clearCache() {
+        cache.removeAllObjects()
+    }
+
     /// Whether the body may hold a quote at all (the fast path skips everything else).
     static func mayQuote(_ content: String) -> Bool {
         content.contains("msg=") || content.contains("\n>") || content.hasPrefix(">") || content.contains("\n >") || content.contains("\n  >") || content.contains("\n   >")

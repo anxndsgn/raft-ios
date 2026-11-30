@@ -5,10 +5,20 @@ import SwiftUI
 struct ActivityView: View {
     @Environment(AppModel.self) private var model
     @Environment(Workspace.self) private var workspace
-    @AppStorage("raft.activity.filter") private var storedFilter = ActivityStore.Filter.all.rawValue
     @State private var showsSpinner = false
 
     private var store: ActivityStore { workspace.activity }
+
+    private var filterStorageKey: String { "raft.activity.filter.\(workspace.accountId)" }
+
+    private func loadStoredFilter() -> ActivityStore.Filter {
+        let raw = UserDefaults.standard.string(forKey: filterStorageKey) ?? ActivityStore.Filter.all.rawValue
+        return ActivityStore.Filter(rawValue: raw) ?? .all
+    }
+
+    private func saveStoredFilter(_ filter: ActivityStore.Filter) {
+        UserDefaults.standard.set(filter.rawValue, forKey: filterStorageKey)
+    }
 
     /// The segmented control's order (§3-17): All / Unread / Mentions.
     static let filters: [ActivityStore.Filter] = [.all, .unread, .mentions]
@@ -44,7 +54,7 @@ struct ActivityView: View {
         .refreshable { await store.load() }
         .resolvesAvatars(workspace.directory, avatarNeeds)
         .task {
-            let filter = ActivityStore.Filter(rawValue: storedFilter) ?? .all
+            let filter = loadStoredFilter()
             if filter != store.filter {
                 await store.setFilter(filter)
             } else if store.phase == .idle {
@@ -106,7 +116,7 @@ struct ActivityView: View {
     }
 
     private func select(_ value: ActivityStore.Filter) {
-        storedFilter = value.rawValue
+        saveStoredFilter(value)
         Task { await store.setFilter(value) }
     }
 
@@ -114,7 +124,7 @@ struct ActivityView: View {
         Picker(selection: Binding(
             get: { store.filter },
             set: { value in
-                storedFilter = value.rawValue
+                saveStoredFilter(value)
                 Task { await store.setFilter(value) }
             }
         )) {

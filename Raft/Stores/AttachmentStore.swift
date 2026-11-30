@@ -52,14 +52,24 @@ final class AttachmentStore {
         return result
     }
 
+    static func tempAttachmentsDirectory() -> URL {
+        FileManager.default.temporaryDirectory.appending(path: "attachments", directoryHint: .isDirectory)
+    }
+
+    static func cleanupTempDirectory() {
+        try? FileManager.default.removeItem(at: tempAttachmentsDirectory())
+    }
+
     /// A local copy named like the attachment (Quick Look needs a file and uses its extension).
     func localFile(for attachment: MessageAttachment) async throws -> URL {
         if let file = files[attachment.id], FileManager.default.fileExists(atPath: file.path) { return file }
         if let task = inFlight[attachment.id] { return try await task.value }
         let remote = try await url(for: attachment.id)
         let task = Task<URL, Error> {
-            let (temporary, _) = try await URLSession.shared.download(from: remote)
-            let folder = FileManager.default.temporaryDirectory.appending(path: "attachments/\(attachment.id)", directoryHint: .isDirectory)
+            let downloadSession = CoreServices.makeIsolatedURLSession()
+            defer { downloadSession.invalidateAndCancel() }
+            let (temporary, _) = try await downloadSession.download(from: remote)
+            let folder = Self.tempAttachmentsDirectory().appending(path: attachment.id, directoryHint: .isDirectory)
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let name = attachment.filename.isEmpty ? attachment.id : attachment.filename.replacingOccurrences(of: "/", with: "_")
             let destination = folder.appending(path: name)

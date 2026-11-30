@@ -377,6 +377,26 @@ struct AuthService: Sendable {
         }
         await session.signOut()
     }
+
+    /// Best-effort server-side revocation for an inactive account's refresh token without disturbing
+    /// the active account's session or realtime connection.
+    static func revokeRefreshToken(
+        _ refreshToken: String,
+        environment: RaftEnvironment,
+        appInfo: AppInfo = .current,
+        urlSession: URLSession? = nil
+    ) async {
+        guard !refreshToken.isEmpty else { return }
+        let resolvedSession = urlSession ?? CoreServices.makeIsolatedURLSession()
+        let ownsSession = urlSession == nil
+        defer { if ownsSession { resolvedSession.invalidateAndCancel() } }
+        let transport = HTTPTransport(session: resolvedSession, appInfo: appInfo, environment: { environment })
+        guard var request = try? APIRequest.json("POST", "auth/logout", body: ["refreshToken": refreshToken]) else { return }
+        request.authenticated = false
+        request.serverScope = .none
+        request.timeout = 10
+        _ = try? await transport.perform(request, accessToken: nil, serverId: nil)
+    }
 }
 
 extension SecondFactorAnswer {

@@ -45,11 +45,19 @@ enum MermaidActions {
 
     static func exportFile(source: String, key: MermaidKey, kind: MermaidKind, date: Date?) async -> URL? {
         guard let png = await MermaidRenderer.shared.exportPNG(source: source, key: key) else { return nil }
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mermaid-export", isDirectory: true)
+        let dir = tempExportDirectory()
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let url = dir.appendingPathComponent(fileName(kind: kind, date: date))
         do { try png.write(to: url) } catch { return nil }
         return url
+    }
+
+    static func tempExportDirectory() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("mermaid-export", isDirectory: true)
+    }
+
+    static func cleanupTempDirectory() {
+        try? FileManager.default.removeItem(at: tempExportDirectory())
     }
 
     /// Save image (§21.12 → §31c add-only).

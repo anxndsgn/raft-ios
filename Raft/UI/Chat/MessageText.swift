@@ -488,6 +488,12 @@ enum MessageMarkup {
         return cache
     }()
 
+    static func clearCache() {
+        runsCache.removeAllObjects()
+        plainCache.removeAllObjects()
+        blocksCache.removeAllObjects()
+    }
+
     /// `content` split into prose and code blocks (`MessageBlocks.parse`), remembered.
     static func blocks(_ content: String) -> [MessageBlock] {
         let key = content as NSString
