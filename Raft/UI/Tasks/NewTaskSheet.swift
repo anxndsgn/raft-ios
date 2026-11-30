@@ -382,8 +382,12 @@ private struct TaskSheetField: View {
             .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .topLeading)
             .contentShape(shape)
             .onTapGesture { focus.wrappedValue = true }
-            .background(Color.raftFieldFill, in: shape)
-            .overlay(shape.strokeBorder(focused ? Color.raftTextPrimary : Color.raftFieldRing, lineWidth: focused ? 1.5 : 1))
+            .raftBorderedSurface(
+                radius: 14,
+                fill: Color.raftFieldFill,
+                border: focused ? Color.raftTextPrimary : Color.raftFieldRing,
+                lineWidth: focused ? RaftLine.ink : RaftLine.width(1)
+            )
             .background {
                 if focused {
                     RoundedRectangle(cornerRadius: 18, style: .continuous)

@@ -314,8 +314,12 @@ struct QuestionTextField: View {
             .padding(.vertical, multiline ? 12 : 10)
             .padding(.horizontal, 14)
             .frame(maxWidth: .infinity, minHeight: multiline ? multilineHeight : lineHeight, alignment: multiline ? .topLeading : .leading)
-            .background(Color.raftCard, in: shape)
-            .overlay(shape.strokeBorder(focused ? Color.raftTextPrimary : Color.raftFieldRing, lineWidth: focused ? 1.5 : 1))
+            .raftBorderedSurface(
+                radius: 12,
+                fill: Color.raftCard,
+                border: focused ? Color.raftTextPrimary : Color.raftFieldRing,
+                lineWidth: focused ? RaftLine.ink : RaftLine.width(1)
+            )
             .background {
                 if focused { shape.stroke(Color.raftHighlight.opacity(0.35), lineWidth: 8) }
             }

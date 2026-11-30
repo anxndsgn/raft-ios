@@ -471,10 +471,13 @@ private struct DMActivityStepRow: View {
 
     private var iconTile: some View {
         let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        let w = RaftLine.ink
         return ZStack {
-            shape.fill(tileBackground)
             if let stroke = tileStroke {
-                shape.strokeBorder(stroke, lineWidth: 1.5)
+                shape.inset(by: w / 2).fill(tileBackground)
+                shape.strokeBorder(stroke, lineWidth: w)
+            } else {
+                shape.fill(tileBackground)
             }
             Image(systemName: tileSymbol)
                 .font(.system(size: 12, weight: tileStyle == .doneTop ? .semibold : .medium))

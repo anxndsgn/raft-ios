@@ -413,8 +413,13 @@ struct RaftField: View {
             .padding(.leading, 14)
             .padding(.trailing, isSecure ? 4 : 14)
             .modifier(RaftFieldHeight(vertical: isVertical, minHeight: minHeight) { focus.wrappedValue = true })
-            .background(error != nil ? Color.raftErrorFieldBG : Color.raftFieldFill, in: .rect(cornerRadius: 14, style: .continuous))
-            .overlay(ring)
+            .raftBorderedSurface(
+                radius: 14,
+                fill: error != nil ? Color.raftErrorFieldBG : Color.raftFieldFill,
+                border: ringColor,
+                lineWidth: error != nil || focus.wrappedValue ? RaftLine.ink : RaftLine.width(1),
+                fillIsTranslucent: error != nil && scheme == .dark
+            )
             .background(glow)
             if let error {
                 ErrorLine(text: error).padding(.top, 8)
@@ -430,10 +435,8 @@ struct RaftField: View {
         return content.isEmpty ? error : "\(content), \(error)"
     }
 
-    private var ring: some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-        let color: Color = error != nil ? .raftRed : (focus.wrappedValue ? .raftTextPrimary : .raftFieldRing)
-        return shape.strokeBorder(color, lineWidth: error != nil || focus.wrappedValue ? 1.5 : 1)
+    private var ringColor: Color {
+        error != nil ? .raftRed : (focus.wrappedValue ? .raftTextPrimary : .raftFieldRing)
     }
 
     @ViewBuilder private var glow: some View {
@@ -441,6 +444,39 @@ struct RaftField: View {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .fill(error != nil ? Color.raftRed.opacity(0.14) : Color.raftYellow.opacity(0.35))
                 .padding(-4)
+        }
+    }
+}
+
+extension View {
+    /// Single-pass rounded bordered surface (Colo 6842): outer rounded rect in the border color,
+    /// inner fill inset by the whole-pixel border width (`innerRadius = max(0, radius - lineWidth)`).
+    /// Eliminates the anti-aliased light halo at rounded corners caused by filling and stroking
+    /// the same `RoundedRectangle`. When `fillIsTranslucent` is true (e.g. dark-mode error fill
+    /// inside an opaque border), insets the fill by `lineWidth / 2` beneath `strokeBorder` so the
+    /// outer corner never bleeds while the interior preserves translucency.
+    func raftBorderedSurface(
+        radius: CGFloat,
+        fill: Color,
+        border: Color,
+        lineWidth: CGFloat,
+        fillIsTranslucent: Bool = false
+    ) -> some View {
+        background {
+            let outer = RoundedRectangle(cornerRadius: radius, style: .continuous)
+            if fillIsTranslucent {
+                ZStack {
+                    outer.inset(by: lineWidth / 2).fill(fill)
+                    outer.strokeBorder(border, lineWidth: lineWidth)
+                }
+            } else {
+                ZStack {
+                    outer.fill(border)
+                    RoundedRectangle(cornerRadius: max(0, radius - lineWidth), style: .continuous)
+                        .fill(fill)
+                        .padding(lineWidth)
+                }
+            }
         }
     }
 }

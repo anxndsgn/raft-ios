@@ -265,23 +265,17 @@ struct CreateAgentSheet: View {
                         .resizable()
                         .interpolation(.none)
                         .clipShape(.rect(cornerRadius: 2))
-                        .padding(3)
+                        .padding(max(0, 3 - RaftLine.ink))
                 }
-                .frame(width: 48, height: 48)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .inkFramed(side: 48, radius: 10)
                 .overlay(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(Color.raftInk, lineWidth: 1.5)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .stroke(colorScheme == .dark ? Color(hex: 0xFAFAF7, alpha: 0.16) : .clear, lineWidth: 1)
+                        .stroke(colorScheme == .dark ? Color(hex: 0xFAFAF7, alpha: 0.16) : .clear, lineWidth: RaftLine.width(1))
                 )
 
                 ZStack {
-                    Circle()
-                        .fill(Color.raftCard)
-                        .overlay(Circle().strokeBorder(Color.raftInk, lineWidth: 1.5))
+                    Circle().fill(Color.raftInk)
+                    Circle().fill(Color.raftCard).padding(RaftLine.ink)
                     Image(systemName: "arrow.triangle.2.circlepath")
                         .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(Color.raftTextPrimary)

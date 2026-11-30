@@ -99,10 +99,19 @@ struct QuestionChipStyle: ButtonStyle {
         let text: Color = pink ? .raftInk : !isEnabled ? .raftTextTertiary : isOther ? .raftTextSecondary : .raftTextPrimary
         let fill: Color = pink ? .raftPink : isEnabled ? .raftCard : .clear
         let ring: Color = pink ? .raftInk : isEnabled ? .qcardRing : .raftDivider
+        let w = pink || isEnabled ? RaftLine.ink : RaftLine.width(1)
         return configuration.label
             .foregroundStyle(text)
-            .background(fill, in: Capsule())
-            .overlay(Capsule().strokeBorder(ring, lineWidth: pink || isEnabled ? 1.5 : 1))
+            .background {
+                if fill == .clear {
+                    Capsule().strokeBorder(ring, lineWidth: w)
+                } else {
+                    ZStack {
+                        Capsule().fill(ring)
+                        Capsule().fill(fill).padding(w)
+                    }
+                }
+            }
             .contentShape(Capsule())
     }
 }
@@ -277,22 +286,22 @@ struct QuestionMark: View {
     private var fill: Color { chosen ? .raftPink : .raftCard }
 
     var body: some View {
+        let w = chosen || enabled ? RaftLine.ink : RaftLine.width(1)
         Group {
             switch kind {
             case .radio:
                 ZStack {
-                    Circle().fill(fill)
-                    Circle().strokeBorder(ring, lineWidth: chosen || enabled ? 1.5 : 1)
+                    Circle().fill(ring)
+                    Circle().fill(fill).padding(w)
                     if chosen {
                         Circle().fill(Color.raftInk).frame(width: side * 8 / 22, height: side * 8 / 22)
                     }
                 }
                 .frame(width: side, height: side)
             case .checkbox:
-                let box = RoundedRectangle(cornerRadius: 4, style: .continuous)
                 ZStack {
-                    box.fill(fill)
-                    box.strokeBorder(ring, lineWidth: chosen || enabled ? 1.5 : 1)
+                    RoundedRectangle(cornerRadius: 4, style: .continuous).fill(ring)
+                    RoundedRectangle(cornerRadius: max(0, 4 - w), style: .continuous).fill(fill).padding(w)
                     if chosen {
                         Image(systemName: "checkmark")
                             .font(.system(size: side * 12 / 22, weight: .heavy))
@@ -338,8 +347,12 @@ struct QuestionOtherField: View {
         .disabled(!enabled)
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
-        .background(Color.raftCard, in: shape)
-        .overlay(shape.strokeBorder(focused ? Color.raftTextPrimary : Color.raftFieldRing, lineWidth: focused ? 1.5 : 1))
+        .raftBorderedSurface(
+            radius: 10,
+            fill: Color.raftCard,
+            border: focused ? Color.raftTextPrimary : Color.raftFieldRing,
+            lineWidth: focused ? RaftLine.ink : RaftLine.width(1)
+        )
         .background {
             if focused { shape.stroke(Color.raftHighlight.opacity(0.35), lineWidth: 8) }
         }

@@ -286,17 +286,22 @@ struct EditChannelSheet: View {
     }
 }
 
-/// §2.19 field chrome: white (dark #242422) box r14, 1pt ring; focused 1.5 ink + 4pt yellow glow;
-/// error 1.5 danger + 4pt red glow on `raftErrorFieldBG`.
+/// §2.19 field chrome: white (dark #242422) box r14, 1pt ring; focused ink + 4pt yellow glow;
+/// error danger + 4pt red glow on `raftErrorFieldBG`.
 private struct EditFieldChrome: ViewModifier {
     let error: Bool
     let focused: Bool
+    @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         content
-            .background(error ? Color.raftErrorFieldBG : Color.raftFieldFill, in: shape)
-            .overlay(shape.strokeBorder(error ? Color.raftDanger : (focused ? Color.raftTextPrimary : Color.raftFieldRing), lineWidth: error || focused ? 1.5 : 1))
+            .raftBorderedSurface(
+                radius: 14,
+                fill: error ? Color.raftErrorFieldBG : Color.raftFieldFill,
+                border: error ? Color.raftDanger : (focused ? Color.raftTextPrimary : Color.raftFieldRing),
+                lineWidth: error || focused ? RaftLine.ink : RaftLine.width(1),
+                fillIsTranslucent: error && scheme == .dark
+            )
             .background {
                 if error || focused {
                     RoundedRectangle(cornerRadius: 18, style: .continuous)

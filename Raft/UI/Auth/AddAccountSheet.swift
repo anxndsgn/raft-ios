@@ -468,10 +468,11 @@ struct AddAccountSheet: View {
             }
             .padding(.horizontal, 14)
             .frame(minHeight: 52)
-            .background(Color.raftFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(Color.raftHairline, lineWidth: 1)
+            .raftBorderedSurface(
+                radius: 14,
+                fill: Color.raftFill,
+                border: Color.raftHairline,
+                lineWidth: RaftLine.width(1)
             )
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(L10n.t("settings_account_email", "Email")))
