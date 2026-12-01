@@ -65,7 +65,14 @@ struct QuotedMessageBody: View {
                     case .quote(let block):
                         quoteBlock(block).collapseBlock(.solid, active: collapse != nil)
                     case .plain(let lines):
-                        PlainQuoteBlock(lines: lines).quoteBlockFrame().collapseBlock(.solid, active: collapse != nil)
+                        PlainQuoteBlock(
+                            lines: lines,
+                            mentions: mentions,
+                            currentUserId: currentUserId,
+                            channelNames: channelNames,
+                            taskRefs: taskRefs,
+                            artifactChips: artifactChips
+                        ).quoteBlockFrame().collapseBlock(.solid, active: collapse != nil)
                     }
                 }
             }
@@ -109,7 +116,15 @@ struct QuotedMessageBody: View {
                 .quoteBlockFrame()
         } else {
             // Degraded: the bar and the excerpt, no header, not a button; `msg=` hidden.
-            PlainQuoteBlock(lines: block.excerpt.components(separatedBy: "\n").map { .init(depth: 1, text: QuoteDisplay.unquoted($0)) }, degraded: true)
+            PlainQuoteBlock(
+                lines: block.excerpt.components(separatedBy: "\n").map { .init(depth: 1, text: QuoteDisplay.unquoted($0)) },
+                degraded: true,
+                mentions: mentions,
+                currentUserId: currentUserId,
+                channelNames: channelNames,
+                taskRefs: taskRefs,
+                artifactChips: artifactChips
+            )
                 .quoteBlockFrame()
         }
     }
@@ -479,6 +494,11 @@ private struct QuotePressStyle: ButtonStyle {
 struct PlainQuoteBlock: View {
     let lines: [QuoteReply.PlainLine]
     var degraded = false
+    var mentions: [MessageMention] = []
+    var currentUserId: String?
+    var channelNames: Set<String> = []
+    var taskRefs: TaskRefLookup?
+    var artifactChips: ArtifactLinkChips = [:]
 
     var body: some View {
         let groups = Self.groups(lines)
@@ -488,7 +508,16 @@ struct PlainQuoteBlock: View {
                     ForEach(0..<group.depth, id: \.self) { _ in
                         QuoteBar().padding(.trailing, 12)
                     }
-                    MessageText(content: group.text, color: .raftTextSecondary)
+                    MessageText(
+                        content: group.text,
+                        mentions: mentions,
+                        currentUserId: currentUserId,
+                        channelNames: channelNames,
+                        color: .raftTextSecondary,
+                        taskRefs: taskRefs,
+                        linkColor: .raftTextPrimary,
+                        artifactChips: artifactChips
+                    )
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }

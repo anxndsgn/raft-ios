@@ -8,8 +8,6 @@ struct ChipAttribute: TextAttribute {
         case me
         /// `#channel`: pink, ink ring.
         case channel
-        /// `#482`: stone, ink ring.
-        case reference
         /// Inline code: fill only.
         case code
         /// A task ref (`#12`, `#ship-mobile:#12`, §15.8): the status's soft fill, ink ring; nil
@@ -67,7 +65,6 @@ struct ChipTextRenderer: TextRenderer {
         case .me: .raftYellow
         case .channel: .raftChannelChip
         case .artifact: .raftArtifactChip
-        case .reference: .raftRefChip
         case .code: dark ? Color(hex: 0x32322F) : Color(hex: 0xF3F3F3)
         case .task(let status?): status.softFill
         // Loading: the neutral ref fill. In dark the chip's text is light (`raftTextPrimary`, the
@@ -88,7 +85,7 @@ struct MessageText: View {
     var font: RaftFont?
     var color: Color = .raftTextPrimary
     var lineLimit: Int?
-    /// Task refs become status chips that open the task (§15.8); nil: plain `#482` chips.
+    /// Task refs become status chips that open the task (§15.8); nil: `#482` stays plain text.
     var taskRefs: TaskRefLookup?
     /// The colour of links and task chips' text; nil: `color`.
     var linkColor: Color?
@@ -171,15 +168,19 @@ struct MessageText: View {
                 }
             }
         }
-        .task(id: taskRefs.map { "\($0.scopeChannelId ?? "")|\(content)" }) {
+        .task(id: taskRefs.map { "\($0.scopeChannelId ?? "")|\($0.channelIdsByName.count)|\(content)" }) {
             guard let taskRefs, let store = taskRefs.store else { return }
-            for ref in MessageTextBuilder.taskRefs(in: content, lookup: taskRefs) where store.status(channelId: ref.channelId, number: ref.number) == nil {
+            for ref in MessageTextBuilder.taskRefs(in: content, lookup: taskRefs)
+            where store.status(channelId: ref.channelId, number: ref.number) == nil
+                && !store.isMissing(channelId: ref.channelId, number: ref.number) {
                 store.resolveRef(channelId: ref.channelId, number: ref.number)
             }
         }
         .accessibilityActions {
             if let taskRefs {
-                ForEach(MessageTextBuilder.taskRefs(in: content, lookup: taskRefs), id: \.self) { ref in
+                ForEach(MessageTextBuilder.taskRefs(in: content, lookup: taskRefs).filter {
+                    !taskRefs.isMissing(channelId: $0.channelId, number: $0.number)
+                }, id: \.self) { ref in
                     Button(taskRefs.accessibilityLabel(ref)) { openURL(ref.url) }
                 }
             }
@@ -197,7 +198,7 @@ struct MessageTextBuilder {
     /// False for one-line previews (Home Unread cards, Activity rows): code, `#482` refs,
     /// channels and `@you` render as plain text there; pills only appear in the chat body.
     var pills: Bool = true
-    /// Task refs become status chips linking to the task; nil: `#482` stays a stone chip.
+    /// Task refs become status chips linking to the task; nil: `#482` stays plain text.
     var taskRefs: TaskRefLookup?
     /// Bare Artifact links drawn as chips (§18), by the link as written.
     var artifactChips: ArtifactLinkChips = [:]
@@ -283,7 +284,16 @@ struct MessageTextBuilder {
         case qualifiedTask(channel: String, number: Int)
     }
 
-    static func segments(_ piece: String) -> [Segment] {
+    /// Characters allowed immediately before `@` or `#` to start a mention, channel, or task ref:
+    /// start of text, whitespace, ASCII opening brackets, and common CJK / fullwidth punctuation.
+    private static let boundaryCharacters: Set<Character> = Set("([{、，。；：！？（）【】「」『』《》〈〉〔〕［］｛｝“”‘’—–～·")
+
+    static func isSigilBoundary(_ beforeChar: Character?) -> Bool {
+        guard let beforeChar else { return true }
+        return beforeChar.isWhitespace || boundaryCharacters.contains(beforeChar)
+    }
+
+    static func segments(_ piece: String, preceding: String = "") -> [Segment] {
         var result: [Segment] = []
         var buffer = ""
         func flush() {
@@ -292,7 +302,8 @@ struct MessageTextBuilder {
         var index = piece.startIndex
         while index < piece.endIndex {
             let character = piece[index]
-            let atBoundary = index == piece.startIndex || piece[piece.index(before: index)].isWhitespace || "([{".contains(piece[piece.index(before: index)])
+            let beforeChar: Character? = index == piece.startIndex ? preceding.last : piece[piece.index(before: index)]
+            let atBoundary = isSigilBoundary(beforeChar)
             if (character == "@" || character == "#"), atBoundary {
                 var end = piece.index(after: index)
                 while end < piece.endIndex, piece[end].isLetter || piece[end].isNumber || "-_.".contains(piece[end]) { end = piece.index(after: end) }
@@ -303,6 +314,13 @@ struct MessageTextBuilder {
                     flush()
                     result.append(.qualifiedTask(channel: word, number: number))
                     index = after
+                    continue
+                }
+                if character == "#",
+                   TaskRefSyntax.number(word) != nil,
+                   TaskRefSyntax.hasExcludedPrecedingWord(in: piece, before: index, preceding: preceding) {
+                    buffer.append(contentsOf: piece[index..<end])
+                    index = end
                     continue
                 }
                 if !word.isEmpty {
@@ -348,16 +366,12 @@ struct MessageTextBuilder {
                 }
             case .qualifiedTask(let channel, let number):
                 let label = "#\(channel):#\(number)"
-                guard pills else {
+                guard pills, let taskRefs, let target = taskRefs.qualifiedTarget(channel: channel, number: number) else {
                     buffer += label
                     continue
                 }
                 flush()
-                if let taskRefs, let channelId = taskRefs.channelId(named: channel) {
-                    result = result + taskChip(TaskRefTarget(channelId: channelId, number: number, label: label), taskRefs, id: chips)
-                } else {
-                    result = result + referenceChip(label, id: chips)
-                }
+                result = result + taskChip(target, taskRefs, id: chips)
                 chips += 1
             }
         }
@@ -383,13 +397,6 @@ struct MessageTextBuilder {
         return linked(thin) + icon + linked("\u{2060}\u{202F}\u{2060}" + chip.unbreakableTitle + thin)
     }
 
-    private func referenceChip(_ label: String, id: Int) -> Text {
-        Text(verbatim: thin + label + thin)
-            .font(.custom(RaftFont.monoBold, size: monoSize, relativeTo: font.relativeTo))
-            .foregroundStyle(Color.raftInk)
-            .customAttribute(ChipAttribute(kind: .reference, id: id))
-    }
-
     /// `[■ #12]`: the status square (a clear one while loading, so the width holds), then the
     /// label; the text runs link to the task (`TaskRefLink`), which the chat's `openURL` opens.
     @MainActor private func taskChip(_ target: TaskRefTarget, _ lookup: TaskRefLookup, id: Int) -> Text {
@@ -407,7 +414,8 @@ struct MessageTextBuilder {
         let square = Text(Image(uiImage: image).renderingMode(.original))
             .baselineOffset(offset)
             .customAttribute(chip)
-        return linked(thin) + square + linked(target.label + thin)
+        let label = ArtifactLinkChip.unbreakable(target.label)
+        return linked(thin + "\u{2060}") + square + linked("\u{2060}" + label + thin)
     }
 
     @MainActor private func classify(_ sigil: Character, _ word: String, _ mentionNames: [String: MessageMention], id: Int) -> Text? {
@@ -415,7 +423,7 @@ struct MessageTextBuilder {
             let mention = mentionNames[word.lowercased()]
             let isMe = mention.map { $0.id == currentUserId } ?? false
             if isMe, pills {
-                return Text(verbatim: thin + "@" + L10n.t("ios_mention_you", "you") + thin)
+                return Text(verbatim: thin + ArtifactLinkChip.unbreakable("@" + L10n.t("ios_mention_you", "you")) + thin)
                     .font(.custom(RaftFont.bold, size: chipSize, relativeTo: font.relativeTo))
                     .foregroundStyle(Color.raftInk)
                     .customAttribute(ChipAttribute(kind: .me, id: id))
@@ -427,13 +435,11 @@ struct MessageTextBuilder {
         }
         guard pills else { return nil }
         if word.allSatisfy(\.isNumber) {
-            if let taskRefs, let number = TaskRefSyntax.number(word), let scope = taskRefs.scopeChannelId {
-                return taskChip(TaskRefTarget(channelId: scope, number: number, label: "#" + word), taskRefs, id: id)
-            }
-            return referenceChip("#" + word, id: id)
+            guard let taskRefs, let target = taskRefs.bareTarget(word: word) else { return nil }
+            return taskChip(target, taskRefs, id: id)
         }
         guard channelNames.contains(word.lowercased()) else { return nil }
-        return Text(verbatim: thin + "#" + word + thin)
+        return Text(verbatim: thin + ArtifactLinkChip.unbreakable("#" + word) + thin)
             .font(.custom(RaftFont.semibold, size: chipSize, relativeTo: font.relativeTo))
             .foregroundStyle(Color.raftInk)
             .customAttribute(ChipAttribute(kind: .channel, id: id))
@@ -520,17 +526,20 @@ enum MessageMarkup {
         if let hit = runsCache.object(forKey: key) { return hit.runs }
         let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
         let parsed = (try? AttributedString(markdown: trimmed, options: options)) ?? AttributedString(trimmed)
-        let runs = parsed.runs.map { run in
+        var runs: [Run] = []
+        var prefix = ""
+        for run in parsed.runs {
             let text = String(parsed[run.range].characters)
             let intent = run.inlinePresentationIntent ?? []
             let code = intent.contains(.code)
-            return Run(
+            runs.append(Run(
                 text: text,
                 code: code,
                 strong: intent.contains(.stronglyEmphasized),
                 link: run.link,
-                segments: run.link != nil ? [] : MessageTextBuilder.segments(text)
-            )
+                segments: run.link != nil ? [] : MessageTextBuilder.segments(text, preceding: prefix)
+            ))
+            prefix += text
         }
         runsCache.setObject(Runs(runs), forKey: key)
         return runs

@@ -104,9 +104,11 @@ struct LitextMessageText: View {
                 }
             }
         }
-        .task(id: taskRefs.map { "\($0.scopeChannelId ?? "")|\(content)" }) {
+        .task(id: taskRefs.map { "\($0.scopeChannelId ?? "")|\($0.channelIdsByName.count)|\(content)" }) {
             guard let taskRefs, let store = taskRefs.store else { return }
-            for ref in MessageTextBuilder.taskRefs(in: content, lookup: taskRefs) where store.status(channelId: ref.channelId, number: ref.number) == nil {
+            for ref in MessageTextBuilder.taskRefs(in: content, lookup: taskRefs)
+            where store.status(channelId: ref.channelId, number: ref.number) == nil
+                && !store.isMissing(channelId: ref.channelId, number: ref.number) {
                 store.resolveRef(channelId: ref.channelId, number: ref.number)
             }
         }
@@ -257,6 +259,7 @@ struct LitextBodyLabel: UIViewRepresentable {
             guard range.location != NSNotFound, range.length > 0, NSMaxRange(range) <= text.length else { return nil }
             let value = text.attributedSubstring(from: range).string
                 .replacingOccurrences(of: "\u{202F}", with: "")
+                .replacingOccurrences(of: "\u{2060}", with: "")
                 .replacingOccurrences(of: "\u{FFFC}", with: "")
             return value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : value
         }
@@ -532,7 +535,7 @@ enum LitextMarkup {
         func taskChip(_ target: TaskRefTarget) {
             let status = taskRefs?.status(channelId: target.channelId, number: target.number)
             let fill: Color = status?.softFill ?? (dark ? TaskStatus.unknown.softFill : .raftRefChip)
-            add(thin + target.label + thin, monoBold, color: status == nil && dark ? text : ink, link: target.url, chip: chip(fill))
+            add(thin + ArtifactLinkChip.unbreakable(target.label) + thin, monoBold, color: status == nil && dark ? text : ink, link: target.url, chip: chip(fill))
         }
         for run in MessageMarkup.runs(content) {
             if run.code {
@@ -572,29 +575,28 @@ enum LitextMarkup {
                     if sigil == "@" {
                         let mention = mentionNames[word.lowercased()]
                         if let mention, mention.id == currentUserId {
-                            add(thin + "@" + L10n.t("ios_mention_you", "you") + thin, chipFont, color: ink, chip: chip(.raftYellow))
+                            add(thin + ArtifactLinkChip.unbreakable("@" + L10n.t("ios_mention_you", "you")) + thin, chipFont, color: ink, chip: chip(.raftYellow))
                         } else if mention != nil || ["all", "here"].contains(word.lowercased()) {
                             add("@" + word, bold)
                         } else {
                             add("@" + word, base)
                         }
                     } else if word.allSatisfy(\.isNumber) {
-                        if let taskRefs, let number = TaskRefSyntax.number(word), let scope = taskRefs.scopeChannelId {
-                            taskChip(TaskRefTarget(channelId: scope, number: number, label: "#" + word))
+                        if let taskRefs, let target = taskRefs.bareTarget(word: word) {
+                            taskChip(target)
                         } else {
-                            add(thin + "#" + word + thin, monoBold, color: ink, chip: chip(.raftRefChip))
+                            add("#" + word, base)
                         }
                     } else if channelNames.contains(word.lowercased()) {
-                        add(thin + "#" + word + thin, channelFont, color: ink, chip: chip(.raftChannelChip))
+                        add(thin + ArtifactLinkChip.unbreakable("#" + word) + thin, channelFont, color: ink, chip: chip(.raftChannelChip))
                     } else {
                         add("#" + word, base)
                     }
                 case .qualifiedTask(let channel, let number):
-                    let label = "#\(channel):#\(number)"
-                    if let taskRefs, let channelId = taskRefs.channelId(named: channel) {
-                        taskChip(TaskRefTarget(channelId: channelId, number: number, label: label))
+                    if let taskRefs, let target = taskRefs.qualifiedTarget(channel: channel, number: number) {
+                        taskChip(target)
                     } else {
-                        add(thin + label + thin, monoBold, color: ink, chip: chip(.raftRefChip))
+                        add("#\(channel):#\(number)", base)
                     }
                 }
             }

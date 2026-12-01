@@ -117,7 +117,7 @@ struct TaskHead: View {
     @ViewBuilder private func description(_ access: TaskPageAccess) -> some View {
         let text = task.description?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !text.isEmpty {
-            TaskDescription(text: text)
+            TaskDescription(text: text, channelId: task.channelId)
                 .padding(.top, 8)
         } else if task.hasDescription {
             // A summary row: the text comes with the full task.
@@ -187,6 +187,7 @@ struct TaskHead: View {
 /// sixth line fades out over 64pt into "… Show more"; unfolded, "Show less" follows it.
 struct TaskDescription: View {
     let text: String
+    var channelId: String? = nil
     @Environment(Workspace.self) private var workspace
     @State private var expanded = false
     @State private var fullHeight: CGFloat = 0
@@ -197,13 +198,18 @@ struct TaskDescription: View {
     private var isLong: Bool { fullHeight > foldedHeight + 1 }
 
     private func textView(lineLimit: Int?) -> MessageText {
-        MessageText(
+        let channels = workspace.channelList.channels
+        let names = Set(channels.map { $0.name.lowercased() })
+        let idsByName = Dictionary(channels.map { ($0.name.lowercased(), $0.id) }, uniquingKeysWith: { first, _ in first })
+        return MessageText(
             content: text,
             currentUserId: workspace.currentUserId,
-            channelNames: Set(workspace.channelList.channels.map { $0.name.lowercased() }),
+            channelNames: names,
             font: .body,
             color: .raftTextSecondary,
-            lineLimit: lineLimit
+            lineLimit: lineLimit,
+            taskRefs: TaskRefLookup(scopeChannelId: channelId, channelIdsByName: idsByName, store: workspace.taskStore),
+            linkColor: .raftTextPrimary
         )
     }
 

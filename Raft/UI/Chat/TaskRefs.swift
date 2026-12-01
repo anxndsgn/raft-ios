@@ -16,6 +16,59 @@ enum TaskRefSyntax {
         return Int(text)
     }
 
+    /// Keywords before a bare `#12` (separated only by horizontal spaces) that mark a non-task
+    /// reference such as `PR #49`, `pull #12`, `MR #7`, or `issue #3`.
+    static let excludedPrecedingWords: Set<String> = ["pr", "pull", "mr", "issue"]
+
+    /// True when the text immediately before `#` (in `piece`, continuing backwards into `preceding`
+    /// across inline Markdown runs) is one of `excludedPrecedingWords` followed only by spaces.
+    static func hasExcludedPrecedingWord(in piece: String, before hashIndex: String.Index, preceding: String = "") -> Bool {
+        enum Cursor {
+            case piece(String.Index)
+            case preceding(String.Index)
+        }
+        func prev(_ cursor: Cursor) -> (Character, Cursor)? {
+            switch cursor {
+            case .piece(let i):
+                if i > piece.startIndex {
+                    let p = piece.index(before: i)
+                    return (piece[p], .piece(p))
+                }
+                guard !preceding.isEmpty else { return nil }
+                let p = preceding.index(before: preceding.endIndex)
+                return (preceding[p], .preceding(p))
+            case .preceding(let i):
+                guard i > preceding.startIndex else { return nil }
+                let p = preceding.index(before: i)
+                return (preceding[p], .preceding(p))
+            }
+        }
+        var cursor: Cursor = .piece(hashIndex)
+        var sawSpace = false
+        while let (ch, next) = prev(cursor), isHorizontalSpace(ch) {
+            sawSpace = true
+            cursor = next
+        }
+        guard sawSpace else { return false }
+
+        var reversedWord: [Character] = []
+        while let (ch, next) = prev(cursor), isASCIIWordChar(ch) {
+            reversedWord.append(ch)
+            cursor = next
+            if reversedWord.count > 8 { return false }
+        }
+        guard !reversedWord.isEmpty else { return false }
+        return excludedPrecedingWords.contains(String(reversedWord.reversed()).lowercased())
+    }
+
+    private static func isHorizontalSpace(_ ch: Character) -> Bool {
+        ch == " " || ch == "\t" || ch == "\u{00A0}" || ch == "\u{3000}"
+    }
+
+    private static func isASCIIWordChar(_ ch: Character) -> Bool {
+        ch.isASCII && (ch.isLetter || ch.isNumber || ch == "_")
+    }
+
     /// `#channel` ended at `end`; when `:#12` follows, the number and the index after it. The
     /// channel name starts with a letter and holds letters, digits, `-` and `_`; the number is
     /// not followed by a word character (`#ship:#12abc` is not a ref).
@@ -86,6 +139,27 @@ struct TaskRefLookup {
 
     @MainActor func status(channelId: String, number: Int) -> TaskStatus? {
         store?.status(channelId: channelId, number: number)
+    }
+
+    @MainActor func isMissing(channelId: String, number: Int) -> Bool {
+        store?.isMissing(channelId: channelId, number: number) ?? false
+    }
+
+    /// The task target to render as a chip for a bare `#word`, or nil when it should stay plain
+    /// text (invalid number, no scope channel, or confirmed nonexistent).
+    @MainActor func bareTarget(word: String) -> TaskRefTarget? {
+        guard let scope = scopeChannelId,
+              let number = TaskRefSyntax.number(word),
+              !isMissing(channelId: scope, number: number) else { return nil }
+        return TaskRefTarget(channelId: scope, number: number, label: "#" + word)
+    }
+
+    /// The task target to render as a chip for `#channel:#number`, or nil when the channel is
+    /// unknown or the task is confirmed nonexistent.
+    @MainActor func qualifiedTarget(channel: String, number: Int) -> TaskRefTarget? {
+        guard let channelId = channelId(named: channel),
+              !isMissing(channelId: channelId, number: number) else { return nil }
+        return TaskRefTarget(channelId: channelId, number: number, label: "#\(channel):#\(number)")
     }
 
     /// "Task 12, In progress"; "Task #12" while the status is unknown.
@@ -175,10 +249,30 @@ enum TaskMessageMenu {
 }
 
 extension View {
+    /// Opens `raft-task://` links in views outside `ChatView` (threads, head-only task pages).
+    func taskRefLinks(taskStore: TaskStore, model: AppModel) -> some View {
+        modifier(TaskRefLinksModifier(taskStore: taskStore, model: model))
+    }
+
     /// The chat's task hooks: task links open the task page (or say it was not found), and the
     /// New task sheet from a message, which ends in the "Created #13 · Open" toast (43c).
     func taskChat(newTaskFrom: Binding<Message?>, channelId: String, taskStore: TaskStore, model: AppModel) -> some View {
         modifier(TaskChatModifier(newTaskFrom: newTaskFrom, channelId: channelId, taskStore: taskStore, model: model))
+    }
+}
+
+private struct TaskRefLinksModifier: ViewModifier {
+    let taskStore: TaskStore
+    let model: AppModel
+
+    func body(content: Content) -> some View {
+        content.environment(\.openURL, OpenURLAction { url in
+            if let target = TaskRefLink.parse(url) {
+                MainActor.assumeIsolated { model.openTaskRef(target, store: taskStore) }
+                return .handled
+            }
+            return .systemAction
+        })
     }
 }
 

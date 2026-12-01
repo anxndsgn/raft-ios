@@ -323,6 +323,7 @@ extension View {
 /// when there is no discussion to show (read-only mode, an older task, a failed request).
 private struct TaskHeadOnlyPage: View {
     let model: TaskPageModel
+    @Environment(AppModel.self) private var app
     @Environment(Workspace.self) private var workspace
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -370,6 +371,7 @@ private struct TaskHeadOnlyPage: View {
             .taskPageChrome(model: model, verticalBar: vertical, typeSize: typeSize, topInset: $headerInset) {
                 withAnimation(.smooth(duration: 0.35)) { position.scrollTo(id: TaskHeadSection.id, anchor: .top) }
             }
+            .taskRefLinks(taskStore: workspace.taskStore, model: app)
             .sensoryFeedback(.impact(weight: .light), trigger: joinFlow.tapTick)
             .sensoryFeedback(.success, trigger: joinFlow.successTick)
             .sensoryFeedback(.error, trigger: joinFlow.errorTick)

@@ -135,11 +135,15 @@ struct ThreadView: View {
     private var replies: ConversationStore? { store.replies }
 
     private var context: ChatContext {
-        ChatContext(
+        let channels = workspace.channelList.channels
+        return ChatContext(
             currentUserId: workspace.currentUserId,
-            channelNames: Set(workspace.channelList.channels.map { $0.name.lowercased() }),
+            channelNames: Set(channels.map { $0.name.lowercased() }),
             directory: workspace.directory,
-            attachments: workspace.attachments
+            attachments: workspace.attachments,
+            taskScopeChannelId: store.parentChannelId,
+            taskStore: workspace.taskStore,
+            channelIdsByName: Dictionary(channels.map { ($0.name.lowercased(), $0.id) }, uniquingKeysWith: { first, _ in first })
         )
     }
 
@@ -535,6 +539,7 @@ struct ThreadView: View {
         .environment(\.quoteActions, quoteActions)
         // Cards here follow the parent's channel (archived, previewed).
         .environment(\.questionCardChannelId, store.parentChannelId)
+        .taskRefLinks(taskStore: workspace.taskStore, model: model)
         .photosPicker(isPresented: $pickingPhotos, selection: $photoItems, maxSelectionCount: 10, matching: .images)
         .onChange(of: photoItems) { _, items in
             guard !items.isEmpty else { return }
