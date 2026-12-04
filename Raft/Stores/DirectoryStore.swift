@@ -30,6 +30,10 @@ final class DirectoryStore {
     /// `servers/{id}/members`, and messages carry no avatar, so this is where most people's
     /// faces come from there.
     private(set) var learnedAvatars: [String: String] = [:]
+    /// When each agent's main body started working (working / thinking), as far as this device
+    /// saw: the live event's timestamp, else the agent's `activityUpdatedAt`, else when it was
+    /// first seen busy. Cleared when it stops. Orders the channel's working-here list.
+    private(set) var busySince: [String: Date] = [:]
 
     @ObservationIgnored let serverId: String
     @ObservationIgnored private let api: RaftAPI?
@@ -105,7 +109,10 @@ final class DirectoryStore {
         for machine in list {
             next[machine.id] = machine.isOnline
         }
-        if next != machineOnline { machineOnline = next }
+        if next != machineOnline {
+            machineOnline = next
+            refreshBusySince()
+        }
     }
 
     /// Mirrors an optimistic or refreshed agent update (e.g. Start/Stop/Interrupt from AgentsStore).
@@ -119,6 +126,19 @@ final class DirectoryStore {
         activityGeneration += 1
         liveActivityGeneration[updated.id] = activityGeneration
         if previous != updated { agents[updated.id] = updated }
+        noteBusy(updated, at: nil)
+    }
+
+    /// Keeps `busySince` for one agent in step with its state.
+    private func noteBusy(_ agent: AgentProfile, at date: Date?) {
+        let busy = AgentState.derive(agent, machineOnline: machineIsOnline(for: agent)).isBusy
+        if busy {
+            if busySince[agent.id] == nil {
+                busySince[agent.id] = date ?? RaftDate.parse(agent.activityUpdatedAt) ?? Date()
+            }
+        } else if busySince[agent.id] != nil {
+            busySince[agent.id] = nil
+        }
     }
 
     /// Applies live socket presence events (`agent:activity`, `agent:activity_state`, `machine:status`)
@@ -136,7 +156,8 @@ final class DirectoryStore {
                 kind: payload["activityKind"]?.stringValue,
                 serverSeq: payload["serverSeq"]?.int64Value,
                 heartbeat: payload["isHeartbeat"]?.boolValue == true,
-                keepDetail: false
+                keepDetail: false,
+                timestamp: RaftDate.parseTimestamp(payload["timestamp"])
             )
             return true
         case SocketEventName.agentActivityState:
@@ -164,14 +185,18 @@ final class DirectoryStore {
                 kind: nil,
                 serverSeq: seq,
                 heartbeat: false,
-                keepDetail: true
+                keepDetail: true,
+                timestamp: RaftDate.parseTimestamp(payload["timestamp"])
             )
             return true
         case SocketEventName.machineStatus:
             guard let id = payload["machineId"]?.stringValue,
                   let status = payload["status"]?.stringValue?.trimmingCharacters(in: .whitespaces).lowercased() else { return true }
             let online = status == "online"
-            if machineOnline[id] != online { machineOnline[id] = online }
+            if machineOnline[id] != online {
+                machineOnline[id] = online
+                refreshBusySince()
+            }
             if online { scheduleAgentsRefresh() }
             return true
         default:
@@ -187,7 +212,8 @@ final class DirectoryStore {
         kind: String?,
         serverSeq: Int64?,
         heartbeat: Bool,
-        keepDetail: Bool
+        keepDetail: Bool,
+        timestamp: Date? = nil
     ) {
         if let serverSeq, let previousSeq = lastActivitySeq[agentId], serverSeq < previousSeq {
             return
@@ -218,6 +244,7 @@ final class DirectoryStore {
         activityGeneration += 1
         liveActivityGeneration[agentId] = activityGeneration
         if agent != before { agents[agentId] = agent }
+        noteBusy(agent, at: timestamp)
     }
 
     private func applyAgents(_ list: [AgentProfile], forceInvalidateId: String? = nil, startedAtGeneration: Int = 0) {
@@ -238,6 +265,17 @@ final class DirectoryStore {
             }
         }
         agents = next
+        refreshBusySince()
+    }
+
+    /// `busySince` for the whole directory (after a list load or a computer's state change).
+    private func refreshBusySince() {
+        var since: [String: Date] = [:]
+        let now = Date()
+        for agent in agents.values where AgentState.derive(agent, machineOnline: machineIsOnline(for: agent)).isBusy {
+            since[agent.id] = busySince[agent.id] ?? RaftDate.parse(agent.activityUpdatedAt) ?? now
+        }
+        if since != busySince { busySince = since }
     }
 
     /// Both lists in parallel, applied together only when both arrive (New message, 28: people
@@ -448,9 +486,11 @@ final class DirectoryStore {
     }
 
     #if DEBUG
-    func debugSeed(agents: [AgentProfile], members: [ServerMember]) {
+    func debugSeed(agents: [AgentProfile], members: [ServerMember], busySince: [String: Date] = [:]) {
         self.agents = Dictionary(agents.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         self.members = Dictionary(members.map { ($0.userId, $0) }, uniquingKeysWith: { first, _ in first })
+        self.busySince = busySince
+        refreshBusySince()
         loaded = true
     }
     #endif

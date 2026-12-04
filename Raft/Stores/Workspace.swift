@@ -36,6 +36,8 @@ final class Workspace {
     let activity: ActivityStore
     /// People and agents (loaded by the app, not by `start()`).
     let directory: DirectoryStore
+    /// Channels' agent members, for the "working here" capsule (read when a channel opens).
+    let channelAgentRosters: ChannelAgentRosters
     let homeExtras: HomeExtrasStore
     /// Saved messages: marks, the long-press Save item, Home's chip count, the Saved list.
     let saved: SavedStore
@@ -117,6 +119,7 @@ final class Workspace {
         )
         activity = ActivityStore(api: api, currentUserId: currentUserId)
         directory = DirectoryStore(api: api, serverId: serverId)
+        channelAgentRosters = ChannelAgentRosters(api: api)
         saved = SavedStore(api: api, preferences: preferences)
         homeExtras = HomeExtrasStore(api: api, serverId: serverId, preferences: preferences, saved: saved)
         attachments = AttachmentStore(api: api)
@@ -622,6 +625,18 @@ final class Workspace {
         default:
             break
         }
+    }
+
+    /// The channel's agents working now (the "working here" capsule and list), oldest first.
+    func workingHereAgents(channelId: String, typingIds: [String]) -> [WorkingHereAgent] {
+        let directory = self.directory
+        return WorkingHere.agents(
+            memberIds: channelAgentRosters.agentIds[channelId] ?? [],
+            profiles: directory.agents,
+            isBusy: { directory.presence(for: $0) == .busy },
+            busySince: directory.busySince,
+            typingIds: typingIds
+        )
     }
 
     /// An open conversation of the channel takes the Home row's title (after a rename).

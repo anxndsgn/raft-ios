@@ -14,6 +14,8 @@ enum PreviewGallery {
     /// The screen being shown, for the few views that open a state on their own (alerts, drafts).
     static private(set) var screen: String?
     fileprivate static var drafts: [String: ComposerModel] = [:]
+    /// "wh-sheet" / "wh-empty": the channel opens its "working here" list once, on appear.
+    static var opensWorkingHere = false
     fileprivate static var searchStore: MessageSearchStore?
 
     /// A prepared composer for the conversation, handed out once.
@@ -138,6 +140,10 @@ private struct Fixtures {
                 ]
                 PreviewGallery.drafts[store.channelId] = draft
             }
+            model.homePath = [.conversation(ConversationRef(channelId: store.channelId, title: store.title, kind: .channel))]
+        case "wh", "wh-mixed", "wh-many", "wh-sheet", "wh-empty":
+            // The channel's "working here" capsule and list: five agents busy in #ship-mobile.
+            let store = workingHere(workspace, screen: screen)
             model.homePath = [.conversation(ConversationRef(channelId: store.channelId, title: store.title, kind: .channel))]
         case "10":
             let store = directMessage(workspace)
@@ -364,6 +370,51 @@ private struct Fixtures {
             ]
         }
         store.debugSeed(phase: .loaded, messages: decode([Message].self, messages), pending: pending, threads: summaries)
+        return store
+    }
+
+    /// "wh": five agents working, nobody typing ("5 Agents working here", three faces and +2);
+    /// "wh-mixed": Cindy typing too; "wh-many": Cindy and Nova typing; "wh-sheet": the list
+    /// open; "wh-empty": the list open, everyone stopping 1.5s in (Done, then "All done").
+    private func workingHere(_ workspace: Workspace, screen: String) -> ConversationStore {
+        let details: [String: (detail: String?, secondsAgo: Double)] = [
+            "a-ruby": ("Running command", 134),
+            "a-atlas": ("Reviewing changes", 3900),
+            "a-nova": (nil, 95),
+            "a-cindy": ("Editing file", 48),
+            "a-builder": ("thinking", 21),
+        ]
+        func busy(_ working: Bool) -> [AgentProfile] {
+            Self.agents.map { agent in
+                var agent = agent
+                guard working, let entry = details[agent.id] else {
+                    agent.activity = "online"
+                    agent.activityDetail = nil
+                    return agent
+                }
+                agent.activity = entry.detail == "thinking" ? "thinking" : "working"
+                agent.activityDetail = entry.detail == "thinking" ? nil : entry.detail
+                return agent
+            }
+        }
+        let since = details.mapValues { Date().addingTimeInterval(-$0.secondsAgo) }
+        let members = decode([ServerMember].self, Self.members)
+        workspace.directory.debugSeed(agents: busy(true), members: members, busySince: since)
+        workspace.channelAgentRosters.debugSeed(channelId: "c-mobile", agentIds: Self.agents.map(\.id))
+        let store = chat(workspace, failed: false)
+        let typing: [String] = switch screen {
+        case "wh-mixed", "wh-sheet": ["a-cindy"]
+        case "wh-many": ["a-cindy", "a-nova"]
+        default: []
+        }
+        store.debugSeed(phase: .loaded, messages: store.messages, typingAgentIds: typing)
+        if screen == "wh-sheet" || screen == "wh-empty" { PreviewGallery.opensWorkingHere = true }
+        if screen == "wh-empty" {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(3))
+                workspace.directory.debugSeed(agents: busy(false), members: members)
+            }
+        }
         return store
     }
 
