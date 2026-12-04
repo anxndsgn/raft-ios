@@ -14,21 +14,25 @@ struct WorkingHereCapsule: View {
 
     private var segments: [WorkingHereSegment] { WorkingHereCopy.segments(for: display.summary) }
 
-    private var personas: [Persona] {
-        display.avatarIds.map { directory.persona(type: "agent", id: $0, name: nil) }
+    private func personas(_ ids: [String]) -> [Persona] {
+        ids.map { directory.persona(type: "agent", id: $0, name: nil) }
     }
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 8) {
-                WorkingHereAvatarStack(personas: personas, overflow: display.overflow)
-                    .accessibilityHidden(true)
-                Text(WorkingHereCapsule.attributed(segments))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .contentTransition(.opacity)
-                    .animation(.easeInOut(duration: 0.2), value: segments)
+            // Room first for the sentence: three faces, then one face and "+N", then none; only
+            // the last truncates.
+            ViewThatFits(in: .horizontal) {
+                tier(display.avatarIds, overflow: display.overflow, truncates: false)
+                if display.avatarIds.count > 1 {
+                    let compact = display.compact
+                    tier(compact.avatarIds, overflow: compact.overflow, truncates: false)
+                }
+                tier([], overflow: 0, truncates: true)
             }
+            // A change of tier swaps at once (no crossfade between two layouts); the sentence
+            // still fades within a tier and the faces still pop in and out (their own animations).
+            .transaction { $0.animation = nil }
             .padding(.leading, 7)
             .padding(.trailing, 12)
             .frame(minHeight: 32)
@@ -46,6 +50,22 @@ struct WorkingHereCapsule: View {
         .accessibilityHint(Text(verbatim: WorkingHereStrings.capsuleHint))
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("working-here-capsule")
+    }
+
+    @ViewBuilder
+    private func tier(_ ids: [String], overflow: Int, truncates: Bool) -> some View {
+        HStack(spacing: 8) {
+            if !ids.isEmpty {
+                WorkingHereAvatarStack(personas: personas(ids), overflow: overflow)
+                    .accessibilityHidden(true)
+            }
+            Text(WorkingHereCapsule.attributed(segments))
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .fixedSize(horizontal: !truncates, vertical: false)
+                .contentTransition(.opacity)
+                .animation(.easeInOut(duration: 0.2), value: segments)
+        }
     }
 
     /// Grotesk Medium 13 secondary; names and the count SemiBold primary.
@@ -299,13 +319,17 @@ struct WorkingHereSheet: View {
 
     // MARK: Empty
 
+    /// The empty state's square: the spec's warm fill (`raftFill`'s #F3F3F3 reads white on the
+    /// sheet's glass), `raftFill` in dark.
+    private static let emptyFill = Color(light: Color(hex: 0xEFEDE9), dark: Color(hex: 0x32322F))
+
     private var empty: some View {
         VStack(spacing: 10) {
             Image(systemName: "checkmark")
                 .font(.system(size: 20, weight: .semibold))
                 .foregroundStyle(Color.raftTextPrimary)
                 .frame(width: 44, height: 44)
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.raftFill))
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Self.emptyFill))
                 .accessibilityHidden(true)
                 .padding(.bottom, 4)
             Text(verbatim: WorkingHereStrings.emptyTitle)

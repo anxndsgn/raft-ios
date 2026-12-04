@@ -51,6 +51,12 @@ struct WorkingHereDisplay: Equatable, Sendable {
         overflow = max(0, agents.count - Self.maxAvatars)
     }
 
+    /// The narrower capsule: the first face only, everyone else in "+N".
+    var compact: WorkingHereDisplay {
+        let total = avatarIds.count + overflow
+        return WorkingHereDisplay(summary: summary, avatarIds: Array(avatarIds.prefix(1)), overflow: max(0, total - 1))
+    }
+
     init(summary: WorkingHereSummary, avatarIds: [String], overflow: Int) {
         self.summary = summary
         self.avatarIds = avatarIds

@@ -86,6 +86,13 @@ struct WorkingHereTests {
         #expect(display?.overflow == 2)
         #expect(WorkingHereDisplay(agents: []) == nil)
         #expect(WorkingHereDisplay(agents: Array(agents.prefix(3)))?.overflow == 0)
+        let compact = display?.compact
+        #expect(compact?.avatarIds == ["a0"])
+        #expect(compact?.overflow == 4)
+        #expect(compact?.summary == display?.summary)
+        let two = WorkingHereDisplay(agents: Array(agents.prefix(2)))?.compact
+        #expect(two?.avatarIds == ["a0"])
+        #expect(two?.overflow == 1)
     }
 
     // MARK: Copy (English from the catalog)
