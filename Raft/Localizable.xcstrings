@@ -14927,6 +14927,246 @@
         }
       }
     },
+    "ios_channel_working_capsule_count" : {
+      "comment" : "Channel working-here capsule, nobody typing; %1$d agents working (bold: count + Agent)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$d Agent working here"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$d Agents working here"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$d 个 Agent 正在这里工作"
+          }
+        }
+      }
+    },
+    "ios_channel_working_capsule_hint_a11y" : {
+      "comment" : "Channel working-here capsule VoiceOver hint",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows Agents working here"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看工作中列表"
+          }
+        }
+      }
+    },
+    "ios_channel_working_capsule_join" : {
+      "comment" : "Channel working-here capsule: typing part · others suffix",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "ios_channel_working_capsule_others" : {
+      "comment" : "Channel working-here capsule suffix: busy agents not typing",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$d other working"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$d others working"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另外 %1$d 个在工作"
+          }
+        }
+      }
+    },
+    "ios_channel_working_capsule_typing_many" : {
+      "comment" : "Channel working-here capsule, 2+ typing. en %2$d = typingCount - 1; zh-Hans %2$d = typingCount",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ & %2$d more typing…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 等 %2$d 个正在输入…"
+          }
+        }
+      }
+    },
+    "ios_channel_working_capsule_typing_one" : {
+      "comment" : "Channel working-here capsule, one agent typing (bold: name)",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ is typing…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 正在输入…"
+          }
+        }
+      }
+    },
+    "ios_channel_working_empty_detail" : {
+      "comment" : "Channel working-here sheet empty detail",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Agents are working in this channel right now."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "现在没有 Agent 在这个频道工作。"
+          }
+        }
+      }
+    },
+    "ios_channel_working_empty_title" : {
+      "comment" : "Channel working-here sheet empty title",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All done"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "都做完了"
+          }
+        }
+      }
+    },
+    "ios_channel_working_header_a11y" : {
+      "comment" : "Channel working-here sheet title VoiceOver label with count",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Working here, %1$d"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在这里工作，共 %1$d 个"
+          }
+        }
+      }
+    },
+    "ios_channel_working_row_a11y" : {
+      "comment" : "Channel working-here row VoiceOver label: name, action, spoken elapsed",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@, %2$@, working for %3$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@，%2$@，已工作 %3$@"
+          }
+        }
+      }
+    },
+    "ios_channel_working_title" : {
+      "comment" : "Channel working-here sheet title",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Working here"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在这里工作"
+          }
+        }
+      }
+    },
+    "ios_channel_working_typing" : {
+      "comment" : "Channel working-here row action: typing",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Typing…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在输入…"
+          }
+        }
+      }
+    },
     "ios_chat_error_load" : {
       "comment" : "gen-strings: Raft/UI/Chat/ChatView.swift:1644, Raft/UI/Chat/ChatView.swift:1925, Raft/UI/Chat/ChatView.swift:1946",
       "extractionState" : "manual",

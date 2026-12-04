@@ -30,6 +30,18 @@ enum L10n {
     private static var activeLocale: Locale { .current }
     #endif
 
+    /// The language UI strings are shown in (formatters that spell out values follow it).
+    static var locale: Locale { activeLocale }
+
+    /// The localization strings resolve from ("en", "zh-Hans"), for copy whose arguments differ
+    /// by language.
+    static var languageCode: String {
+        #if DEBUG
+        if let lang = previewLocaleIdentifier { return lang }
+        #endif
+        return Bundle.main.preferredLocalizations.first ?? "en"
+    }
+
     static func t(_ key: String, _ fallback: String? = nil) -> String {
         NSLocalizedString(key, tableName: nil, bundle: activeBundle, value: fallback ?? key, comment: "")
     }

@@ -513,6 +513,12 @@ struct ChatView: View {
     @State private var importingFiles = false
     @State private var sendTick = 0
     @State private var joinFlow = ChannelJoinFlow()
+    /// The "working here" capsule's content, held against flicker (650ms per change, 400ms
+    /// before it goes), and its list sheet.
+    @State private var workingHere = WorkingHereThrottle()
+    @State private var showsWorkingHere = false
+    /// An agent row tapped in the sheet: opened once the sheet is gone.
+    @State private var workingHereOpens: String?
     /// The floating glass title's bottom + 8 (`floatingGlassHeader`): the messages start under it.
     @State private var headerInset: CGFloat = 0
     /// "Create task from message" (43b): the message the New task sheet is open for.
@@ -560,6 +566,14 @@ struct ChatView: View {
     private var isTask: Bool { store.kind == .task }
     /// An unjoined channel opened from Browse (§11 26): read-only, with the Join bar.
     private var isPreview: Bool { store.kind == .channel && workspace.channelList.isPreview(store.channelId) }
+
+    /// The "working here" capsule: joined, unarchived regular channels only (not DMs, threads,
+    /// task chats, an agent's lounge or a preview).
+    private var workingHereEligible: Bool {
+        guard store.kind == .channel, task == nil, !isPreview,
+              let channel = workspace.channelList.channel(id: store.channelId) else { return false }
+        return channel.joined && !channel.isArchived && channel.isBrowsable
+    }
     private var memberCount: Int? { workspace.channelList.memberCount(store.channelId) }
 
     private var context: ChatContext {
@@ -908,6 +922,13 @@ struct ChatView: View {
                 #endif
                 #if DEBUG
                 if let draft = PreviewGallery.takeDraft(for: store.channelId) { composer = draft }
+                if PreviewGallery.opensWorkingHere {
+                    PreviewGallery.opensWorkingHere = false
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(900))
+                        showsWorkingHere = true
+                    }
+                }
                 #endif
                 attachDMActivityIfNeeded()
             }
@@ -930,6 +951,23 @@ struct ChatView: View {
                 if new > 0 && old == 0 {
                     AccessibilityNotification.Announcement(L10n.f("ios_mention_suggestions", "%1$d suggestions", new)).post()
                 }
+            }
+            .background {
+                WorkingHereFeed(workspace: workspace, store: store, eligible: workingHereEligible, throttle: workingHere)
+            }
+            .sheet(isPresented: $showsWorkingHere, onDismiss: {
+                guard let id = workingHereOpens else { return }
+                workingHereOpens = nil
+                model.push(.agent(id))
+            }) {
+                WorkingHereSheet(store: store, channelName: store.title) { id in
+                    workingHereOpens = id
+                    showsWorkingHere = false
+                }
+                .environment(workspace)
+            }
+            .onChange(of: workingHereEligible) { _, eligible in
+                if !eligible { showsWorkingHere = false }
             }
     }
 
@@ -2180,6 +2218,17 @@ struct ChatView: View {
                 }
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
+            if composer.mentionQuery == nil || mentionCandidates.isEmpty, let shown = workingHere.shown,
+               !(shown.summary.isAllTyping && holdsBottom) {
+                HStack(spacing: 0) {
+                    WorkingHereCapsule(display: shown, directory: workspace.directory) {
+                        composerFocused = false
+                        showsWorkingHere = true
+                    }
+                    Spacer(minLength: 0)
+                }
+                .transition(.opacity.combined(with: .offset(y: 8)))
+            }
             if !isTask || task != nil {
             ComposerPanel(
                 mode: task != nil ? .task : isDirectMessage ? .directMessage(peer?.name ?? store.title) : .channel(store.title),
@@ -2201,6 +2250,13 @@ struct ChatView: View {
         }
         .composerBarInsets(focused: composerFocused)
         .animation(.smooth(duration: 0.2), value: mentionCandidates.isEmpty)
+        .animation(.streamPush, value: workingHereVisible)
+    }
+
+    /// Whether the capsule is on screen (drives its appear / leave animation).
+    private var workingHereVisible: Bool {
+        guard let shown = workingHere.shown else { return false }
+        return !(shown.summary.isAllTyping && holdsBottom)
     }
 
     /// The Join bar while previewing; on a task page, its stand-in without write access (42i).
