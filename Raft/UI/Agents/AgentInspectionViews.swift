@@ -933,10 +933,13 @@ struct WorkspaceFilePreviewView: View {
             parts.append(AgentFormat.absolute(date))
         }
         let info = parts.joined(separator: " · ")
+        // Word joiners keep "Read-only" from splitting at its hyphen when the line wraps.
         let readOnly = L10n.t("ios_agent_workspace_readonly_badge", "Read-only")
+            .replacingOccurrences(of: "-", with: "-\u{2060}")
         let lock = Text(Image(systemName: "lock.fill")).font(.system(size: 11))
         // Read-only is plain text at the end of the info line, not a control (Colo, XIN 7378).
-        return Text("\(Text(verbatim: info + " · "))\(lock)\(Text(verbatim: "\u{2009}" + readOnly))")
+        // U+202F (narrow no-break space) keeps the lock and its label on the same line.
+        return Text("\(Text(verbatim: info + " · "))\(lock)\(Text(verbatim: "\u{202F}" + readOnly))")
             .raftFont(.monoCaption)
             .foregroundStyle(Color.raftTextTertiary)
             .padding(.horizontal, 30)
