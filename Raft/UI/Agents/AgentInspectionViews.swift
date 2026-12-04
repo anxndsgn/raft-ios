@@ -958,7 +958,7 @@ struct WorkspaceFilePreviewView: View {
     }
 
     /// A list item line: `- `, `* `, `+ ` or `1. ` / `1) ` after optional indentation.
-    static func listItem(_ line: String) -> (marker: String, level: Int, text: String)? {
+    nonisolated static func listItem(_ line: String) -> (marker: String, level: Int, text: String)? {
         let indent = line.prefix { $0 == " " || $0 == "\t" }
         let width = indent.reduce(0) { $0 + ($1 == "\t" ? 4 : 1) }
         let rest = line.dropFirst(indent.count)
