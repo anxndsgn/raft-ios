@@ -1706,3 +1706,36 @@ struct AgentWorkspaceAndChatsTests {
         #expect(dict?["description"] as? String == "Handles deploys")
     }
 }
+
+// MARK: Build 24 display fixes (XIN 7378–7386)
+
+struct AgentInspectionDisplayTests {
+    @Test func skillSourcePathShowsHomeAsTilde() {
+        #expect(AgentSkillsSection.displayPath("/Users/xin/.claude/skills") == "~/.claude/skills")
+        #expect(AgentSkillsSection.displayPath("/home/ops/.slock/skills") == "~/.slock/skills")
+        #expect(AgentSkillsSection.displayPath("/root/.claude/skills") == "~/.claude/skills")
+        #expect(AgentSkillsSection.displayPath("/Users/xin") == "~")
+        #expect(AgentSkillsSection.displayPath("~/.slock/skills") == "~/.slock/skills")
+        #expect(AgentSkillsSection.displayPath("skills/linear-triage.md") == "skills/linear-triage.md")
+    }
+
+    @Test func markdownListItemsAreRecognized() {
+        let bullet = WorkspaceFilePreviewView.listItem("- Track regressions")
+        #expect(bullet?.marker == "\u{2022}")
+        #expect(bullet?.level == 0)
+        #expect(bullet?.text == "Track regressions")
+
+        let nested = WorkspaceFilePreviewView.listItem("  * Note the build")
+        #expect(nested?.level == 1)
+        #expect(nested?.text == "Note the build")
+
+        let ordered = WorkspaceFilePreviewView.listItem("12. Upload dSYMs")
+        #expect(ordered?.marker == "12.")
+        #expect(ordered?.text == "Upload dSYMs")
+
+        #expect(WorkspaceFilePreviewView.listItem("-no space") == nil)
+        #expect(WorkspaceFilePreviewView.listItem("**bold** text") == nil)
+        #expect(WorkspaceFilePreviewView.listItem("2024 was a year") == nil)
+        #expect(WorkspaceFilePreviewView.listItem("---") == nil)
+    }
+}

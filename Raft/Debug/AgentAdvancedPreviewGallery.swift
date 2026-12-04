@@ -23,6 +23,7 @@ enum AgentAdvancedPreviewGallery {
         "adv-edit-desc",
         "adv-edit-avatar",
         "adv-edit-runtime",
+        "adv-edit-runtime-empty",
         "adv-archive",
         "adv-subagent",
         "adv-ws-file",
@@ -589,7 +590,21 @@ enum AgentAdvancedPreviewGallery {
                     displayName: "Release notes",
                     description: "Drafts concise changelogs from merged pull requests and TestFlight builds.",
                     userInvocable: true,
-                    sourcePath: "~/.slock/skills/release-notes"
+                    sourcePath: "/Users/xin/.claude/skills"
+                ),
+                AgentSkill(
+                    name: "testflight-publish",
+                    displayName: "TestFlight publish",
+                    description: "Uploads a signed build and publishes it to every beta group.",
+                    userInvocable: true,
+                    sourcePath: "/Users/xin/.claude/skills"
+                ),
+                AgentSkill(
+                    name: "design-handoff",
+                    displayName: "Design handoff",
+                    description: "Turns a design spec into a checklist of screens to capture.",
+                    userInvocable: false,
+                    sourcePath: "/Users/xin/Library/Application Support/Slock/agents/shared/skills"
                 ),
             ],
             workspace: [
@@ -799,8 +814,9 @@ enum AgentAdvancedPreviewGallery {
                 "model": .string("claude-sonnet-4-5"),
                 "reasoningEffort": .string("high"),
                 "extendedThinking": .bool(true),
-                "env": .object([
+                "env": screen == "adv-edit-runtime-empty" ? .object([:]) : .object([
                     "RAFT_QA_MODE": .string("strict"),
+                    "RELEASE_WEBHOOK_URL": .string("https://hooks.example.com/services/T024BE7LD/B08QXRAFTO/release-alerts"),
                 ]),
             ]
         )
@@ -850,7 +866,12 @@ enum AgentAdvancedPreviewGallery {
                         ## Release Rules
                         - Always verify Scheme A native push drill-down on both `iphone-duo` and standard 393pt iPhone.
                         - Track TestFlight regressions in `#release` before promoting to Public Beta.
+                          - Note the build number in the thread.
                         - Never expose `agent_context_view_v0` or `worker_v1` in production builds.
+
+                        ## Steps
+                        1. Bump the build number.
+                        2. Upload dSYMs to AirFeedback, then publish to **both** beta groups.
 
                         ## Checklist
                         ```yaml
@@ -881,7 +902,7 @@ enum AgentAdvancedPreviewGallery {
         case "adv-02":
             workspace.agentAdvanced.setGroupMode(.computer)
             model.agentsPath = []
-        case "adv-03", "adv-edit-desc", "adv-edit-avatar", "adv-edit-runtime", "adv-archive":
+        case "adv-03", "adv-edit-desc", "adv-edit-avatar", "adv-edit-runtime", "adv-edit-runtime-empty", "adv-archive":
             workspace.agentAdvanced.setGroupMode(.status)
             model.agentsPath = [.agent(cindyId)]
         case "adv-04":
