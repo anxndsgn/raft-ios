@@ -337,6 +337,156 @@ struct AgentBioValidationTests {
     }
 }
 
+// MARK: 2b. Edit profile draft (§24.3 A1′: name + description in one sheet)
+
+struct AgentProfileDraftTests {
+    private func body(_ draft: AgentProfileDraft) throws -> [String: JSONValue] {
+        let patch = try #require(draft.patch)
+        let data = try JSONEncoder().encode(patch)
+        return try #require(JSONValue.parse(data)?.objectValue)
+    }
+
+    private let bio = "Reviews code and triages builds."
+
+    @Test func untouchedDraftCannotSaveAndSendsNothing() {
+        let draft = AgentProfileDraft(name: "Codex", description: bio)
+        #expect(!draft.isDirty)
+        #expect(!draft.canSave)
+        #expect(draft.patch == nil)
+        #expect(draft.descriptionNote == .hint)
+        #expect(draft.counterTone == .normal)
+    }
+
+    @Test func whitespaceOnlyEditsAreNotChanges() {
+        var draft = AgentProfileDraft(name: "Codex", description: bio)
+        draft.name = "  Codex \n"
+        draft.description = "\n" + bio + "  "
+        #expect(!draft.nameChanged)
+        #expect(!draft.descriptionChanged)
+        #expect(!draft.canSave)
+    }
+
+    @Test func nameOnlyChangeOmitsDescription() throws {
+        var draft = AgentProfileDraft(name: "Codex", description: bio)
+        draft.name = "  Codex Review "
+        #expect(draft.canSave)
+        #expect(draft.patch?.description == .omit)
+        let obj = try body(draft)
+        #expect(obj["name"] == .string("Codex Review"))
+        #expect(obj["displayName"] == .string("Codex Review"))
+        #expect(!obj.keys.contains("description"))
+    }
+
+    @Test func descriptionOnlyChangeOmitsName() throws {
+        var draft = AgentProfileDraft(name: "Codex", description: bio)
+        draft.description = "  New role.\r\nSecond line. "
+        #expect(draft.canSave)
+        let obj = try body(draft)
+        #expect(obj["description"] == .string("New role.\nSecond line."))
+        #expect(!obj.keys.contains("name"))
+        #expect(!obj.keys.contains("displayName"))
+    }
+
+    @Test func bothChangedSendsBoth() throws {
+        var draft = AgentProfileDraft(name: "Codex", description: bio)
+        draft.name = "Codex Review"
+        draft.description = "New role."
+        let obj = try body(draft)
+        #expect(obj["name"] == .string("Codex Review"))
+        #expect(obj["displayName"] == .string("Codex Review"))
+        #expect(obj["description"] == .string("New role."))
+    }
+
+    @Test func clearedDescriptionSendsNull() throws {
+        var draft = AgentProfileDraft(name: "Codex", description: bio)
+        draft.description = "   \n "
+        #expect(draft.canSave)
+        #expect(draft.patch?.description == .null)
+        let obj = try body(draft)
+        #expect(obj.keys.contains("description"))
+        #expect(obj["description"] == .null)
+        #expect(!obj.keys.contains("name"))
+    }
+
+    @Test func addingDescriptionToEmptyAgentSendsValue() {
+        var draft = AgentProfileDraft(name: "Codex", description: nil)
+        #expect(!draft.canSave)
+        draft.description = "Hello"
+        #expect(draft.patch?.description == .value("Hello"))
+    }
+
+    @Test func emptyNameBlocksSaveEvenWithOtherChanges() {
+        var draft = AgentProfileDraft(name: "Codex", description: bio)
+        draft.name = "   "
+        #expect(draft.nameIsEmpty)
+        #expect(draft.isDirty)
+        #expect(!draft.canSave)
+        draft.description = "Changed"
+        #expect(!draft.canSave)
+        draft.name = "Codex"
+        #expect(draft.canSave)
+    }
+
+    @Test func legacyOverLimitUntouchedAllowsNameOnlySave() throws {
+        let legacy = String(repeating: "长", count: 406)
+        var draft = AgentProfileDraft(name: "Codex", description: legacy)
+        #expect(draft.descriptionNote == .legacyOverLimit)
+        #expect(draft.counterTone == .warning)
+        #expect(!draft.descriptionTooLong)
+        #expect(!draft.canSave)
+        draft.name = "Codex Review"
+        #expect(draft.canSave)
+        #expect(draft.patch?.description == .omit)
+        let obj = try body(draft)
+        #expect(!obj.keys.contains("description"))
+    }
+
+    @Test func legacyOverLimitEditedStillOverBlocksSaveUntilFixedOrReverted() {
+        let legacy = String(repeating: "长", count: 406)
+        var draft = AgentProfileDraft(name: "Codex", description: legacy)
+        draft.name = "Codex Review"
+        draft.description = legacy + "改"
+        #expect(draft.descriptionTooLong)
+        #expect(draft.descriptionNote == .tooLong)
+        #expect(draft.counterTone == .danger)
+        #expect(!draft.canSave)
+
+        draft.description = String(repeating: "短", count: 300)
+        #expect(!draft.descriptionTooLong)
+        #expect(draft.counterTone == .warning)
+        #expect(draft.canSave)
+        #expect(draft.patch?.description == .value(String(repeating: "短", count: 300)))
+
+        draft.description = legacy
+        #expect(draft.descriptionNote == .legacyOverLimit)
+        #expect(draft.canSave)
+        #expect(draft.patch?.description == .omit)
+    }
+
+    @Test func counterToneThresholds() {
+        var draft = AgentProfileDraft(name: "Codex", description: nil)
+        draft.description = String(repeating: "a", count: 269)
+        #expect(draft.counterTone == .normal)
+        draft.description = String(repeating: "a", count: 270)
+        #expect(draft.counterTone == .warning)
+        draft.description = String(repeating: "a", count: 300)
+        #expect(draft.counterTone == .warning)
+        #expect(draft.canSave)
+        draft.description = String(repeating: "a", count: 301)
+        #expect(draft.counterTone == .danger)
+        #expect(!draft.canSave)
+    }
+
+    @Test func saveFailureClassification() {
+        #expect(AgentProfileSaveFailure.classify(status: 403, code: nil, sentence: "No") == .forbidden)
+        #expect(AgentProfileSaveFailure.classify(status: 400, code: "agent_name_invalid", sentence: "Bad name") == .name("Bad name"))
+        #expect(AgentProfileSaveFailure.classify(status: 400, code: "description_too_long", sentence: "Too long") == .description("Too long"))
+        #expect(AgentProfileSaveFailure.classify(status: 400, code: "agent_name_invalid", sentence: nil) == .other)
+        #expect(AgentProfileSaveFailure.classify(status: 500, code: "name", sentence: "x") == .other)
+        #expect(AgentProfileSaveFailure.classify(status: nil, code: nil, sentence: nil) == .other)
+    }
+}
+
 // MARK: 3. Runtime Form v3 Decoding, Patch Encoding & Stale Schema (§24.3)
 
 struct AgentRuntimeFormEditTests {

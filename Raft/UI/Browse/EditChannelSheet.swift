@@ -286,9 +286,9 @@ struct EditChannelSheet: View {
     }
 }
 
-/// §2.19 field chrome: white (dark #242422) box r14, 1pt ring; focused ink + 4pt yellow glow;
+/// §2.19 field chrome (shared with Edit Agent profile): white (dark #242422) box r14, 1pt ring; focused ink + 4pt yellow glow;
 /// error danger + 4pt red glow on `raftErrorFieldBG`.
-private struct EditFieldChrome: ViewModifier {
+struct EditFieldChrome: ViewModifier {
     let error: Bool
     let focused: Bool
     @Environment(\.colorScheme) private var scheme
