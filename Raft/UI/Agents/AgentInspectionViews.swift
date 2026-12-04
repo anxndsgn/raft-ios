@@ -169,35 +169,57 @@ struct AgentSkillsSection: View {
 
     private func skillGroup(title: String, skills: [AgentSkill]) -> some View {
         let grouped = groupBySourcePath(skills)
-        return VStack(alignment: .leading, spacing: 6) {
-            Text(verbatim: title)
-                .raftFont(.grotesk(RaftFont.semibold, 12, relativeTo: .caption))
-                .foregroundStyle(Color.raftTextTertiary)
-                .padding(.horizontal, 20)
-
-            RaftGroupCard {
-                ForEach(Array(grouped.enumerated()), id: \.offset) { groupIdx, bucket in
-                    if groupIdx > 0 { RowDivider(inset: 0) }
-                    if let sourcePath = bucket.sourcePath, !sourcePath.isEmpty {
-                        HStack {
-                            Text(verbatim: sourcePath)
-                                .font(.custom(RaftFont.mono, size: 11, relativeTo: .caption2))
-                                .foregroundStyle(Color.raftTextTertiary)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                            Spacer(minLength: 0)
+        return VStack(alignment: .leading, spacing: 12) {
+            ForEach(Array(grouped.enumerated()), id: \.offset) { groupIdx, bucket in
+                VStack(alignment: .leading, spacing: 8) {
+                    // The group title once, above the first card; each source path heads its own card.
+                    let path = bucket.sourcePath.map(Self.displayPath)
+                    if groupIdx == 0 || path != nil {
+                        VStack(alignment: .leading, spacing: 2) {
+                            if groupIdx == 0 {
+                                Text(verbatim: title)
+                                    .raftFont(.grotesk(RaftFont.semibold, 12, relativeTo: .caption))
+                                    .foregroundStyle(Color.raftTextTertiary)
+                            }
+                            if let path {
+                                Text(verbatim: path)
+                                    .font(.custom(RaftFont.mono, size: 11, relativeTo: .caption2))
+                                    .foregroundStyle(Color.raftTextTertiary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
                         }
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 24)
-                        .background(Color.raftFill)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 30)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(Text(verbatim: path.map {
+                            L10n.f("ios_agent_skills_group_source_a11y", "%1$@, source %2$@", title, $0)
+                        } ?? title))
+                        .accessibilityAddTraits(.isHeader)
                     }
-                    ForEach(Array(bucket.skills.enumerated()), id: \.element.id) { idx, skill in
-                        if idx > 0 { RowDivider(inset: 14) }
-                        skillRow(skill)
+
+                    RaftGroupCard {
+                        ForEach(Array(bucket.skills.enumerated()), id: \.element.id) { idx, skill in
+                            if idx > 0 { RowDivider(inset: 14) }
+                            skillRow(skill)
+                        }
                     }
                 }
             }
         }
+    }
+
+    /// A source path as people read it: the home directory shown as `~`.
+    static func displayPath(_ raw: String) -> String {
+        let path = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        for prefix in ["/Users/", "/home/"] where path.hasPrefix(prefix) {
+            let rest = path.dropFirst(prefix.count)
+            guard let slash = rest.firstIndex(of: "/") else { return "~" }
+            return "~" + rest[slash...]
+        }
+        if path == "/root" { return "~" }
+        if path.hasPrefix("/root/") { return "~" + path.dropFirst(5) }
+        return path
     }
 
     private func skillRow(_ skill: AgentSkill) -> some View {
@@ -216,19 +238,21 @@ struct AgentSkillsSection: View {
                 }
             } label: {
                 HStack(alignment: .center, spacing: 8) {
-                    Text(verbatim: skill.visibleName)
-                        .raftFont(.grotesk(RaftFont.semibold, 15, relativeTo: .subheadline))
-                        .foregroundStyle(Color.raftTextPrimary)
-                        .lineLimit(2)
-
-                    if skill.userInvocable {
-                        Text(verbatim: "/\(skill.name)")
-                            .font(.custom(RaftFont.monoBold, size: 11.5, relativeTo: .caption2))
-                            .foregroundStyle(Color.raftInk)
-                            .padding(.horizontal, 6)
-                            .frame(minHeight: 20)
-                            .background(Color.raftCyanSoft, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    // Name and command tag share a line when they fit; otherwise the tag goes
+                    // under the name. The tag never wraps; the name is never truncated (Colo 7403).
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .center, spacing: 8) {
+                            skillName(skill, lines: 1)
+                                .fixedSize()
+                            skillTag(skill)
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            skillName(skill, lines: 2)
+                                .fixedSize(horizontal: false, vertical: true)
+                            skillTag(skill)
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
                     Spacer(minLength: 4)
 
@@ -258,6 +282,27 @@ struct AgentSkillsSection: View {
                     .padding(.bottom, 12)
                     .transition(.opacity)
             }
+        }
+    }
+
+    private func skillName(_ skill: AgentSkill, lines: Int) -> some View {
+        Text(verbatim: skill.visibleName)
+            .raftFont(.grotesk(RaftFont.semibold, 15, relativeTo: .subheadline))
+            .foregroundStyle(Color.raftTextPrimary)
+            .lineLimit(lines)
+    }
+
+    @ViewBuilder
+    private func skillTag(_ skill: AgentSkill) -> some View {
+        if skill.userInvocable {
+            Text(verbatim: "/\(skill.name)")
+                .font(.custom(RaftFont.monoBold, size: 11.5, relativeTo: .caption2))
+                .foregroundStyle(Color.raftInk)
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 6)
+                .frame(minHeight: 20)
+                .background(Color.raftCyanSoft, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
         }
     }
 
@@ -808,16 +853,6 @@ struct WorkspaceFilePreviewView: View {
         }
         .background(Color.raftCanvasWarm.ignoresSafeArea())
         .raftNavigationTitle(fileName)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Text(verbatim: L10n.t("ios_agent_workspace_readonly_badge", "Read-only"))
-                    .raftFont(.grotesk(RaftFont.semibold, 11.5, relativeTo: .caption2))
-                    .foregroundStyle(Color.raftTextSecondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(Color.raftFill, in: Capsule())
-            }
-        }
         .task {
             await advStore.loadWorkspaceFile(agentId, path: path)
         }
@@ -920,17 +955,50 @@ struct WorkspaceFilePreviewView: View {
         if let date = file.modifiedDate {
             parts.append(AgentFormat.absolute(date))
         }
-        return Text(verbatim: parts.joined(separator: " · "))
+        let info = parts.joined(separator: " · ")
+        // Word joiners keep "Read-only" from splitting at its hyphen when the line wraps.
+        let readOnly = L10n.t("ios_agent_workspace_readonly_badge", "Read-only")
+            .replacingOccurrences(of: "-", with: "-\u{2060}")
+        let lock = Text(Image(systemName: "lock.fill")).font(.system(size: 11))
+        // Read-only is plain text at the end of the info line, not a control (Colo, XIN 7378).
+        // U+202F (narrow no-break space) keeps the lock and its label on the same line.
+        return Text("\(Text(verbatim: info + " · "))\(lock)\(Text(verbatim: "\u{202F}" + readOnly))")
             .raftFont(.monoCaption)
             .foregroundStyle(Color.raftTextTertiary)
-            .padding(.horizontal, 20)
+            .padding(.horizontal, 30)
             .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: L10n.f("ios_agent_workspace_file_meta_a11y", "%1$@, read-only", info)))
+            .accessibilityIdentifier("workspace-file-meta")
     }
 
     private enum MarkdownBlock {
         case heading(level: Int, text: String)
         case code(String)
         case paragraph(String)
+        /// One list item: its marker ("•" or "1."), nesting level, and text (wrapped lines joined).
+        case listItem(marker: String, level: Int, text: String)
+    }
+
+    /// A list item line: `- `, `* `, `+ ` or `1. ` / `1) ` after optional indentation.
+    nonisolated static func listItem(_ line: String) -> (marker: String, level: Int, text: String)? {
+        let indent = line.prefix { $0 == " " || $0 == "\t" }
+        let width = indent.reduce(0) { $0 + ($1 == "\t" ? 4 : 1) }
+        let rest = line.dropFirst(indent.count)
+        let level = min(width / 2, 3)
+        if let first = rest.first, "-*+".contains(first), rest.dropFirst().first == " " {
+            let text = rest.dropFirst(2).trimmingCharacters(in: .whitespaces)
+            return ("\u{2022}", level, text)
+        }
+        let digits = rest.prefix { $0.isNumber }
+        if !digits.isEmpty, digits.count <= 3 {
+            let after = rest.dropFirst(digits.count)
+            if let p = after.first, p == "." || p == ")", after.dropFirst().first == " " {
+                let text = after.dropFirst(2).trimmingCharacters(in: .whitespaces)
+                return ("\(digits).", level, text)
+            }
+        }
+        return nil
     }
 
     private func parseMarkdownBlocks(_ source: String) -> [MarkdownBlock] {
@@ -938,6 +1006,7 @@ struct WorkspaceFilePreviewView: View {
         var paragraphLines: [String] = []
         var codeLines: [String] = []
         var inCodeBlock = false
+        var inListItem = false
 
         func flushParagraph() {
             let joined = paragraphLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -956,6 +1025,7 @@ struct WorkspaceFilePreviewView: View {
                     inCodeBlock = false
                 } else {
                     flushParagraph()
+                    inListItem = false
                     inCodeBlock = true
                 }
                 continue
@@ -966,6 +1036,15 @@ struct WorkspaceFilePreviewView: View {
             }
             if trimmed.isEmpty {
                 flushParagraph()
+                inListItem = false
+            } else if let item = Self.listItem(line) {
+                flushParagraph()
+                result.append(.listItem(marker: item.marker, level: item.level, text: item.text))
+                inListItem = true
+            } else if inListItem, line.first == " " || line.first == "\t",
+                      case .listItem(let marker, let level, let text)? = result.last {
+                // An indented continuation line belongs to the item above.
+                result[result.count - 1] = .listItem(marker: marker, level: level, text: text + " " + trimmed)
             } else if trimmed.hasPrefix("### ") {
                 flushParagraph()
                 result.append(.heading(level: 3, text: String(trimmed.dropFirst(4))))
@@ -976,6 +1055,7 @@ struct WorkspaceFilePreviewView: View {
                 flushParagraph()
                 result.append(.heading(level: 1, text: String(trimmed.dropFirst(2))))
             } else {
+                inListItem = false
                 paragraphLines.append(line)
             }
         }
@@ -1020,6 +1100,17 @@ struct WorkspaceFilePreviewView: View {
                             .foregroundStyle(Color.raftTextPrimary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                case .listItem(let marker, let level, let text):
+                    // Hanging indent: wrapped lines line up with the first line's text.
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(verbatim: marker)
+                            .font(.system(size: 15, weight: marker == "\u{2022}" ? .bold : .regular))
+                            .monospacedDigit()
+                            .foregroundStyle(Color.raftTextSecondary)
+                            .frame(minWidth: 12, alignment: .leading)
+                        inlineMarkdown(text)
+                    }
+                    .padding(.leading, CGFloat(level) * 18)
                 case .paragraph(let text):
                     if let attributed = try? AttributedString(
                         markdown: text,
@@ -1041,6 +1132,19 @@ struct WorkspaceFilePreviewView: View {
             }
         }
         .textSelection(.enabled)
+    }
+
+    private func inlineMarkdown(_ text: String) -> some View {
+        let attributed = (try? AttributedString(
+            markdown: text,
+            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        )) ?? AttributedString(text)
+        return Text(attributed)
+            .font(.system(size: 15))
+            .lineSpacing(4)
+            .foregroundStyle(Color.raftTextPrimary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 

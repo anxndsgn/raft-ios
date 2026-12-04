@@ -115,7 +115,7 @@ struct AgentDetailView: View {
                 case "adv-edit-avatar":
                     previewSheetOpened = true
                     activeSheet = .editAvatar
-                case "adv-edit-runtime":
+                case "adv-edit-runtime", "adv-edit-runtime-empty":
                     previewSheetOpened = true
                     activeSheet = .editRuntime
                 case "adv-archive":

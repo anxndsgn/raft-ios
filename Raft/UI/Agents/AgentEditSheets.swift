@@ -1298,12 +1298,13 @@ struct EditAgentRuntimeSheet: View {
                         prompt: Text(verbatim: L10n.t("ios_agent_create_env_key_placeholder", "KEY"))
                             .foregroundStyle(Color.raftTextDisabled)
                     )
-                    .font(.custom(RaftFont.mono, size: 12.5, relativeTo: .caption))
+                    .font(.custom(RaftFont.mono, size: 14, relativeTo: .subheadline))
                     .textInputAutocapitalization(.characters)
                     .autocorrectionDisabled()
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 7)
-                    .background(Color.raftFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 9)
+                    .frame(maxWidth: .infinity)
+                    .background(Color.raftFill, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
 
                     TextField(
                         "",
@@ -1314,12 +1315,13 @@ struct EditAgentRuntimeSheet: View {
                         prompt: Text(verbatim: L10n.t("ios_agent_create_env_value_placeholder", "Value"))
                             .foregroundStyle(Color.raftTextDisabled)
                     )
-                    .font(.custom(RaftFont.mono, size: 12.5, relativeTo: .caption))
+                    .font(.custom(RaftFont.mono, size: 14, relativeTo: .subheadline))
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 7)
-                    .background(Color.raftFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 9)
+                    .frame(maxWidth: .infinity)
+                    .background(Color.raftFill, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
 
                     Button {
                         removeMapRow(fieldKey: fieldKey, id: row.id, definition: definition)
@@ -1327,9 +1329,12 @@ struct EditAgentRuntimeSheet: View {
                         Image(systemName: "minus.circle.fill")
                             .font(.system(size: 18))
                             .foregroundStyle(Color.raftDanger)
-                            .frame(width: 28, height: 28)
+                            // 44pt tap area; the icon's trailing edge sits on the row's 14pt inset.
+                            .frame(width: 44, height: 44, alignment: .trailing)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .frame(width: 18, height: 44, alignment: .trailing)
                     .accessibilityLabel(Text(verbatim: L10n.t("ios_agent_create_remove_variable_a11y", "Remove variable")))
                 }
             }
@@ -1350,6 +1355,7 @@ struct EditAgentRuntimeSheet: View {
             }
             .buttonStyle(.plain)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
     }

@@ -12059,6 +12059,24 @@
         }
       }
     },
+    "ios_agent_skills_group_source_a11y" : {
+      "comment" : "Skills group header read aloud: group name, source path",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@, source %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@，来源 %2$@"
+          }
+        }
+      }
+    },
     "ios_agent_skills_group_workspace" : {
       "comment" : "agent-advanced-copy.md",
       "extractionState" : "manual",
@@ -13249,6 +13267,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法打开文件。"
+          }
+        }
+      }
+    },
+    "ios_agent_workspace_file_meta_a11y" : {
+      "comment" : "File preview info line read aloud, ending with read-only",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@, read-only"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@，只读"
           }
         }
       }
