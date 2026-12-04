@@ -29,6 +29,7 @@ enum AgentAdvancedPreviewGallery {
         "adv-edit-profile-name",
         "adv-edit-profile-desc",
         "adv-edit-profile-legacy",
+        "adv-edit-profile-legacy-edited",
         "adv-edit-avatar",
         "adv-edit-runtime",
         "adv-edit-runtime-empty",
@@ -90,7 +91,7 @@ enum AgentAdvancedPreviewGallery {
                 activity: "working",
                 status: "active",
                 activityDetail: "Auditing SwiftUI navigation paths",
-                description: screen == "adv-edit-profile-legacy"
+                description: screen.hasPrefix("adv-edit-profile-legacy")
                     ? legacyLongDescription
                     : "Release engineering & QA agent for the iOS app. Audits PRs, triages Linear issues, and drafts release checklists.",
                 model: "claude-sonnet-4-5",
@@ -912,7 +913,7 @@ enum AgentAdvancedPreviewGallery {
         case "adv-02":
             workspace.agentAdvanced.setGroupMode(.computer)
             model.agentsPath = []
-        case "adv-03", "adv-edit-profile-name", "adv-edit-profile-desc", "adv-edit-profile-legacy", "adv-edit-avatar", "adv-edit-runtime", "adv-edit-runtime-empty", "adv-archive":
+        case "adv-03", "adv-edit-profile-name", "adv-edit-profile-desc", "adv-edit-profile-legacy", "adv-edit-profile-legacy-edited", "adv-edit-avatar", "adv-edit-runtime", "adv-edit-runtime-empty", "adv-archive":
             workspace.agentAdvanced.setGroupMode(.status)
             model.agentsPath = [.agent(cindyId)]
         case "adv-04":

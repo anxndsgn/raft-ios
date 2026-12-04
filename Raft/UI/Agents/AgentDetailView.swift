@@ -111,7 +111,7 @@ struct AgentDetailView: View {
                 case "adv-edit-profile-name":
                     previewSheetOpened = true
                     activeSheet = .editProfile(focus: .name)
-                case "adv-edit-profile-desc", "adv-edit-profile-legacy":
+                case "adv-edit-profile-desc", "adv-edit-profile-legacy", "adv-edit-profile-legacy-edited":
                     previewSheetOpened = true
                     activeSheet = .editProfile(focus: .description)
                 case "adv-edit-avatar":

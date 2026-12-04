@@ -152,6 +152,14 @@ struct EditAgentProfileSheet: View {
             if old == nil, let new { announce(new) }
         }
         .task {
+            #if DEBUG
+            // Preview screens (§24.3 A1′ evidence): an edit on top of the legacy description, and
+            // `RAFT_PREVIEW_NO_KEYBOARD=1` to keep the keyboard down on short screens.
+            if PreviewGallery.screen == "adv-edit-profile-legacy-edited", !draft.descriptionChanged {
+                draft.description += " Edited."
+            }
+            if ProcessInfo.processInfo.environment["RAFT_PREVIEW_NO_KEYBOARD"] == "1" { return }
+            #endif
             try? await Task.sleep(for: .milliseconds(350))
             focus = initialFocus
         }
