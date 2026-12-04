@@ -356,7 +356,9 @@ struct SkillTitleLayout: Layout {
         }
         let tagView = subviews[1]
         let tag = tagView.sizeThatFits(.unspecified)
-        if stacked(subviews, width: bounds.width) {
+        // Decide with the same width sizeThatFits saw: inline bounds are only name + tag wide,
+        // which would always read as "too wide" and stack the tag inside an inline-height row.
+        if stacked(subviews, width: proposal.width ?? bounds.width) {
             let nameProposal = ProposedViewSize(width: bounds.width, height: nil)
             let name = first.sizeThatFits(nameProposal)
             first.place(at: CGPoint(x: bounds.minX, y: bounds.minY), anchor: .topLeading, proposal: nameProposal)
