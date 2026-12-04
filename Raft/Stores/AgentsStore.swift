@@ -61,6 +61,8 @@ final class AgentsStore {
 
     /// The caller's role on the server (`owner` / `admin` / `member` / `guest`).
     var serverRole: String?
+    /// Whether the server hides human members from non-admins (§24 D1).
+    var hideHumansFromMembers = false
 
     @ObservationIgnored let serverId: String
     @ObservationIgnored let currentUserId: String
@@ -156,6 +158,33 @@ final class AgentsStore {
         missing.remove(agent.id)
         agents[agent.id] = agent
         if phase == .idle { phase = .loaded }
+    }
+
+    /// Updates an existing agent after an in-app edit (name, bio, role, avatar, runtime config — §24 A).
+    func upsertEdited(_ agent: AgentProfile) {
+        missing.remove(agent.id)
+        let previous = agents[agent.id]
+        if let previous, previous.avatarUrl != agent.avatarUrl {
+            let base = baseURL
+            AvatarImageCache.shared.invalidate(avatarURL: previous.avatarUrl, relativeTo: base)
+            AvatarImageCache.shared.invalidate(avatarURL: agent.avatarUrl, relativeTo: base)
+        }
+        agents[agent.id] = agent
+        onAgentMutated?(agent)
+    }
+
+    /// Marks an agent as archived immediately after `POST agents/:id/archive` (§24 B2).
+    func markArchived(_ agentId: String) {
+        guard var agent = agents[agentId] else { return }
+        agent.deletedAt = agent.deletedAt ?? ISO8601DateFormatter().string(from: now())
+        agent.status = "stopped"
+        agent.activity = "offline"
+        agent.activityDetail = nil
+        agent.activityKind = nil
+        agents[agentId] = agent
+        busySince[agentId] = nil
+        lingering[agentId] = nil
+        onAgentMutated?(agent)
     }
 
     /// Reads the agents and computers. The list stays on screen while it reloads.

@@ -873,6 +873,7 @@ final class AppModel {
         )
         next.taskStore.serverRole = servers.selectedServer?.role
         next.agents.serverRole = servers.selectedServer?.role
+        next.agents.hideHumansFromMembers = servers.selectedServer?.hideHumansFromMembers == true
         next.computers.serverRole = servers.selectedServer?.role
         #if DEBUG
         AgentFixtures.seedIfEnabled(next.agents, currentUserId: user.id)

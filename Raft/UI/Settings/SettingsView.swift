@@ -27,6 +27,7 @@ struct SettingsView: View {
                     notificationsGroup
                     appearanceGroup
                     accountGroup
+                    archivedAgentsGroup
                     aboutGroup
                     RaftGroupCard {
                         DangerTextButton(
@@ -58,6 +59,7 @@ struct SettingsView: View {
             if PreviewGallery.screen == "20" { model.requestSignOut() }
             #endif
             await refreshNotificationStatus()
+            await model.workspace?.agentAdvanced.loadArchivedAgents()
         }
         .task(id: webPage == nil) {
             guard webPage == nil else { return }
@@ -366,6 +368,29 @@ struct SettingsView: View {
     private func openSystemSettings(notifications: Bool) {
         let string = notifications ? UIApplication.openNotificationSettingsURLString : UIApplication.openSettingsURLString
         if let url = URL(string: string) { UIApplication.shared.open(url) }
+    }
+
+    // MARK: Archived Agents (§24.4 B3)
+
+    @ViewBuilder
+    private var archivedAgentsGroup: some View {
+        if let archived = model.workspace?.agentAdvanced.archivedAgents.value, !archived.isEmpty {
+            RaftGroupCard {
+                Button {
+                    model.push(.archivedAgents)
+                } label: {
+                    SettingsRowLabel(
+                        systemImage: "archivebox",
+                        title: L10n.t("ios_settings_archived_agents", "Archived Agents"),
+                        value: "\(archived.count)",
+                        valueMono: true
+                    )
+                }
+                .buttonStyle(RowButtonStyle())
+                .accessibilityIdentifier("settings-archived-agents")
+            }
+            .padding(.top, 12)
+        }
     }
 
     // MARK: About

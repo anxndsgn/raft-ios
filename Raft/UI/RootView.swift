@@ -218,6 +218,27 @@ struct RouteView: View {
         case .agentLog(let agentId):
             AgentLogView(agentId: agentId)
                 .hidesTabBarWhenPushed()
+        case .agentSubagent(let agentId, let runId):
+            AgentSubagentDetailView(agentId: agentId, runId: runId)
+                .hidesTabBarWhenPushed()
+        case .agentWorkspace(let agentId):
+            AgentWorkspaceView(agentId: agentId)
+                .hidesTabBarWhenPushed()
+        case .agentWorkspaceFile(let agentId, let path, let fileName):
+            WorkspaceFilePreviewView(agentId: agentId, path: path, fileName: fileName)
+                .hidesTabBarWhenPushed()
+        case .agentChats(let agentId):
+            AgentChatsView(agentId: agentId)
+                .hidesTabBarWhenPushed()
+        case .agentAppAccess(let agentId):
+            AgentAppAccessView(agentId: agentId)
+                .hidesTabBarWhenPushed()
+        case .agentBuiltinScopes(let agentId):
+            AgentBuiltinScopesView(agentId: agentId)
+                .hidesTabBarWhenPushed()
+        case .archivedAgents:
+            ArchivedAgentsView()
+                .hidesTabBarWhenPushed()
         case .agentUsage(let agentId):
             AgentUsageView(agentId: agentId)
                 .hidesTabBarWhenPushed()

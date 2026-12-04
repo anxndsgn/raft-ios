@@ -46,6 +46,53 @@ struct AgentMachine: Sendable, Hashable, Decodable, Identifiable {
     }
 }
 
+/// Explicit sub-agent lineage metadata nested in `entry.subagent` of an activity log row.
+struct AgentLogSubagentMeta: Sendable, Hashable {
+    var parentToolUseId: String?
+    var subagentType: String?
+    var model: String?
+    var taskId: String?
+    var phase: String?
+    var outcome: String?
+
+    init(
+        parentToolUseId: String? = nil,
+        subagentType: String? = nil,
+        model: String? = nil,
+        taskId: String? = nil,
+        phase: String? = nil,
+        outcome: String? = nil
+    ) {
+        self.parentToolUseId = parentToolUseId
+        self.subagentType = subagentType
+        self.model = model
+        self.taskId = taskId
+        self.phase = phase
+        self.outcome = outcome
+    }
+
+    init?(json: JSONValue?) {
+        guard let json, json.objectValue != nil else { return nil }
+        let parentToolUseId = json["parentToolUseId"]?.stringValue
+        let subagentType = json["subagentType"]?.stringValue
+        let model = json["model"]?.stringValue
+        let taskId = json["taskId"]?.stringValue
+        let phase = json["phase"]?.stringValue
+        let outcome = json["outcome"]?.stringValue
+        guard parentToolUseId != nil || subagentType != nil || model != nil || taskId != nil || phase != nil || outcome != nil else {
+            return nil
+        }
+        self.init(
+            parentToolUseId: parentToolUseId,
+            subagentType: subagentType,
+            model: model,
+            taskId: taskId,
+            phase: phase,
+            outcome: outcome
+        )
+    }
+}
+
 /// One step of `GET agents/{id}/activity-log` (`{ timestamp, entry: { kind, ... } }`).
 struct AgentLogEntry: Sendable, Hashable, Identifiable {
     var id: String
@@ -57,13 +104,35 @@ struct AgentLogEntry: Sendable, Hashable, Identifiable {
     var toolName: String?
     /// The tool's input, flattened to the path / command / query it acts on.
     var toolTarget: String?
+    /// Tool call id (`entry.callId`) used to correlate spawn calls with child sub-agent events.
+    var callId: String?
+    /// Title extracted from spawn tool input (with Codex `spawnAgent:` prefix stripped).
+    var spawnTitle: String?
+    /// Explicit sub-agent lineage object (`entry.subagent`).
+    var subagent: AgentLogSubagentMeta?
     var activity: String?
     var detail: String?
     var detailKind: String?
     /// A `status` step's turn trigger sender (`trigger.sender.name`), when it has one.
     var actor: String?
 
-    init(id: String, timestamp: Date?, kind: String, text: String? = nil, summary: String? = nil, title: String? = nil, toolName: String? = nil, toolTarget: String? = nil, activity: String? = nil, detail: String? = nil, detailKind: String? = nil, actor: String? = nil) {
+    init(
+        id: String,
+        timestamp: Date?,
+        kind: String,
+        text: String? = nil,
+        summary: String? = nil,
+        title: String? = nil,
+        toolName: String? = nil,
+        toolTarget: String? = nil,
+        callId: String? = nil,
+        spawnTitle: String? = nil,
+        subagent: AgentLogSubagentMeta? = nil,
+        activity: String? = nil,
+        detail: String? = nil,
+        detailKind: String? = nil,
+        actor: String? = nil
+    ) {
         self.id = id
         self.timestamp = timestamp
         self.kind = kind
@@ -72,6 +141,9 @@ struct AgentLogEntry: Sendable, Hashable, Identifiable {
         self.title = title
         self.toolName = toolName
         self.toolTarget = toolTarget
+        self.callId = callId
+        self.spawnTitle = spawnTitle
+        self.subagent = subagent
         self.activity = activity
         self.detail = detail
         self.detailKind = detailKind
@@ -90,6 +162,7 @@ struct AgentLogEntry: Sendable, Hashable, Identifiable {
             }
             return nil
         }()
+        let toolInput = entry["toolInput"]
         self.init(
             id: "\(index)|\(stamp?.stringValue ?? stamp?.doubleValue.map { String($0) } ?? "")|\(kind)",
             timestamp: date,
@@ -98,12 +171,43 @@ struct AgentLogEntry: Sendable, Hashable, Identifiable {
             summary: entry["summary"]?.stringValue,
             title: entry["title"]?.stringValue,
             toolName: entry["toolName"]?.stringValue,
-            toolTarget: Self.target(of: entry["toolInput"]),
+            toolTarget: Self.target(of: toolInput),
+            callId: entry["callId"]?.stringValue,
+            spawnTitle: Self.extractSpawnTitle(from: toolInput),
+            subagent: AgentLogSubagentMeta(json: entry["subagent"]),
             activity: entry["activity"]?.stringValue,
             detail: entry["detail"]?.stringValue,
             detailKind: entry["detailKind"]?.stringValue,
             actor: entry["trigger"]?["sender"]?["name"]?.stringValue ?? entry["trigger"]?["sender"]?["displayName"]?.stringValue
         )
+    }
+
+    /// Extracts a human-readable sub-agent spawn title from `toolInput`, stripping Codex's
+    /// `spawnAgent:` prefix when present.
+    static func extractSpawnTitle(from input: JSONValue?) -> String? {
+        guard let input else { return nil }
+        let raw: String?
+        if let text = input.stringValue {
+            if let parsed = JSONValue.parse(Data(text.utf8)), parsed.objectValue != nil {
+                return extractSpawnTitle(from: parsed)
+            }
+            raw = text
+        } else {
+            raw = ["description", "prompt", "title", "task", "message", "input"]
+                .compactMap { input[$0]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .first { !$0.isEmpty }
+        }
+        guard let raw else { return nil }
+        let stripped = stripCodexSpawnPrefix(raw)
+        return stripped.isEmpty ? nil : stripped
+    }
+
+    static func stripCodexSpawnPrefix(_ text: String) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let range = trimmed.range(of: #"^spawnAgent(?::\s*|$)"#, options: .regularExpression) else {
+            return trimmed
+        }
+        return trimmed[range.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// The part of a tool's input worth a line: a path, a command, a pattern or a URL.

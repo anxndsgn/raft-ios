@@ -62,8 +62,22 @@ enum AppRoute: Hashable, Sendable {
     case channelTasks(String)
     /// An agent's page (51), by agent id.
     case agent(String)
-    /// An agent's full activity log (Full log), by agent id.
+    /// An agent's full activity log & sub-agents (§24 Scheme A), by agent id.
     case agentLog(String)
+    /// An agent's sub-agent detail page (§24 D5).
+    case agentSubagent(agentId: String, runId: String)
+    /// An agent's read-only workspace browser (§24 D3).
+    case agentWorkspace(String)
+    /// A read-only workspace file preview (§24 D3).
+    case agentWorkspaceFile(agentId: String, path: String, fileName: String)
+    /// An agent's read-only joined channels & agent DMs (§24 D4).
+    case agentChats(String)
+    /// An agent's app access & audit logs (§24 C1–C4).
+    case agentAppAccess(String)
+    /// An agent's built-in Raft scopes (§24 C5).
+    case agentBuiltinScopes(String)
+    /// Settings › Archived Agents (§24 B3).
+    case archivedAgents
     /// An agent's token usage (82, §19.3), by agent id.
     case agentUsage(String)
     /// An agent's scheduled reminders (See all, 51g), by agent id.

@@ -16,6 +16,7 @@ struct RaftToastItem: Identifiable, Equatable {
 
     let id: UUID
     var text: String
+    var subtitle: String?
     var kind: Kind
     var action: Action?
     /// 3 s, 5 s with an action; the plain pill keeps its old 2 s unless given one.
@@ -24,24 +25,25 @@ struct RaftToastItem: Identifiable, Equatable {
     /// question card's "Answer sent": over the card just answered, it covered "You answered").
     var keepsListClear = false
 
-    init(text: String, kind: Kind = .plain, action: Action? = nil, duration: Duration? = nil) {
+    init(text: String, subtitle: String? = nil, kind: Kind = .plain, action: Action? = nil, duration: Duration? = nil) {
         id = UUID()
         self.text = text
+        self.subtitle = subtitle
         self.kind = kind
         self.action = action
         self.duration = duration ?? (action != nil ? .seconds(5) : (kind == .plain ? .seconds(2) : .seconds(3)))
     }
 
-    static func success(_ text: String, action: Action? = nil) -> RaftToastItem {
-        RaftToastItem(text: text, kind: .success, action: action)
+    static func success(_ text: String, subtitle: String? = nil, action: Action? = nil, duration: Duration? = nil) -> RaftToastItem {
+        RaftToastItem(text: text, subtitle: subtitle, kind: .success, action: action, duration: duration)
     }
 
-    static func failure(_ text: String, action: Action? = nil) -> RaftToastItem {
-        RaftToastItem(text: text, kind: .failure, action: action)
+    static func failure(_ text: String, subtitle: String? = nil, action: Action? = nil, duration: Duration? = nil) -> RaftToastItem {
+        RaftToastItem(text: text, subtitle: subtitle, kind: .failure, action: action, duration: duration)
     }
 
     static func == (lhs: RaftToastItem, rhs: RaftToastItem) -> Bool {
-        lhs.id == rhs.id && lhs.text == rhs.text && lhs.kind == rhs.kind && lhs.action?.title == rhs.action?.title
+        lhs.id == rhs.id && lhs.text == rhs.text && lhs.subtitle == rhs.subtitle && lhs.kind == rhs.kind && lhs.action?.title == rhs.action?.title
     }
 }
 
@@ -78,7 +80,8 @@ struct RaftToast: View {
         )
         .task(id: item.id) {
             drag = 0
-            AccessibilityNotification.Announcement(item.text).post()
+            let spoken = [item.text, item.subtitle].compactMap { $0 }.joined(separator: ". ")
+            AccessibilityNotification.Announcement(spoken).post()
             if item.action != nil {
                 try? await Task.sleep(for: .milliseconds(300))
                 focused = true
@@ -94,11 +97,20 @@ struct RaftToast: View {
                     .foregroundStyle(icon.color)
                     .accessibilityHidden(true)
             }
-            Text(verbatim: item.text)
-                .raftFont(.grotesk(RaftFont.medium, 14, relativeTo: .subheadline))
-                .foregroundStyle(Color.raftTextPrimary)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: item.text)
+                    .raftFont(.grotesk(RaftFont.medium, 14, relativeTo: .subheadline))
+                    .foregroundStyle(Color.raftTextPrimary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let subtitle = item.subtitle, !subtitle.isEmpty {
+                    Text(verbatim: subtitle)
+                        .raftFont(.footnote)
+                        .foregroundStyle(Color.raftTextSecondary)
+                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
             if let action = item.action {
                 Button {
                     action.perform()
@@ -117,8 +129,9 @@ struct RaftToast: View {
             }
         }
         .padding(.horizontal, 16)
+        .padding(.vertical, item.subtitle == nil ? 0 : 10)
         .frame(minHeight: 44)
-        .raftGlass(Capsule())
+        .raftGlass(item.subtitle == nil ? AnyShape(Capsule()) : AnyShape(RoundedRectangle(cornerRadius: 20, style: .continuous)))
         .accessibilityElement(children: .contain)
     }
 

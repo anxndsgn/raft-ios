@@ -28,8 +28,19 @@ struct RaftApp: App {
 
     var body: some Scene {
         WindowGroup {
+            #if DEBUG
+            if let lang = L10n.previewLocaleIdentifier {
+                RootView()
+                    .environment(model)
+                    .environment(\.locale, Locale(identifier: lang))
+            } else {
+                RootView()
+                    .environment(model)
+            }
+            #else
             RootView()
                 .environment(model)
+            #endif
         }
     }
 }

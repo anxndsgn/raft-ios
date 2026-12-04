@@ -27,10 +27,19 @@ struct RuntimeSelectionCatalog: Sendable, Hashable, Decodable {
 struct RuntimeFormRef: Sendable, Hashable, Codable {
     var protocolVersion: Int
     var runtimeId: String?
+    var schemaVersion: String?
+    var revision: String?
 
-    init(protocolVersion: Int, runtimeId: String? = nil) {
+    init(
+        protocolVersion: Int,
+        runtimeId: String? = nil,
+        schemaVersion: String? = nil,
+        revision: String? = nil
+    ) {
         self.protocolVersion = protocolVersion
         self.runtimeId = runtimeId
+        self.schemaVersion = schemaVersion
+        self.revision = revision
     }
 }
 
@@ -125,10 +134,16 @@ struct RuntimeFormDefinition: Sendable, Hashable, Decodable {
     var dataSchema: RuntimeFormDataSchema
     var uiSchema: RuntimeFormUISchema
     var optionSources: [String: RuntimeFormOptionSourceRef]
+    /// Edit-form current values (`GET agents/:id/runtime-form`).
+    var values: [String: JSONValue]?
+    /// Write-only secret fields whose kept value requires sibling fields unchanged
+    /// (e.g. `{"/apiKey": ["/provider", "/apiUrl"]}`).
+    var writeOnlyKeepRequiresUnchanged: [String: [String]]?
 
     private enum CodingKeys: String, CodingKey {
         case protocolVersion, runtimeId, schemaVersion, revision
         case requiredClientCapabilities, dataSchema, uiSchema, optionSources
+        case values, writeOnlyKeepRequiresUnchanged
     }
 
     init(
@@ -139,7 +154,9 @@ struct RuntimeFormDefinition: Sendable, Hashable, Decodable {
         requiredClientCapabilities: [String] = [],
         dataSchema: RuntimeFormDataSchema = RuntimeFormDataSchema(),
         uiSchema: RuntimeFormUISchema = RuntimeFormUISchema(),
-        optionSources: [String: RuntimeFormOptionSourceRef] = [:]
+        optionSources: [String: RuntimeFormOptionSourceRef] = [:],
+        values: [String: JSONValue]? = nil,
+        writeOnlyKeepRequiresUnchanged: [String: [String]]? = nil
     ) {
         self.protocolVersion = protocolVersion
         self.runtimeId = runtimeId
@@ -149,6 +166,8 @@ struct RuntimeFormDefinition: Sendable, Hashable, Decodable {
         self.dataSchema = dataSchema
         self.uiSchema = uiSchema
         self.optionSources = optionSources
+        self.values = values
+        self.writeOnlyKeepRequiresUnchanged = writeOnlyKeepRequiresUnchanged
     }
 
     init(from decoder: Decoder) throws {
@@ -161,6 +180,8 @@ struct RuntimeFormDefinition: Sendable, Hashable, Decodable {
         dataSchema = c.lenient(.dataSchema) ?? RuntimeFormDataSchema()
         uiSchema = c.lenient(.uiSchema) ?? RuntimeFormUISchema()
         optionSources = c.lenient(.optionSources) ?? [:]
+        values = c.lenient(.values)
+        writeOnlyKeepRequiresUnchanged = c.lenient(.writeOnlyKeepRequiresUnchanged)
     }
 }
 
@@ -431,14 +452,29 @@ struct RuntimeFormOptionSourceRef: Sendable, Hashable, Decodable {
     var kind: String
     var pointer: String?
     var dependsOn: String?
+    /// Inline option source payload when embedded directly on the form definition (e.g. Runtime Form v3).
+    var embeddedSource: RuntimeFormOptionSource?
 
-    private enum CodingKeys: String, CodingKey { case sourceId, kind, pointer, dependsOn }
+    private enum CodingKeys: String, CodingKey {
+        case sourceId, kind, pointer, dependsOn
+        case embeddedSource, source
+        case status, reason, retryable
+        case options, choices, defaultValue, customValueAllowed
+        case optionsByValue, choicesByValue, defaultValueByValue, customValueAllowedByValue
+    }
 
-    init(sourceId: String, kind: String, pointer: String? = nil, dependsOn: String? = nil) {
+    init(
+        sourceId: String,
+        kind: String,
+        pointer: String? = nil,
+        dependsOn: String? = nil,
+        embeddedSource: RuntimeFormOptionSource? = nil
+    ) {
         self.sourceId = sourceId
         self.kind = kind
         self.pointer = pointer
         self.dependsOn = dependsOn
+        self.embeddedSource = embeddedSource
     }
 
     init(from decoder: Decoder) throws {
@@ -447,6 +483,49 @@ struct RuntimeFormOptionSourceRef: Sendable, Hashable, Decodable {
         kind = c.lenient(.kind) ?? "select"
         pointer = c.lenient(.pointer)
         dependsOn = c.lenient(.dependsOn)
+
+        if let nested: RuntimeFormOptionSource = c.lenient(.embeddedSource) ?? c.lenient(.source) {
+            var resolved = nested
+            if resolved.sourceId.isEmpty { resolved.sourceId = sourceId }
+            if resolved.kind.isEmpty { resolved.kind = kind }
+            embeddedSource = resolved
+        } else {
+            let options: [RuntimeFormOptionChoice]? = c.lenient(.options) ?? c.lenient(.choices)
+            let optionsByValue: [String: [RuntimeFormOptionChoice]]? = c.lenient(.optionsByValue) ?? c.lenient(.choicesByValue)
+            let status: String? = c.lenient(.status)
+            let reason: String? = c.lenient(.reason)
+            let retryable: Bool? = c.lenient(.retryable)
+            let defaultValue: String? = c.lenient(.defaultValue)
+            let customValueAllowed: Bool? = c.lenient(.customValueAllowed)
+            let defaultValueByValue: [String: String]? = c.lenient(.defaultValueByValue)
+            let customValueAllowedByValue: [String: Bool]? = c.lenient(.customValueAllowedByValue)
+
+            let hasInlinePayload = options != nil
+                || optionsByValue != nil
+                || status != nil
+                || defaultValue != nil
+                || defaultValueByValue != nil
+                || customValueAllowed != nil
+                || customValueAllowedByValue != nil
+
+            if hasInlinePayload {
+                embeddedSource = RuntimeFormOptionSource(
+                    sourceId: sourceId,
+                    kind: kind,
+                    status: status,
+                    reason: reason,
+                    retryable: retryable ?? (status?.lowercased() == "unavailable"),
+                    options: options ?? [],
+                    defaultValue: defaultValue,
+                    customValueAllowed: customValueAllowed ?? false,
+                    optionsByValue: optionsByValue ?? [:],
+                    defaultValueByValue: defaultValueByValue ?? [:],
+                    customValueAllowedByValue: customValueAllowedByValue ?? [:]
+                )
+            } else {
+                embeddedSource = nil
+            }
+        }
     }
 }
 

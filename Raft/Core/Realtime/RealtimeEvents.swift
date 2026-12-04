@@ -40,6 +40,7 @@ enum SocketEventName {
     static let agentCreated = "agent:created"
     static let agentUpdated = "agent:updated"
     static let agentDeleted = "agent:deleted"
+    static let agentArchiveUpdated = "agent:archive:updated"
     static let machineStatus = "machine:status"
     static let machineCapabilities = "machine:capabilities"
     static let machineUpdated = "machine:updated"
@@ -93,6 +94,7 @@ enum SocketEventName {
         messageNew, messageUpdated, directMessageNew, threadUpdated, channelUpdated, channelMembersUpdated,
         scopeReadUpdated, taskCreated, taskUpdated, taskDeleted, agentActivity, agentActivityState,
         agentActivitySubscribed, agentSeen, agentTyping, agentSession, agentCreated, agentUpdated, agentDeleted,
+        agentArchiveUpdated,
         machineStatus, machineCapabilities, machineUpdated, computerUpgradeProgress, computerUpgradeDone,
         machineUpgradeRequest, computerRestartDone, machineRuntimeAuthUpdated, runtimeAuthLoginEvent,
         runtimeAuthLoginResult, daemonStatus, serverMemberAdded, serverMemberUpdated, serverMemberLeft,

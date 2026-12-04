@@ -5435,6 +5435,42 @@
         }
       }
     },
+    "ios_agent_action_archive" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archive Agent"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "归档 Agent"
+          }
+        }
+      }
+    },
+    "ios_agent_action_full_reset" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Full reset"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完整重置"
+          }
+        }
+      }
+    },
     "ios_agent_action_interrupt" : {
       "comment" : "gen-strings: Raft/UI/Agents/AgentDetailView.swift:333",
       "extractionState" : "manual",
@@ -5485,6 +5521,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "发消息"
+          }
+        }
+      }
+    },
+    "ios_agent_action_reset_session" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset session"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重置会话"
+          }
+        }
+      }
+    },
+    "ios_agent_action_restart" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restart"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重启"
           }
         }
       }
@@ -5616,19 +5688,2107 @@
       }
     },
     "ios_agent_activity_permission_note" : {
-      "comment" : "gen-strings: Raft/UI/Agents/AgentActivityViews.swift:563, Raft/UI/Agents/AgentDetailView.swift:86",
+      "comment" : "agent-advanced-copy.md",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Only admins and %1$@’s creator can see its activity, usage, and reminders."
+            "value" : "Only admins and %1$@’s creator can view its activity, usage, workspace, and permissions."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "只有管理员和 %1$@ 的创建者可以查看它的活动、用量和提醒。"
+            "value" : "只有管理员和 %1$@ 的创建者可以查看它的活动、用量、工作区和权限。"
+          }
+        }
+      }
+    },
+    "ios_agent_activity_seg_log" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Log"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "日志"
+          }
+        }
+      }
+    },
+    "ios_agent_activity_seg_subagents" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sub-agents"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "子代理"
+          }
+        }
+      }
+    },
+    "ios_agent_activity_seg_subagents_count" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sub-agents (%1$d)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "子代理 (%1$d)"
+          }
+        }
+      }
+    },
+    "ios_agent_activity_subagent_pill" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sub-agent"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "子代理"
+          }
+        }
+      }
+    },
+    "ios_agent_activity_subagent_pill_hint_a11y" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens this sub-agent’s details"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开这个子代理的详情"
+          }
+        }
+      }
+    },
+    "ios_agent_app_cap_action_write" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Request actions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发起操作请求"
+          }
+        }
+      }
+    },
+    "ios_agent_app_cap_agent_read" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent directory"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看 Agent 目录"
+          }
+        }
+      }
+    },
+    "ios_agent_app_cap_computer_read" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Computer info"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看电脑信息"
+          }
+        }
+      }
+    },
+    "ios_agent_app_cap_email" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Email address"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "邮箱地址"
+          }
+        }
+      }
+    },
+    "ios_agent_app_cap_event_write" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send events"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发送事件"
+          }
+        }
+      }
+    },
+    "ios_agent_app_cap_identity" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign-in identity"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录身份"
+          }
+        }
+      }
+    },
+    "ios_agent_app_cap_notif_write" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send notifications"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发送通知"
+          }
+        }
+      }
+    },
+    "ios_agent_app_logs_all" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All apps"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部应用"
+          }
+        }
+      }
+    },
+    "ios_agent_app_logs_detail_failed" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load event details."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法加载日志详情。"
+          }
+        }
+      }
+    },
+    "ios_agent_app_logs_load_failed" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load app logs."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法加载应用调用日志。"
+          }
+        }
+      }
+    },
+    "ios_agent_app_logs_load_more" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Load more"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加载更多"
+          }
+        }
+      }
+    },
+    "ios_agent_app_logs_loading_detail" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading details…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在加载详情…"
+          }
+        }
+      }
+    },
+    "ios_agent_app_logs_row_hint_a11y" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows or hides event details"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "展开或收起日志详情"
+          }
+        }
+      }
+    },
+    "ios_agent_app_logs_section" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App logs"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "应用调用日志"
+          }
+        }
+      }
+    },
+    "ios_agent_apps_approve" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approve"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "批准"
+          }
+        }
+      }
+    },
+    "ios_agent_apps_approved_toast" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approved %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已批准 %1$@"
+          }
+        }
+      }
+    },
+    "ios_agent_apps_authorized_section" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Authorized apps"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已授权应用"
+          }
+        }
+      }
+    },
+    "ios_agent_apps_denied_toast" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Denied %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已拒绝 %1$@"
+          }
+        }
+      }
+    },
+    "ios_agent_apps_deny" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deny"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拒绝"
+          }
+        }
+      }
+    },
+    "ios_agent_apps_empty" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No authorized apps"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无已授权应用"
+          }
+        }
+      }
+    },
+    "ios_agent_apps_err_approve_failed" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t approve request. Try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法批准请求，请重试。"
+          }
+        }
+      }
+    },
+    "ios_agent_apps_err_deny_failed" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t deny request. Try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法拒绝请求，请重试。"
+          }
+        }
+      }
+    },
+    "ios_agent_apps_err_scope_unapproved" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some requested permissions aren’t approved on this server."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请求中包含尚未获服务器批准的权限范围。"
+          }
+        }
+      }
+    },
+    "ios_agent_apps_grant_action" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grant app access"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "授予应用访问权限"
+          }
+        }
+      }
+    },
+    "ios_agent_apps_grant_choose_app" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose an app"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择应用"
+          }
+        }
+      }
+    },
+    "ios_agent_apps_grant_confirm" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grant access"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "确认授权"
+          }
+        }
+      }
+    },
+    "ios_agent_apps_grant_empty_detail" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Install apps on the web to grant them to Agents."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在网页上安装应用后，即可在这里授予 Agent 使用。"
+          }
+        }
+      }
+    },
+    "ios_agent_apps_grant_empty_title" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No apps available to grant"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有可授权的服务器应用"
+          }
+        }
+      }
+    },
+    "ios_agent_apps_grant_failed" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t grant access. Try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法授予权限，请重试。"
+          }
+        }
+      }
+    },
+    "ios_agent_apps_grant_scope_hint" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose which permissions %1$@ gets on %2$@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择 %1$@ 在 %2$@ 上获得的权限。"
+          }
+        }
+      }
+    },
+    "ios_agent_apps_grant_select_one" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select at least one permission."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请至少选择一项权限。"
+          }
+        }
+      }
+    },
+    "ios_agent_apps_granted_toast" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Granted %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已授予 %1$@ 访问权限"
+          }
+        }
+      }
+    },
+    "ios_agent_apps_granting" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Granting…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "授权中…"
+          }
+        }
+      }
+    },
+    "ios_agent_apps_identity_note" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signs in as %1$@ — doesn’t use anyone’s personal account."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以 %1$@ 自身身份登录，不借用任何人的个人账号。"
+          }
+        }
+      }
+    },
+    "ios_agent_apps_load_failed" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load app access."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法加载应用授权。"
+          }
+        }
+      }
+    },
+    "ios_agent_apps_pending_badge" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pending"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "待审批"
+          }
+        }
+      }
+    },
+    "ios_agent_apps_pending_section" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pending requests"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "待审批请求"
+          }
+        }
+      }
+    },
+    "ios_agent_apps_readonly_note" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read-only. You don’t have permission to manage app access."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅可查看，当前账号无权管理应用授权。"
+          }
+        }
+      }
+    },
+    "ios_agent_apps_requested_access" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Requested access"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "申请的权限"
+          }
+        }
+      }
+    },
+    "ios_agent_apps_revoke" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revoke"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "撤销"
+          }
+        }
+      }
+    },
+    "ios_agent_apps_revoke_confirm" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revoke access"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "撤销授权"
+          }
+        }
+      }
+    },
+    "ios_agent_apps_revoke_detail" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ will immediately lose these permissions on %2$@:"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 将立即失去对 %2$@ 的以下权限："
+          }
+        }
+      }
+    },
+    "ios_agent_apps_revoke_partial_detail" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Review the remaining items below."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请查看下方未能撤销的项目。"
+          }
+        }
+      }
+    },
+    "ios_agent_apps_revoke_partial_title" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some permissions weren’t revoked"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "部分权限未能撤销"
+          }
+        }
+      }
+    },
+    "ios_agent_apps_revoke_reason_failed" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t revoke"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "撤销失败"
+          }
+        }
+      }
+    },
+    "ios_agent_apps_revoke_reason_forbidden" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No permission"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无权限"
+          }
+        }
+      }
+    },
+    "ios_agent_apps_revoke_title" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revoke %1$@’s access?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "撤销 %1$@ 的授权？"
+          }
+        }
+      }
+    },
+    "ios_agent_apps_revoke_warning" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ won’t be able to use %2$@ until it’s approved again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新批准前，%1$@ 将无法再使用 %2$@。"
+          }
+        }
+      }
+    },
+    "ios_agent_apps_revoked_toast" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revoked %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已撤销 %1$@ 的授权"
+          }
+        }
+      }
+    },
+    "ios_agent_apps_revoking" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revoking…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在撤销…"
+          }
+        }
+      }
+    },
+    "ios_agent_apps_step_up_reason" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verify your identity to approve app access for %1$@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请验证身份，以批准 %1$@ 的应用授权。"
+          }
+        }
+      }
+    },
+    "ios_agent_archive_confirm_button" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archive"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "归档"
+          }
+        }
+      }
+    },
+    "ios_agent_archive_confirm_delete_button" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archive and delete files"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "归档并删除文件"
+          }
+        }
+      }
+    },
+    "ios_agent_archive_confirm_detail" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archiving can’t be undone. %1$@ will stop running, its reminders will be canceled, and its credentials will be revoked. Past messages stay in chat."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "归档后无法恢复。%1$@ 会停止运行，定时提醒会被取消，运行凭证也会吊销，历史对话记录仍会保留。"
+          }
+        }
+      }
+    },
+    "ios_agent_archive_confirm_title" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archive %1$@?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "归档 %1$@？"
+          }
+        }
+      }
+    },
+    "ios_agent_archive_ws_delete" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete workspace files on %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同时删除 %1$@ 上的工作区文件"
+          }
+        }
+      }
+    },
+    "ios_agent_archive_ws_delete_warning" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All workspace files on %1$@ will be permanently deleted and can’t be recovered."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 上的所有工作区文件会被彻底删除，无法找回。"
+          }
+        }
+      }
+    },
+    "ios_agent_archive_ws_keep" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep workspace files on %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留 %1$@ 上的工作区文件"
+          }
+        }
+      }
+    },
+    "ios_agent_archive_ws_keep_detail" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can browse or delete them later from Archived Agents."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "后续仍可在“已归档 Agent”中查看或删除。"
+          }
+        }
+      }
+    },
+    "ios_agent_archived_badge" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archived"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已归档"
+          }
+        }
+      }
+    },
+    "ios_agent_archived_delete_ws" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete workspace"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除工作区"
+          }
+        }
+      }
+    },
+    "ios_agent_archived_delete_ws_detail" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permanently deletes all workspace files on %1$@. This can’t be undone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会彻底删除 %1$@ 上这个 Agent 的所有工作区文件，无法恢复。"
+          }
+        }
+      }
+    },
+    "ios_agent_archived_delete_ws_named" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete workspace on %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除 %1$@ 上的工作区"
+          }
+        }
+      }
+    },
+    "ios_agent_archived_delete_ws_title" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete %1$@’s workspace?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除 %1$@ 的工作区？"
+          }
+        }
+      }
+    },
+    "ios_agent_archived_delete_ws_toast" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deleting workspace on %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在删除 %1$@ 上的工作区"
+          }
+        }
+      }
+    },
+    "ios_agent_archived_err_generic" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t delete workspace files. Try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法删除工作区文件，请重试。"
+          }
+        }
+      }
+    },
+    "ios_agent_archived_err_missing" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Workspace folder wasn’t found on %1$@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 %1$@ 上未找到工作区目录。"
+          }
+        }
+      }
+    },
+    "ios_agent_archived_err_timeout" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Workspace deletion timed out. Check that %1$@ is online and try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除工作区超时。请检查 %1$@ 是否在线后重试。"
+          }
+        }
+      }
+    },
+    "ios_agent_archived_err_unconfirmed" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t confirm workspace deletion. Try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法确认工作区是否已删除，请重试。"
+          }
+        }
+      }
+    },
+    "ios_agent_archived_info_by" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archived by"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "操作人"
+          }
+        }
+      }
+    },
+    "ios_agent_archived_info_date" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archived"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "归档时间"
+          }
+        }
+      }
+    },
+    "ios_agent_archived_load_failed" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load archived Agents."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法加载已归档 Agent。"
+          }
+        }
+      }
+    },
+    "ios_agent_archived_row_hint_a11y" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens archived Agent details"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开已归档 Agent 详情"
+          }
+        }
+      }
+    },
+    "ios_agent_archived_row_sub" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archived %1$@ · %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "归档于 %1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "ios_agent_archived_view_workspace" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View workspace"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看工作区"
+          }
+        }
+      }
+    },
+    "ios_agent_archived_waiting_computer" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for %1$@ to come online to delete workspace files."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待 %1$@ 上线后删除工作区文件。"
+          }
+        }
+      }
+    },
+    "ios_agent_archived_ws_deleted" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Workspace deleted"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作区已删除"
+          }
+        }
+      }
+    },
+    "ios_agent_archived_ws_deleting" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deleting workspace…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在删除工作区…"
+          }
+        }
+      }
+    },
+    "ios_agent_archived_ws_on_computer" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Workspace on %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作区位于 %1$@"
+          }
+        }
+      }
+    },
+    "ios_agent_archived_ws_on_computer_generic" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Workspace on computer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作区位于电脑上"
+          }
+        }
+      }
+    },
+    "ios_agent_archived_ws_unknown" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Workspace location unknown"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作区位置未知"
+          }
+        }
+      }
+    },
+    "ios_agent_avatar_choose_photo" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose from Photos"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "从相册选择"
+          }
+        }
+      }
+    },
+    "ios_agent_avatar_error_format" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a JPEG, PNG, GIF, or WebP image."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请选择 JPEG、PNG、GIF 或 WebP 格式的图片。"
+          }
+        }
+      }
+    },
+    "ios_agent_avatar_error_too_large" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Image must be 5 MB or smaller."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "图片不能超过 5 MB。"
+          }
+        }
+      }
+    },
+    "ios_agent_avatar_failed" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t update avatar. Try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法更新头像，请重试。"
+          }
+        }
+      }
+    },
+    "ios_agent_avatar_group_bots" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bots"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "机器人"
+          }
+        }
+      }
+    },
+    "ios_agent_avatar_group_critters" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Critters"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "小动物"
+          }
+        }
+      }
+    },
+    "ios_agent_avatar_group_desk" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desk"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "桌面小物"
+          }
+        }
+      }
+    },
+    "ios_agent_avatar_group_food" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Food"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "美食"
+          }
+        }
+      }
+    },
+    "ios_agent_avatar_group_plants" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plants"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "植物"
+          }
+        }
+      }
+    },
+    "ios_agent_avatar_group_quest" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quest"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "冒险"
+          }
+        }
+      }
+    },
+    "ios_agent_avatar_group_space" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Space"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "太空"
+          }
+        }
+      }
+    },
+    "ios_agent_avatar_group_spooky" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spooky"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "怪趣"
+          }
+        }
+      }
+    },
+    "ios_agent_avatar_group_weather" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weather"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "天气"
+          }
+        }
+      }
+    },
+    "ios_agent_avatar_managed_by_app" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Agent’s avatar is managed by its app."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个 Agent 的头像由所属应用管理。"
+          }
+        }
+      }
+    },
+    "ios_agent_avatar_replace_photo" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose another photo"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "换一张图片"
+          }
+        }
+      }
+    },
+    "ios_agent_avatar_reset_default" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use default avatar"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢复默认头像"
+          }
+        }
+      }
+    },
+    "ios_agent_avatar_saved" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avatar updated"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "头像已更新"
+          }
+        }
+      }
+    },
+    "ios_agent_avatar_tab_pixel" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pixel"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "像素头像"
+          }
+        }
+      }
+    },
+    "ios_agent_avatar_tab_upload" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Upload photo"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上传图片"
+          }
+        }
+      }
+    },
+    "ios_agent_avatar_upload_hint" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "JPEG, PNG, GIF, or WebP, up to 5 MB."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "支持 JPEG、PNG、GIF 或 WebP，最大 5 MB。"
+          }
+        }
+      }
+    },
+    "ios_agent_chats_activity_only" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activity only"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅活动"
+          }
+        }
+      }
+    },
+    "ios_agent_chats_audit_notice" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read-only audit view. Conversations can’t be opened from here."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅限审计查看，无法从这里打开对话。"
+          }
+        }
+      }
+    },
+    "ios_agent_chats_channels_empty" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not in any channels"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未加入任何频道"
+          }
+        }
+      }
+    },
+    "ios_agent_chats_channels_section" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Channels"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "频道"
+          }
+        }
+      }
+    },
+    "ios_agent_chats_dm_sub" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent DM · @%1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 私聊 · @%1$@"
+          }
+        }
+      }
+    },
+    "ios_agent_chats_dms_empty" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Agent DMs"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无 Agent 私聊"
+          }
+        }
+      }
+    },
+    "ios_agent_chats_dms_limit_note" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Showing the 8 most recent Agent DMs."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅显示最近 8 条 Agent 私聊。"
+          }
+        }
+      }
+    },
+    "ios_agent_chats_dms_section" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent DMs"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 私聊"
+          }
+        }
+      }
+    },
+    "ios_agent_chats_load_failed" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load chats."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法加载已加入对话。"
+          }
+        }
+      }
+    },
+    "ios_agent_chats_muted_badge" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muted"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已静音"
           }
         }
       }
@@ -5958,7 +8118,7 @@
       }
     },
     "ios_agent_create_error_desc_too_long" : {
-      "comment" : "gen-strings: Raft/Stores/CreateAgentStore.swift:403, Raft/Stores/CreateAgentStore.swift:649",
+      "comment" : "agent-advanced-copy.md",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -6569,6 +8729,1014 @@
         }
       }
     },
+    "ios_agent_edit_avatar_a11y" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Change Agent avatar"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更换 Agent 头像"
+          }
+        }
+      }
+    },
+    "ios_agent_edit_avatar_hint_a11y" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens avatar picker"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开头像选择页"
+          }
+        }
+      }
+    },
+    "ios_agent_edit_avatar_title" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit avatar"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更换头像"
+          }
+        }
+      }
+    },
+    "ios_agent_edit_desc_add" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add a description"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加简介"
+          }
+        }
+      }
+    },
+    "ios_agent_edit_desc_counter" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$d/300"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$d/300"
+          }
+        }
+      }
+    },
+    "ios_agent_edit_desc_counter_a11y" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$d of 300 characters"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已输入 %1$d 字，上限 300 字"
+          }
+        }
+      }
+    },
+    "ios_agent_edit_desc_failed" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t update description. Try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法更新简介，请重试。"
+          }
+        }
+      }
+    },
+    "ios_agent_edit_desc_hint" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Write a sentence or two about its role. Send longer instructions in chat."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用一两句话说明它的定位，长指令请在对话里发送。"
+          }
+        }
+      }
+    },
+    "ios_agent_edit_desc_legacy_over_limit" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This description is over the 300-character limit. Shorten it to 300 characters or fewer to save changes."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前简介超过了 300 字上限。修改时需精简到 300 字以内才能保存。"
+          }
+        }
+      }
+    },
+    "ios_agent_edit_desc_placeholder" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What does this Agent do?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "介绍一下这个 Agent 负责什么"
+          }
+        }
+      }
+    },
+    "ios_agent_edit_desc_saved" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Description updated"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "简介已更新"
+          }
+        }
+      }
+    },
+    "ios_agent_edit_desc_title" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit description"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑简介"
+          }
+        }
+      }
+    },
+    "ios_agent_edit_name_a11y" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit Agent name"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑 Agent 名称"
+          }
+        }
+      }
+    },
+    "ios_agent_edit_name_empty" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter a name."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请输入名称。"
+          }
+        }
+      }
+    },
+    "ios_agent_edit_name_failed" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t update name. Try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法更新名称，请重试。"
+          }
+        }
+      }
+    },
+    "ios_agent_edit_name_hint_a11y" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens name editor"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开名称编辑弹窗"
+          }
+        }
+      }
+    },
+    "ios_agent_edit_name_placeholder" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Display name"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示名称"
+          }
+        }
+      }
+    },
+    "ios_agent_edit_name_saved" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name updated"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名称已更新"
+          }
+        }
+      }
+    },
+    "ios_agent_edit_name_title" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit name"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑名称"
+          }
+        }
+      }
+    },
+    "ios_agent_edit_role_failed" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t update role. Try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法更新角色，请重试。"
+          }
+        }
+      }
+    },
+    "ios_agent_edit_role_saved" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Role updated"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "角色已更新"
+          }
+        }
+      }
+    },
+    "ios_agent_edit_runtime_action" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit runtime config"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑运行配置"
+          }
+        }
+      }
+    },
+    "ios_agent_edit_runtime_load_failed" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load runtime configuration."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法加载运行配置。"
+          }
+        }
+      }
+    },
+    "ios_agent_edit_runtime_refresh" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refresh"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刷新"
+          }
+        }
+      }
+    },
+    "ios_agent_edit_runtime_save_failed" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t save configuration. Try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法保存配置，请重试。"
+          }
+        }
+      }
+    },
+    "ios_agent_edit_runtime_secret_hint" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leave blank to keep the current value."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "留空则保持当前设置不变。"
+          }
+        }
+      }
+    },
+    "ios_agent_edit_runtime_stale" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Options updated. Refresh and try saving again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配置项已更新，请刷新后再保存。"
+          }
+        }
+      }
+    },
+    "ios_agent_edit_runtime_title" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Runtime config"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运行配置"
+          }
+        }
+      }
+    },
+    "ios_agent_edit_runtime_toast_applied" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Applied"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已应用"
+          }
+        }
+      }
+    },
+    "ios_agent_edit_runtime_toast_new_session_idle" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starts a new session when the current reply finishes. Update Raft on this computer to apply right away."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将在当前回复结束后开启新会话生效。更新电脑端 Raft 后可即时生效。"
+          }
+        }
+      }
+    },
+    "ios_agent_edit_runtime_toast_saved" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保存"
+          }
+        }
+      }
+    },
+    "ios_agent_edit_runtime_toast_when_idle" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Takes effect when the current reply finishes. Update Raft on this computer to apply right away."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将在当前回复结束后生效。更新电脑端 Raft 后可即时生效。"
+          }
+        }
+      }
+    },
+    "ios_agent_edit_runtime_unavailable" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This runtime can’t be configured here."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前运行时不支持在这里修改配置。"
+          }
+        }
+      }
+    },
+    "ios_agent_entry_activity_hint_a11y" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens activity log and sub-agents"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开活动日志与子代理"
+          }
+        }
+      }
+    },
+    "ios_agent_entry_activity_running_subagents_a11y" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Activity, running, %1$d sub-agent"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Activity, running, %1$d sub-agents"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "活动，运行中，%1$d 个子代理"
+          }
+        }
+      }
+    },
+    "ios_agent_entry_app_access" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App access"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "应用授权"
+          }
+        }
+      }
+    },
+    "ios_agent_entry_apps_authorized_a11y" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "App access, %1$d authorized app"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "App access, %1$d authorized apps"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "应用授权，%1$d 个已授权应用"
+          }
+        }
+      }
+    },
+    "ios_agent_entry_apps_hint_a11y" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens app authorization requests and logs"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开应用授权与调用日志"
+          }
+        }
+      }
+    },
+    "ios_agent_entry_apps_none_a11y" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App access, no authorized apps"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "应用授权，暂无已授权应用"
+          }
+        }
+      }
+    },
+    "ios_agent_entry_apps_pending_a11y" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "App access, %1$d pending request"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "App access, %1$d pending requests"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "应用授权，%1$d 条待审批"
+          }
+        }
+      }
+    },
+    "ios_agent_entry_builtin_scopes" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Built-in permissions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内置权限"
+          }
+        }
+      }
+    },
+    "ios_agent_entry_chats" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chats"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对话"
+          }
+        }
+      }
+    },
+    "ios_agent_entry_chats_a11y" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chats, %1$@, %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对话，%1$@，%2$@"
+          }
+        }
+      }
+    },
+    "ios_agent_entry_chats_hint_a11y" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens joined channels and Agent DMs"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开已加入频道与 Agent 私聊"
+          }
+        }
+      }
+    },
+    "ios_agent_entry_row_a11y" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@, %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@，%2$@"
+          }
+        }
+      }
+    },
+    "ios_agent_entry_scopes_a11y" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Built-in permissions, %1$@, %2$d of %3$d enabled"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内置权限，%1$@，已开启 %2$d 项，共 %3$d 项"
+          }
+        }
+      }
+    },
+    "ios_agent_entry_scopes_hint_a11y" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens built-in Raft permissions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开内置权限配置"
+          }
+        }
+      }
+    },
+    "ios_agent_entry_workspace" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Workspace"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作区"
+          }
+        }
+      }
+    },
+    "ios_agent_entry_workspace_hint_a11y" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens read-only workspace files"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开只读工作区文件"
+          }
+        }
+      }
+    },
+    "ios_agent_entry_workspace_offline_a11y" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Workspace, %1$@, offline"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作区，%1$@，离线"
+          }
+        }
+      }
+    },
+    "ios_agent_entry_workspace_readonly_a11y" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Workspace, %1$@, read-only"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作区，%1$@，只读"
+          }
+        }
+      }
+    },
+    "ios_agent_error_archive_app_bot" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Agent is managed by an app and can’t be archived here."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个 Agent 由应用托管，无法在这里归档。"
+          }
+        }
+      }
+    },
+    "ios_agent_error_archive_failed" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t archive %1$@. Try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法归档 %1$@，请重试。"
+          }
+        }
+      }
+    },
+    "ios_agent_error_archive_migrating" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ is currently migrating. Wait until it finishes before archiving."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 正在迁移中，请等迁移完成后再归档。"
+          }
+        }
+      }
+    },
     "ios_agent_error_computer_offline" : {
       "comment" : "gen-strings: Raft/Stores/AgentStatus.swift:247",
       "extractionState" : "manual",
@@ -6605,6 +9773,24 @@
         }
       }
     },
+    "ios_agent_error_kimi_reasoning_upgrade" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update Raft on %1$@ to use this reasoning setting."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先更新 %1$@ 上的 Raft，再使用这项推理配置。"
+          }
+        }
+      }
+    },
     "ios_agent_error_network" : {
       "comment" : "gen-strings: Raft/Stores/AgentStatus.swift:243, Raft/Stores/AgentStatus.swift:259, Raft/UI/Agents/AgentComponents.swift:252",
       "extractionState" : "manual",
@@ -6619,6 +9805,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法连接服务器，请重试。"
+          }
+        }
+      }
+    },
+    "ios_agent_error_reset_failed" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t reset %1$@. Try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法重置 %1$@，请重试。"
+          }
+        }
+      }
+    },
+    "ios_agent_error_restart_failed" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t restart %1$@. Try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法重启 %1$@，请重试。"
           }
         }
       }
@@ -6659,6 +9881,42 @@
         }
       }
     },
+    "ios_agent_full_reset_confirm_detail" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clears the conversation context and permanently deletes all files in its workspace. This can’t be undone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会清空对话上下文，并彻底删除工作区里的所有文件。此操作无法撤销。"
+          }
+        }
+      }
+    },
+    "ios_agent_full_reset_confirm_title" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Full reset %1$@?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完整重置 %1$@？"
+          }
+        }
+      }
+    },
     "ios_agent_info_computer" : {
       "comment" : "gen-strings: Raft/UI/Agents/AgentDetailView.swift:493, Raft/UI/Agents/AgentDetailView.swift:581, Raft/UI/Agents/CreateAgentPickers.swift:42",
       "extractionState" : "manual",
@@ -6695,6 +9953,24 @@
         }
       }
     },
+    "ios_agent_info_role_hint_a11y" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens server role picker"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开服务器角色选择"
+          }
+        }
+      }
+    },
     "ios_agent_info_runtime" : {
       "comment" : "gen-strings: Raft/UI/Agents/AgentDetailView.swift:544, Raft/UI/Agents/CreateAgentPickers.swift:274, Raft/UI/Agents/CreateAgentSheet.swift:421",
       "extractionState" : "manual",
@@ -6709,6 +9985,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "运行时"
+          }
+        }
+      }
+    },
+    "ios_agent_info_runtime_hint_a11y" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens runtime configuration"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开运行配置"
+          }
+        }
+      }
+    },
+    "ios_agent_info_server_role" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server role"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器角色"
           }
         }
       }
@@ -6929,6 +10241,42 @@
         }
       }
     },
+    "ios_agent_managed_by_app_badge" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Managed by app"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由应用托管"
+          }
+        }
+      }
+    },
+    "ios_agent_managed_by_app_note" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Agent’s profile is managed by its app."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个 Agent 的资料由所属应用管理，无法手动修改。"
+          }
+        }
+      }
+    },
     "ios_agent_new_steps" : {
       "comment" : "gen-strings: Raft/UI/Agents/AgentActivityViews.swift:516",
       "extractionState" : "manual",
@@ -6973,6 +10321,108 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "打开 Agent 详情"
+          }
+        }
+      }
+    },
+    "ios_agent_pending_banner_action" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Review"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "去处理"
+          }
+        }
+      }
+    },
+    "ios_agent_pending_banner_count" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 pending app request"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$d pending app requests"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有 %1$d 条应用授权待审批"
+          }
+        }
+      }
+    },
+    "ios_agent_pending_banner_hint_a11y" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens App access to review pending requests"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开应用授权以处理待审批请求"
+          }
+        }
+      }
+    },
+    "ios_agent_pending_banner_single_named" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 pending app request (%1$@)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有 1 条应用授权待审批（%1$@）"
+          }
+        }
+      }
+    },
+    "ios_agent_personal_assistant_note" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personal assistant profiles can’t be edited here."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "个人助手的资料无法在这里修改。"
           }
         }
       }
@@ -7211,6 +10661,1206 @@
         }
       }
     },
+    "ios_agent_reset_session_confirm_detail" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clears the current conversation context and restarts the runtime. Workspace files are kept."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会清空当前对话上下文并重启运行时，工作区文件会保留。"
+          }
+        }
+      }
+    },
+    "ios_agent_reset_session_confirm_title" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset %1$@’s session?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重置 %1$@ 的会话？"
+          }
+        }
+      }
+    },
+    "ios_agent_restart_confirm_detail" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restarts the runtime process. Conversation context and workspace files are kept."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会重启运行进程，当前对话上下文和工作区文件都会保留。"
+          }
+        }
+      }
+    },
+    "ios_agent_restart_confirm_title" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restart %1$@?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重启 %1$@？"
+          }
+        }
+      }
+    },
+    "ios_agent_role_admin_detail" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can manage channels, members, and server settings."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可管理频道、成员和服务器设置。"
+          }
+        }
+      }
+    },
+    "ios_agent_role_member_detail" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standard access to channels it joins."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拥有所加入频道的常规成员权限。"
+          }
+        }
+      }
+    },
+    "ios_agent_row_activity_none" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No recent activity"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无动态"
+          }
+        }
+      }
+    },
+    "ios_agent_row_activity_recent_events" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$d recent event"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$d recent events"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近 %1$d 条记录"
+          }
+        }
+      }
+    },
+    "ios_agent_row_activity_running_subagents" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Running · %1$d sub-agent"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Running · %1$d sub-agents"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运行中 · %1$d 子代理"
+          }
+        }
+      }
+    },
+    "ios_agent_row_apps_authorized" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$d authorized"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$d 已授权"
+          }
+        }
+      }
+    },
+    "ios_agent_row_apps_none" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "None"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无"
+          }
+        }
+      }
+    },
+    "ios_agent_row_apps_pending" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$d pending"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$d 条待审批"
+          }
+        }
+      }
+    },
+    "ios_agent_row_chats_channels_count" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$d channel"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$d channels"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$d 频道"
+          }
+        }
+      }
+    },
+    "ios_agent_row_chats_dms_count" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$d DM"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$d DMs"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$d 私聊"
+          }
+        }
+      }
+    },
+    "ios_agent_row_chats_none" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "None"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无"
+          }
+        }
+      }
+    },
+    "ios_agent_row_chats_pair" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "ios_agent_row_scopes_summary" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$d/%3$d"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$d/%3$d"
+          }
+        }
+      }
+    },
+    "ios_agent_row_workspace_offline" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · Offline"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · 离线"
+          }
+        }
+      }
+    },
+    "ios_agent_row_workspace_readonly" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · Read-only"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · 只读"
+          }
+        }
+      }
+    },
+    "ios_agent_scope_action_prepare" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prepare actions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发起准备"
+          }
+        }
+      }
+    },
+    "ios_agent_scope_attachment_upload" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Upload"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上传"
+          }
+        }
+      }
+    },
+    "ios_agent_scope_attachment_view" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看"
+          }
+        }
+      }
+    },
+    "ios_agent_scope_cat_action" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "操作"
+          }
+        }
+      }
+    },
+    "ios_agent_scope_cat_attachment" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Attachments"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "附件"
+          }
+        }
+      }
+    },
+    "ios_agent_scope_cat_channel" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Channels"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "频道"
+          }
+        }
+      }
+    },
+    "ios_agent_scope_cat_inbox" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inbox"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "收件箱"
+          }
+        }
+      }
+    },
+    "ios_agent_scope_cat_knowledge" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Knowledge"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "知识库"
+          }
+        }
+      }
+    },
+    "ios_agent_scope_cat_message" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Messages"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "消息"
+          }
+        }
+      }
+    },
+    "ios_agent_scope_cat_server" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器"
+          }
+        }
+      }
+    },
+    "ios_agent_scope_cat_task" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tasks"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "任务"
+          }
+        }
+      }
+    },
+    "ios_agent_scope_cat_thread" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Threads"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "话题"
+          }
+        }
+      }
+    },
+    "ios_agent_scope_channel_join" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Join"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入"
+          }
+        }
+      }
+    },
+    "ios_agent_scope_channel_leave" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leave"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "离开"
+          }
+        }
+      }
+    },
+    "ios_agent_scope_channel_read" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "读取"
+          }
+        }
+      }
+    },
+    "ios_agent_scope_group_cli" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Raft CLI"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Raft CLI 能力"
+          }
+        }
+      }
+    },
+    "ios_agent_scope_group_notifications" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notifications & inbox"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通知与收件箱"
+          }
+        }
+      }
+    },
+    "ios_agent_scope_inbox_receive" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Receive notifications"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接收通知"
+          }
+        }
+      }
+    },
+    "ios_agent_scope_knowledge_read" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "读取"
+          }
+        }
+      }
+    },
+    "ios_agent_scope_message_read" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "读取"
+          }
+        }
+      }
+    },
+    "ios_agent_scope_message_send" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发送"
+          }
+        }
+      }
+    },
+    "ios_agent_scope_server_read" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "读取"
+          }
+        }
+      }
+    },
+    "ios_agent_scope_task_read" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "读取"
+          }
+        }
+      }
+    },
+    "ios_agent_scope_task_write" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Write"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "写入"
+          }
+        }
+      }
+    },
+    "ios_agent_scope_thread_unfollow" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unfollow"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消关注"
+          }
+        }
+      }
+    },
+    "ios_agent_scope_toggle_a11y" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@: %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@：%2$@"
+          }
+        }
+      }
+    },
+    "ios_agent_scopes_custom_note" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Custom permissions are active for this Agent."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前使用这个 Agent 的自定义权限配置。"
+          }
+        }
+      }
+    },
+    "ios_agent_scopes_default_note" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Using the server’s default permissions for Agents."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前使用服务器默认的 Agent 权限配置。"
+          }
+        }
+      }
+    },
+    "ios_agent_scopes_discard" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard changes"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放弃更改"
+          }
+        }
+      }
+    },
+    "ios_agent_scopes_discard_detail" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your permission changes haven’t been saved yet."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的权限修改尚未保存。"
+          }
+        }
+      }
+    },
+    "ios_agent_scopes_discard_title" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard unsaved changes?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "放弃未保存的更改？"
+          }
+        }
+      }
+    },
+    "ios_agent_scopes_keep_editing" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep editing"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "继续编辑"
+          }
+        }
+      }
+    },
+    "ios_agent_scopes_load_failed" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load permissions."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法加载权限。"
+          }
+        }
+      }
+    },
+    "ios_agent_scopes_mode_custom" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Custom"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自定义"
+          }
+        }
+      }
+    },
+    "ios_agent_scopes_mode_default" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Default"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "默认"
+          }
+        }
+      }
+    },
+    "ios_agent_scopes_readonly_note" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read-only. You don’t have permission to edit these settings."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅可查看，当前账号无权修改内置权限。"
+          }
+        }
+      }
+    },
+    "ios_agent_scopes_reset_confirm_detail" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replaces custom permissions with the server defaults."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将用服务器默认权限覆盖当前的自定义配置。"
+          }
+        }
+      }
+    },
+    "ios_agent_scopes_reset_confirm_title" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset permissions to default?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢复默认权限？"
+          }
+        }
+      }
+    },
+    "ios_agent_scopes_reset_default" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset to default"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢复默认"
+          }
+        }
+      }
+    },
+    "ios_agent_scopes_reset_toast" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permissions reset to default"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已恢复默认权限"
+          }
+        }
+      }
+    },
+    "ios_agent_scopes_revision" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revision %1$d"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "版本 %1$d"
+          }
+        }
+      }
+    },
+    "ios_agent_scopes_save" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save permissions"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存权限"
+          }
+        }
+      }
+    },
+    "ios_agent_scopes_save_failed" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t save permissions. Try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法保存权限，请重试。"
+          }
+        }
+      }
+    },
+    "ios_agent_scopes_saved_toast" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permissions saved"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "权限已保存"
+          }
+        }
+      }
+    },
+    "ios_agent_scopes_unsaved" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unsaved changes"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未保存更改"
+          }
+        }
+      }
+    },
     "ios_agent_section_activity" : {
       "comment" : "gen-strings: Raft/UI/Agents/AgentActivityViews.swift:46",
       "extractionState" : "manual",
@@ -7229,6 +11879,60 @@
         }
       }
     },
+    "ios_agent_section_basic_info" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Details"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "基础信息"
+          }
+        }
+      }
+    },
+    "ios_agent_section_config_usage" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Config & usage"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配置与用量"
+          }
+        }
+      }
+    },
+    "ios_agent_section_manage" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activity & management"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "动态与管理"
+          }
+        }
+      }
+    },
     "ios_agent_section_reminders" : {
       "comment" : "gen-strings: Raft/UI/Agents/AgentActivityViews.swift:303, Raft/UI/Agents/AgentActivityViews.swift:599",
       "extractionState" : "manual",
@@ -7243,6 +11947,204 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "提醒"
+          }
+        }
+      }
+    },
+    "ios_agent_section_skills" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skills"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skills"
+          }
+        }
+      }
+    },
+    "ios_agent_skill_row_hint_a11y" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows or hides skill description"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "展开或收起说明"
+          }
+        }
+      }
+    },
+    "ios_agent_skills_computer_offline" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skills show up when %1$@ is back online."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 恢复在线后会显示 Skills。"
+          }
+        }
+      }
+    },
+    "ios_agent_skills_empty" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No skills available"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂无可用 Skills"
+          }
+        }
+      }
+    },
+    "ios_agent_skills_group_builtin" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Built-in"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内置"
+          }
+        }
+      }
+    },
+    "ios_agent_skills_group_global" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Global"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全局"
+          }
+        }
+      }
+    },
+    "ios_agent_skills_group_workspace" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Workspace"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作区"
+          }
+        }
+      }
+    },
+    "ios_agent_skills_load_failed" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load skills."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法加载 Skills。"
+          }
+        }
+      }
+    },
+    "ios_agent_skills_no_computer" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skills aren’t available for Agents without a computer."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未绑定电脑的 Agent 不显示 Skills。"
+          }
+        }
+      }
+    },
+    "ios_agent_skills_stale_banner" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Showing cached skills. Retry to refresh."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前显示的是缓存的 Skills，点重试可刷新。"
+          }
+        }
+      }
+    },
+    "ios_agent_skills_unavailable" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skills are currently unavailable."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前暂时无法读取 Skills。"
           }
         }
       }
@@ -7373,6 +12275,486 @@
         }
       }
     },
+    "ios_agent_subagent_info_duration" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Duration"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "耗时"
+          }
+        }
+      }
+    },
+    "ios_agent_subagent_info_model" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Model"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "模型"
+          }
+        }
+      }
+    },
+    "ios_agent_subagent_info_started" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Started"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开始时间"
+          }
+        }
+      }
+    },
+    "ios_agent_subagent_info_steps" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Steps"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "步数"
+          }
+        }
+      }
+    },
+    "ios_agent_subagent_info_type" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Type"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "类型"
+          }
+        }
+      }
+    },
+    "ios_agent_subagent_row_hint_a11y" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens sub-agent details"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开子代理详情"
+          }
+        }
+      }
+    },
+    "ios_agent_subagent_status_ceiling" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ceiling"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "达到上限"
+          }
+        }
+      }
+    },
+    "ios_agent_subagent_status_done" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已完成"
+          }
+        }
+      }
+    },
+    "ios_agent_subagent_status_ended" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ended"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已结束"
+          }
+        }
+      }
+    },
+    "ios_agent_subagent_status_failed" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Failed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "失败"
+          }
+        }
+      }
+    },
+    "ios_agent_subagent_status_running" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Running"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运行中"
+          }
+        }
+      }
+    },
+    "ios_agent_subagent_status_stopped" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stopped"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已停止"
+          }
+        }
+      }
+    },
+    "ios_agent_subagent_steps_count" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$d step"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$d steps"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$d 步"
+          }
+        }
+      }
+    },
+    "ios_agent_subagent_stop_a11y" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止 %1$@"
+          }
+        }
+      }
+    },
+    "ios_agent_subagent_stop_hint_a11y" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stops this running sub-agent right away"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "立即停止这个运行中的子代理"
+          }
+        }
+      }
+    },
+    "ios_agent_subagent_stopping" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stopping…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在停止…"
+          }
+        }
+      }
+    },
+    "ios_agent_subagent_toast_failed" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t stop sub-agent. Try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法停止子代理，请重试。"
+          }
+        }
+      }
+    },
+    "ios_agent_subagent_toast_not_running" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sub-agent already finished"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个子代理已经结束"
+          }
+        }
+      }
+    },
+    "ios_agent_subagent_toast_stopped" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stopped sub-agent"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已停止子代理"
+          }
+        }
+      }
+    },
+    "ios_agent_subagent_toast_unsupported" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stopping sub-agents isn’t supported on this version."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前版本不支持中止子代理。"
+          }
+        }
+      }
+    },
+    "ios_agent_subagent_toast_upgrade" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update Raft on %1$@ to stop sub-agents."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请更新 %1$@ 上的 Raft，才能中止子代理。"
+          }
+        }
+      }
+    },
+    "ios_agent_subagent_untitled" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Untitled"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未命名"
+          }
+        }
+      }
+    },
+    "ios_agent_subagents_empty" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No recent sub-agents"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "近期没有子代理记录"
+          }
+        }
+      }
+    },
+    "ios_agent_subagents_group_ended" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ended"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已结束"
+          }
+        }
+      }
+    },
+    "ios_agent_subagents_group_running" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Running"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运行中"
+          }
+        }
+      }
+    },
+    "ios_agent_subagents_scope_note" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Includes sub-agents from recently loaded activity only."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅包含近期已加载活动中的子代理。"
+          }
+        }
+      }
+    },
     "ios_agent_time_hours" : {
       "comment" : "gen-strings: Raft/UI/Agents/AgentComponents.swift:134",
       "extractionState" : "manual",
@@ -7405,6 +12787,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$d 分钟"
+          }
+        }
+      }
+    },
+    "ios_agent_toast_archived" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archived %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已归档 %1$@"
+          }
+        }
+      }
+    },
+    "ios_agent_toast_full_resetting" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resetting %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在完整重置 %1$@"
           }
         }
       }
@@ -7445,6 +12863,24 @@
         }
       }
     },
+    "ios_agent_toast_resetting_session" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resetting %1$@’s session"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在重置 %1$@ 的会话"
+          }
+        }
+      }
+    },
     "ios_agent_toast_restarted_turn" : {
       "comment" : "gen-strings: Raft/Stores/AgentStatus.swift:232",
       "extractionState" : "manual",
@@ -7459,6 +12895,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已重启 %1$@ 以停止这一轮"
+          }
+        }
+      }
+    },
+    "ios_agent_toast_restarting" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restarting %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在重启 %1$@"
           }
         }
       }
@@ -7571,6 +13025,24 @@
         }
       }
     },
+    "ios_agent_trace_id" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reference: %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "追踪号：%1$@"
+          }
+        }
+      }
+    },
     "ios_agent_usage_none_today" : {
       "comment" : "gen-strings: Raft/UI/Agents/AgentDetailView.swift:628",
       "extractionState" : "manual",
@@ -7655,6 +13127,396 @@
         }
       }
     },
+    "ios_agent_workspace_dir_section" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Workspace folder"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作区目录"
+          }
+        }
+      }
+    },
+    "ios_agent_workspace_empty" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No files in workspace"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作区里还没有文件"
+          }
+        }
+      }
+    },
+    "ios_agent_workspace_err_archived_unavailable" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This archived Agent’s workspace is no longer available."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个已归档 Agent 的工作区已不可用。"
+          }
+        }
+      }
+    },
+    "ios_agent_workspace_err_offline" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ is offline. Workspace files show up when it’s back online."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 已离线，恢复在线后即可查看工作区文件。"
+          }
+        }
+      }
+    },
+    "ios_agent_workspace_err_revoked" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Access to %1$@ was revoked."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对 %1$@ 的访问权限已被撤销。"
+          }
+        }
+      }
+    },
+    "ios_agent_workspace_err_unassigned" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Agent isn’t assigned to a computer."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个 Agent 未绑定电脑。"
+          }
+        }
+      }
+    },
+    "ios_agent_workspace_file_failed" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t open file."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法打开文件。"
+          }
+        }
+      }
+    },
+    "ios_agent_workspace_folder_empty" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This folder is empty"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个文件夹是空的"
+          }
+        }
+      }
+    },
+    "ios_agent_workspace_folder_failed" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t open folder."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法打开文件夹。"
+          }
+        }
+      }
+    },
+    "ios_agent_workspace_footer_generic" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Workspace files are read-only here."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作区文件当前仅支持只读预览。"
+          }
+        }
+      }
+    },
+    "ios_agent_workspace_footer_named" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Files are on %1$@ and can only be viewed here."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作区文件来自 %1$@，当前仅支持只读预览。"
+          }
+        }
+      }
+    },
+    "ios_agent_workspace_item_count" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$d item"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$d items"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$d 项"
+          }
+        }
+      }
+    },
+    "ios_agent_workspace_load_failed" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load workspace."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法加载工作区。"
+          }
+        }
+      }
+    },
+    "ios_agent_workspace_no_preview" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preview isn’t available for this file."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂不支持预览此文件。"
+          }
+        }
+      }
+    },
+    "ios_agent_workspace_readonly_badge" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read-only"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只读"
+          }
+        }
+      }
+    },
+    "ios_agent_ws_copy_path_a11y" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy workspace path"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制工作区路径"
+          }
+        }
+      }
+    },
+    "ios_agent_ws_copy_path_hint_a11y" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copies path to clipboard"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制路径到剪贴板"
+          }
+        }
+      }
+    },
+    "ios_agent_ws_folder_hint_a11y" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expands or collapses folder"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "展开或收起文件夹"
+          }
+        }
+      }
+    },
+    "ios_agent_ws_memory_a11y" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Memory file"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "记忆文件"
+          }
+        }
+      }
+    },
+    "ios_agent_ws_refresh_a11y" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refresh workspace"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刷新工作区"
+          }
+        }
+      }
+    },
+    "ios_agent_ws_refresh_hint_a11y" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reloads the workspace folder"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新加载工作区目录"
+          }
+        }
+      }
+    },
     "ios_agents_action_start" : {
       "comment" : "gen-strings: Raft/UI/Agents/AgentsView.swift:291, Raft/UI/Agents/AgentsView.swift:313",
       "extractionState" : "manual",
@@ -7673,6 +13535,24 @@
         }
       }
     },
+    "ios_agents_computer_external_cloud" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "External & cloud"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "外部与云端"
+          }
+        }
+      }
+    },
     "ios_agents_computer_offline" : {
       "comment" : "gen-strings: Raft/UI/Agents/AgentComponents.swift:24, Raft/UI/Agents/AgentsView.swift:381",
       "extractionState" : "manual",
@@ -7687,6 +13567,96 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "电脑离线"
+          }
+        }
+      }
+    },
+    "ios_agents_computer_unknown" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unknown computer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未知电脑"
+          }
+        }
+      }
+    },
+    "ios_agents_creator_agent_badge" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent"
+          }
+        }
+      }
+    },
+    "ios_agents_creator_unknown" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unknown creator"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未知创建者"
+          }
+        }
+      }
+    },
+    "ios_agents_creator_you" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ (you)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@（我）"
+          }
+        }
+      }
+    },
+    "ios_agents_creator_you_short" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Created by you"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "我创建的"
           }
         }
       }
@@ -7789,6 +13759,132 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@，%2$d 个 Agent"
+          }
+        }
+      }
+    },
+    "ios_agents_group_button_a11y" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Group Agents"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 分组方式"
+          }
+        }
+      }
+    },
+    "ios_agents_group_button_hint_a11y" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changes how the list is grouped"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "切换列表分组方式"
+          }
+        }
+      }
+    },
+    "ios_agents_group_by_computer" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Computer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按电脑"
+          }
+        }
+      }
+    },
+    "ios_agents_group_by_creator" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Creator"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按创建者"
+          }
+        }
+      }
+    },
+    "ios_agents_group_by_status" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Status"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按状态"
+          }
+        }
+      }
+    },
+    "ios_agents_group_menu_title" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Group by"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分组方式"
+          }
+        }
+      }
+    },
+    "ios_agents_group_none" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "None (A–Z)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不分组（A–Z）"
           }
         }
       }
@@ -7920,37 +14016,37 @@
       }
     },
     "ios_agents_web_footer" : {
-      "comment" : "gen-strings: Raft/UI/Agents/AgentsView.swift:149",
+      "comment" : "agent-advanced-copy.md",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Create agents and change their settings on the web."
+            "value" : "Create Agents and manage more settings on the web."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请在网页版创建和设置 Agent。"
+            "value" : "请在网页上创建 Agent 或管理更多设置。"
           }
         }
       }
     },
     "ios_agents_web_footer_can_create" : {
-      "comment" : "gen-strings: Raft/UI/Agents/AgentsView.swift:148",
+      "comment" : "agent-advanced-copy.md",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Change Agent settings on the web."
+            "value" : "Manage more Agent settings on the web."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请在网页上修改 Agent 设置。"
+            "value" : "更多 Agent 设置可在网页上管理。"
           }
         }
       }
@@ -16583,6 +22679,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "外观"
+          }
+        }
+      }
+    },
+    "ios_settings_archived_agents" : {
+      "comment" : "agent-advanced-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archived Agents"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已归档 Agent"
           }
         }
       }

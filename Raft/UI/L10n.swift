@@ -5,8 +5,33 @@ import Foundation
 /// as `fallback` until translations land. `Localizable.xcstrings` is generated from these calls by
 /// `scripts/gen-strings.py`.
 enum L10n {
+    #if DEBUG
+    static let previewLocaleIdentifier: String? = {
+        guard let lang = ProcessInfo.processInfo.environment["RAFT_PREVIEW_LANG"],
+              !lang.isEmpty else { return nil }
+        return lang
+    }()
+
+    private static let previewBundle: Bundle? = {
+        guard let lang = previewLocaleIdentifier,
+              let path = Bundle.main.path(forResource: lang, ofType: "lproj") else {
+            return nil
+        }
+        return Bundle(path: path)
+    }()
+
+    private static var activeBundle: Bundle { previewBundle ?? .main }
+    private static var activeLocale: Locale {
+        if let lang = previewLocaleIdentifier { return Locale(identifier: lang) }
+        return .current
+    }
+    #else
+    private static var activeBundle: Bundle { .main }
+    private static var activeLocale: Locale { .current }
+    #endif
+
     static func t(_ key: String, _ fallback: String? = nil) -> String {
-        NSLocalizedString(key, tableName: nil, bundle: .main, value: fallback ?? key, comment: "")
+        NSLocalizedString(key, tableName: nil, bundle: activeBundle, value: fallback ?? key, comment: "")
     }
 
     /// "XIN (you)"; the zh-Hans suffix ("（你）") brings its own full-width spacing.
@@ -23,6 +48,6 @@ enum L10n {
     }
 
     static func f(_ key: String, _ fallback: String? = nil, _ args: CVarArg...) -> String {
-        String(format: t(key, fallback), locale: .current, arguments: args)
+        String(format: t(key, fallback), locale: activeLocale, arguments: args)
     }
 }

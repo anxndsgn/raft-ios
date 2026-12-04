@@ -44,6 +44,8 @@ final class Workspace {
     let taskStore: TaskStore
     /// The Agents page and agent pages (§16).
     let agents: AgentsStore
+    /// Extended Agent management & observation store (§24 Batch 1).
+    let agentAdvanced: AgentAdvancedStore
     /// The Computers page and computer detail pages (§22).
     let computers: ComputersStore
     /// Artifacts feature flags, batch summary cache, image cache, and Home dashboard (§17).
@@ -127,6 +129,14 @@ final class Workspace {
             channelList: channelList
         )
         agents = AgentsStore(api: api, serverId: serverId, currentUserId: currentUserId, preferences: preferences)
+        agentAdvanced = AgentAdvancedStore(
+            api: api,
+            agentsStore: agents,
+            serverId: serverId,
+            accountId: resolvedAccountId,
+            currentUserId: currentUserId,
+            preferences: preferences
+        )
         computers = ComputersStore(api: api, serverId: serverId, currentUserId: currentUserId, preferences: preferences)
         artifactFlags = ArtifactFeatureFlagStore(api: api, accountId: resolvedAccountId, serverId: serverId)
         artifactSummaries = ArtifactSummaryStore(api: api, serverId: serverId, flags: artifactFlags)
@@ -606,6 +616,7 @@ final class Workspace {
             }
             directory.handle(name: name, payload: payload, isSubscribed: isSubscribed)
             agents.handle(name: name, payload: payload, isSubscribed: isSubscribed)
+            agentAdvanced.handle(name: name, payload: payload)
             computers.handle(name: name, payload: payload)
             dispatchDMActivityEvent(name: name, payload: payload)
         default:
@@ -745,6 +756,7 @@ final class Workspace {
         await taskStore.refreshLoaded()
         await directory.load()
         if agents.phase == .loaded { await agents.load() }
+        if agentAdvanced.archivedAgents != .idle { await agentAdvanced.loadArchivedAgents(force: true) }
         if computers.phase == .loaded { await computers.load() }
     }
 }

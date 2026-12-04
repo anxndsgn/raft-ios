@@ -102,6 +102,10 @@ private struct Fixtures {
         let workspace = Workspace(serverId: "s-design", currentUserId: Self.me.id, api: model.core.api, preferences: model.preferences, realtime: nil)
         model.installPreview(workspace: workspace)
         workspace.directory.debugSeed(agents: Self.agents, members: decode([ServerMember].self, Self.members))
+        if screen.hasPrefix("adv-") {
+            AgentAdvancedPreviewGallery.install(screen, on: model, workspace: workspace)
+            return
+        }
         workspace.homeExtras.debugSeed(
             pinned: decode([SidebarOrder.PinnedRef].self, [["kind": "channel", "id": "c-announce"], ["kind": "channel", "id": "c-now"]]),
             level: .all,

@@ -3,26 +3,67 @@ import UIKit
 
 // MARK: 51 Agent detail (§16.4)
 
-/// One agent: hero (avatar, name, status chip, handle, description), actions (Message,
-/// Interrupt, Stop / Start), info card, activity and reminders.
+/// One agent: Scheme A native drill-down root page (§24.2).
+/// Hero → Actions → Pending Approvals Banner (conditional) → Activity & Management Card (conditional)
+/// → Info & Usage Card → Skills → Reminders (or Archived read-only state).
 struct AgentDetailView: View {
     let agentId: String
+
+    private enum ActiveSheet: Identifiable {
+        case editName
+        case editDescription
+        case editRole
+        case editAvatar
+        case editRuntime
+        case archive
+
+        var id: Int { hashValue }
+    }
 
     @Environment(AppModel.self) private var model
     @Environment(Workspace.self) private var workspace
     @State private var request: AgentControlRequest?
+    @State private var resetRequest: AgentResetRequest?
+    @State private var activeSheet: ActiveSheet?
     @State private var webURL: URL?
     @State private var showsTitle = false
     @State private var width: CGFloat = 390
+    #if DEBUG
+    @State private var previewSheetOpened = false
+    #endif
 
     private var store: AgentsStore { workspace.agents }
-    private var agent: AgentProfile? { store.agent(agentId) }
+    private var advStore: AgentAdvancedStore { workspace.agentAdvanced }
+
+    private var agent: AgentProfile? {
+        store.agent(agentId) ?? advStore.archivedFallbackProfile(for: agentId)
+    }
+
+    private var isArchived: Bool {
+        if let agent, agent.isDeleted { return true }
+        return advStore.archivedSummary(for: agentId) != nil || advStore.archiveDetails[agentId]?.value != nil
+    }
+
+    private func advPermissions(for agent: AgentProfile) -> AgentAdvancedPermissions {
+        AgentAdvancedPermissions.resolve(
+            agent: agent,
+            role: store.serverRole,
+            currentUserId: workspace.currentUserId
+        )
+    }
+
+    private var isRemoteProfileOnly: Bool {
+        guard let agent else { return false }
+        return !store.permissions(for: agent).showsProfile
+    }
 
     var body: some View {
         Group {
-            if let agent, !agent.isDeleted {
+            if let agent, isArchived {
+                archivedPage(agent)
+            } else if let agent, !agent.isDeleted {
                 page(agent)
-            } else if store.missing.contains(agentId) || agent?.isDeleted == true {
+            } else if store.missing.contains(agentId) {
                 removed
             } else {
                 ProgressView()
@@ -43,61 +84,264 @@ struct AgentDetailView: View {
                     .animation(.easeOut(duration: 0.15), value: showsTitle)
                     .accessibilityAddTraits(.isHeader)
             }
-            if let agent, !agent.isDeleted {
+            if let agent, !isArchived, !agent.isDeleted {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button {
-                            webURL = model.agentWebURL(agentId)
-                        } label: {
-                            Label(L10n.t("ios_agents_manage_web", "Manage on the web"), systemImage: "arrow.up.right.square")
-                        }
-                        Button {
-                            UIPasteboard.general.string = agent.handle
-                            model.showToast(.success(L10n.t("common_copied", "Copied")))
-                        } label: {
-                            Label(L10n.t("ios_agent_copy_handle", "Copy handle"), systemImage: "at")
-                        }
-                    } label: {
-                        Label(L10n.t("ios_task_more", "More options"), systemImage: "ellipsis")
-                    }
-                    .accessibilityIdentifier("agent-more")
+                    moreMenu(agent)
                 }
             }
         }
         .task {
             if store.phase != .loaded { await store.load() }
-            await store.loadDetail(agentId)
+            if isArchived {
+                await advStore.loadArchiveDetail(agentId)
+            } else {
+                await store.loadDetail(agentId)
+                if let resolved = agent {
+                    let perms = advPermissions(for: resolved)
+                    await advStore.loadDetailSupplementary(
+                        agentId: agentId,
+                        isArchived: false,
+                        isRemoteProfileOnly: isRemoteProfileOnly,
+                        hasPrivateAccess: perms.canViewPrivateSurfaces && !store.isPrivate(agentId)
+                    )
+                }
+            }
+            #if DEBUG
+            if !previewSheetOpened {
+                switch PreviewGallery.screen {
+                case "adv-edit-desc":
+                    previewSheetOpened = true
+                    activeSheet = .editDescription
+                case "adv-edit-avatar":
+                    previewSheetOpened = true
+                    activeSheet = .editAvatar
+                case "adv-edit-runtime":
+                    previewSheetOpened = true
+                    activeSheet = .editRuntime
+                case "adv-archive":
+                    previewSheetOpened = true
+                    activeSheet = .archive
+                default:
+                    break
+                }
+            }
+            #endif
         }
-        .subscribesAgentActivity(workspace, [agentId])
+        .subscribesAgentActivity(workspace, isArchived ? [] : [agentId])
         .agentControlConfirmations($request)
+        .agentResetConfirmations($resetRequest)
         .safariSheet($webURL)
+        .sheet(item: $activeSheet) { sheet in
+            if let agent {
+                switch sheet {
+                case .editName:
+                    EditAgentNameSheet(agent: agent)
+                case .editDescription:
+                    EditAgentDescriptionSheet(agent: agent)
+                case .editRole:
+                    AgentServerRoleSheet(agent: agent)
+                case .editAvatar:
+                    EditAgentAvatarSheet(agent: agent)
+                case .editRuntime:
+                    EditAgentRuntimeSheet(agent: agent)
+                case .archive:
+                    ArchiveAgentSheet(agent: agent) {
+                        Task { await advStore.loadArchiveDetail(agent.id, force: true) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func moreMenu(_ agent: AgentProfile) -> some View {
+        let perms = advPermissions(for: agent)
+        let readOnly = workspace.preferences.readOnly
+        let canEditAny = !readOnly && !isRemoteProfileOnly && (perms.canEditProfile || perms.canEditRuntime)
+        let canResetAny = !readOnly && !isRemoteProfileOnly && !agent.isExternal && (perms.canRestartOrResetSession || perms.canFullReset)
+
+        return Menu {
+            // Section 1: Edit
+            if canEditAny {
+                Section {
+                    if perms.canEditRuntime {
+                        Button {
+                            activeSheet = .editRuntime
+                        } label: {
+                            Label(L10n.t("ios_agent_edit_runtime_title", "Runtime config"), systemImage: "slider.horizontal.3")
+                        }
+                    }
+                    if perms.canEditProfile {
+                        Button {
+                            activeSheet = .editName
+                        } label: {
+                            Label(L10n.t("ios_agent_edit_name_title", "Edit name"), systemImage: "pencil")
+                        }
+                        Button {
+                            activeSheet = .editDescription
+                        } label: {
+                            Label(L10n.t("ios_agent_edit_desc_title", "Edit description"), systemImage: "text.alignleft")
+                        }
+                        Button {
+                            activeSheet = .editAvatar
+                        } label: {
+                            Label(L10n.t("ios_agent_edit_avatar_title", "Edit avatar"), systemImage: "face.smiling")
+                        }
+                    }
+                }
+            }
+
+            // Section 2: Runtime control
+            if canResetAny {
+                Section {
+                    if perms.canRestartOrResetSession {
+                        Button {
+                            resetRequest = AgentResetRequest(
+                                mode: .restart,
+                                agentId: agent.id,
+                                agentName: agent.visibleName,
+                                computerName: store.computerName(for: agent)
+                            )
+                        } label: {
+                            Label(L10n.t("ios_agent_action_restart", "Restart"), systemImage: "arrow.clockwise")
+                        }
+                        Button {
+                            resetRequest = AgentResetRequest(
+                                mode: .session,
+                                agentId: agent.id,
+                                agentName: agent.visibleName,
+                                computerName: store.computerName(for: agent)
+                            )
+                        } label: {
+                            Label(L10n.t("ios_agent_action_reset_session", "Reset session"), systemImage: "arrow.counterclockwise")
+                        }
+                    }
+                    if perms.canFullReset {
+                        Button(role: .destructive) {
+                            resetRequest = AgentResetRequest(
+                                mode: .full,
+                                agentId: agent.id,
+                                agentName: agent.visibleName,
+                                computerName: store.computerName(for: agent)
+                            )
+                        } label: {
+                            Label(L10n.t("ios_agent_action_full_reset", "Full reset"), systemImage: "trash.slash")
+                        }
+                    }
+                }
+            }
+
+            // Section 3: General
+            Section {
+                Button {
+                    UIPasteboard.general.string = agent.handle
+                    model.showToast(.success(L10n.t("common_copied", "Copied")))
+                } label: {
+                    Label(L10n.t("ios_agent_copy_handle", "Copy handle"), systemImage: "at")
+                }
+                if !isRemoteProfileOnly {
+                    Button {
+                        webURL = model.agentWebURL(agentId)
+                    } label: {
+                        Label(L10n.t("ios_agents_manage_web", "Manage on the web"), systemImage: "arrow.up.right.square")
+                    }
+                }
+            }
+
+            // Section 4: Archive
+            if !readOnly && !isRemoteProfileOnly && perms.canArchive {
+                Section {
+                    Button(role: .destructive) {
+                        activeSheet = .archive
+                    } label: {
+                        Label(L10n.t("ios_agent_action_archive", "Archive Agent"), systemImage: "archivebox")
+                    }
+                }
+            }
+        } label: {
+            Label(L10n.t("ios_task_more", "More options"), systemImage: "ellipsis")
+        }
+        .accessibilityIdentifier("agent-more")
     }
 
     private func page(_ agent: AgentProfile) -> some View {
-        TimelineView(.periodic(from: .now, by: 60)) { context in
+        let perms = advPermissions(for: agent)
+        let readOnly = workspace.preferences.readOnly
+        let hasPrivate = perms.canViewPrivateSurfaces && !store.isPrivate(agent.id) && !isRemoteProfileOnly
+        let appSummary = advStore.appAccessSummary(for: agent.id)
+        let pendingCount = appSummary?.pendingCount ?? 0
+
+        return TimelineView(.periodic(from: .now, by: 60)) { context in
             ScrollView {
                 VStack(spacing: 0) {
-                    AgentHero(agent: agent, state: store.state(of: agent), now: context.date, narrow: width < 340)
+                    AgentHero(
+                        agent: agent,
+                        state: store.state(of: agent),
+                        now: context.date,
+                        narrow: width < 340,
+                        isResetting: advStore.resetInFlight[agent.id] != nil,
+                        canEditProfile: perms.canEditProfile && !readOnly && !isRemoteProfileOnly,
+                        onEditAvatar: { activeSheet = .editAvatar },
+                        onEditName: { activeSheet = .editName },
+                        onEditDescription: { activeSheet = .editDescription }
+                    )
+
                     AgentActions(agent: agent, width: width, request: $request)
                         .padding(.top, 20)
                         .padding(.horizontal, 16)
-                    AgentInfoCard(agent: agent, now: context.date)
-                        .padding(.top, 20)
-                    if store.isPrivate(agentId) {
-                        Text(verbatim: L10n.f("ios_agent_activity_permission_note", "Only admins and %1$@’s creator can see its activity, usage, and reminders.", agent.visibleName))
-                            .raftFont(.footnote)
-                            .foregroundStyle(Color.raftTextSecondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 30)
-                            .padding(.top, 8)
-                            .accessibilityIdentifier("agent-private-note")
-                    } else {
-                        AgentActivitySection(agent: agent, now: context.date)
-                            .padding(.top, 20)
-                        AgentRemindersSection(agent: agent, now: context.date)
+
+                    if hasPrivate && pendingCount > 0 {
+                        PendingAppAccessBanner(
+                            count: pendingCount,
+                            firstPendingAppName: appSummary?.firstPendingAppName
+                        ) {
+                            model.push(.agentAppAccess(agent.id))
+                        }
+                        .padding(.top, 16)
+                    }
+
+                    if hasPrivate {
+                        AgentManagementCard(agent: agent, now: context.date)
+                            .padding(.top, 18)
+                    }
+
+                    VStack(spacing: 0) {
+                        AgentSectionHeader(
+                            title: hasPrivate
+                                ? L10n.t("ios_agent_section_config_usage", "Config & usage")
+                                : L10n.t("ios_agent_section_basic_info", "Basic info")
+                        )
+                        AgentInfoCard(
+                            agent: agent,
+                            now: context.date,
+                            canEditRuntime: perms.canEditRuntime && !readOnly && !isRemoteProfileOnly,
+                            canEditServerRole: perms.canEditServerRole && !readOnly && !isRemoteProfileOnly,
+                            isArchived: false,
+                            onEditRuntime: { activeSheet = .editRuntime },
+                            onEditServerRole: { activeSheet = .editRole }
+                        )
+                    }
+                    .padding(.top, 18)
+
+                    if !isRemoteProfileOnly {
+                        AgentSkillsSection(agent: agent)
+                    }
+
+                    if !isRemoteProfileOnly {
+                        if !hasPrivate {
+                            Text(verbatim: L10n.f("ios_agent_activity_permission_note", "Only admins and %1$@’s creator can see its activity, usage, workspace, and permissions.", agent.visibleName))
+                                .raftFont(.footnote)
+                                .foregroundStyle(Color.raftTextSecondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 30)
+                                .padding(.top, 12)
+                                .accessibilityIdentifier("agent-private-note")
+                        } else {
+                            AgentRemindersSection(agent: agent, now: context.date)
+                                .padding(.top, 20)
+                        }
                     }
                 }
-                .padding(.bottom, 40)
+                .padding(.bottom, 44)
             }
             .scrollContentBackground(.hidden)
             .onScrollGeometryChange(for: Bool.self) { geometry in
@@ -109,9 +353,101 @@ struct AgentDetailView: View {
             .refreshable {
                 await store.refreshMachines()
                 await store.loadDetail(agentId)
+                await advStore.loadDetailSupplementary(
+                    agentId: agentId,
+                    isArchived: false,
+                    isRemoteProfileOnly: isRemoteProfileOnly,
+                    hasPrivateAccess: hasPrivate
+                )
             }
         }
         .accessibilityIdentifier("agent-detail")
+    }
+
+    private func archivedPage(_ agent: AgentProfile) -> some View {
+        let detail = advStore.archiveDetails[agent.id]?.value
+        let summary = advStore.archivedSummary(for: agent.id)
+        let workspaceState = detail?.workspaceState ?? summary?.workspaceState ?? .unknown
+        let computerName = detail?.machineName ?? summary?.machineName ?? store.computerName(for: agent)
+
+        return TimelineView(.periodic(from: .now, by: 60)) { context in
+            ScrollView {
+                VStack(spacing: 0) {
+                    // Archived Hero: desaturated avatar, stone Archived chip, no actions
+                    VStack(spacing: 0) {
+                        ArchivedAgentAvatar(avatarUrl: agent.avatarUrl, pixelKey: agent.pixelKey, side: 72, radius: 8, hero: true)
+                            .hardShadow(3)
+                            .padding(.top, 9)
+                        Text(verbatim: agent.visibleName)
+                            .raftFont(.grotesk(RaftFont.bold, 24, relativeTo: .title2))
+                            .tracking(-0.24)
+                            .foregroundStyle(Color.raftTextPrimary)
+                            .lineLimit(1)
+                            .padding(.horizontal, width < 340 ? 24 : 72)
+                            .padding(.top, 14)
+                            .accessibilityAddTraits(.isHeader)
+                        Text(verbatim: L10n.t("ios_agent_archived_badge", "Archived"))
+                            .raftFont(.grotesk(RaftFont.semibold, 13, relativeTo: .footnote))
+                            .foregroundStyle(Color.raftTextSecondary)
+                            .padding(.horizontal, 10)
+                            .frame(minHeight: 26)
+                            .background(Color.raftFill, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .padding(.top, 6)
+                            .accessibilityIdentifier("agent-archived-badge")
+                        Text(verbatim: [agent.handle, agent.runtimeLabel].compactMap { $0 }.joined(separator: " · "))
+                            .raftFont(.monoCaption)
+                            .foregroundStyle(Color.raftTextTertiary)
+                            .lineLimit(1)
+                            .padding(.top, 6)
+                            .padding(.horizontal, 24)
+                    }
+                    .frame(maxWidth: .infinity)
+
+                    ArchivedAgentStatusCard(agent: agent, detail: detail)
+                        .padding(.top, 20)
+
+                    if workspaceState == .onComputer {
+                        RaftGroupCard {
+                            AgentDrillDownRow(
+                                systemImage: "folder",
+                                title: L10n.t("ios_agent_entry_workspace", "Workspace"),
+                                summary: {
+                                    let comp = computerName ?? L10n.t("ios_agent_info_computer", "Computer")
+                                    return "\(comp) · \(L10n.t("ios_agent_workspace_readonly_badge", "Read-only"))"
+                                }()
+                            ) {
+                                model.push(.agentWorkspace(agent.id))
+                            }
+                            .accessibilityIdentifier("archived-detail-workspace-entry")
+                        }
+                        .padding(.top, 16)
+                    }
+
+                    AgentInfoCard(
+                        agent: agent,
+                        now: context.date,
+                        canEditRuntime: false,
+                        canEditServerRole: false,
+                        isArchived: true,
+                        onEditRuntime: {},
+                        onEditServerRole: {}
+                    )
+                    .padding(.top, 16)
+                }
+                .padding(.bottom, 44)
+            }
+            .scrollContentBackground(.hidden)
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.contentOffset.y + geometry.contentInsets.top > 150
+            } action: { _, past in
+                showsTitle = past
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .refreshable {
+                await advStore.loadArchiveDetail(agent.id, force: true)
+            }
+        }
+        .accessibilityIdentifier("agent-archived-detail")
     }
 
     private var removed: some View {
@@ -132,36 +468,129 @@ private struct AgentHero: View {
     let state: AgentState
     let now: Date
     let narrow: Bool
+    let isResetting: Bool
+    let canEditProfile: Bool
+    let onEditAvatar: () -> Void
+    let onEditName: () -> Void
+    let onEditDescription: () -> Void
     @Environment(Workspace.self) private var workspace
 
     private var store: AgentsStore { workspace.agents }
 
     var body: some View {
         VStack(spacing: 0) {
-            AgentAvatar(agent: agent, state: state, side: 72, radius: 8, light: 15, lightOffset: 5, ringWidth: 2, ring: .raftCanvasWarm, hero: true)
-                .padding(.top, 9)
-            Text(verbatim: agent.visibleName)
-                .raftFont(.grotesk(RaftFont.bold, 24, relativeTo: .title2))
-                .tracking(-0.24)
-                .foregroundStyle(Color.raftTextPrimary)
-                .lineLimit(1)
-                .padding(.horizontal, narrow ? 24 : 72)
-                .padding(.top, 14)
-                .accessibilityAddTraits(.isHeader)
-            AgentStatusChip(state: state, external: agent.isExternal, text: chipText)
-                .padding(.top, 6)
-                .padding(.horizontal, 16)
+            Group {
+                if canEditProfile {
+                    Button(action: onEditAvatar) {
+                        AgentAvatar(agent: agent, state: state, side: 72, radius: 8, light: 15, lightOffset: 5, ringWidth: 2, ring: .raftCanvasWarm, hero: true)
+                            .overlay(alignment: .topTrailing) {
+                                ZStack {
+                                    Circle()
+                                        .fill(Color.raftCard)
+                                        .overlay(Circle().strokeBorder(Color.raftInk, lineWidth: 1.25))
+                                    Image(systemName: "pencil")
+                                        .font(.system(size: 10, weight: .bold))
+                                        .foregroundStyle(Color.raftTextPrimary)
+                                }
+                                .frame(width: 22, height: 22)
+                                .offset(x: 6, y: -6)
+                            }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text(verbatim: L10n.t("ios_agent_edit_avatar_title", "Edit avatar")))
+                    .accessibilityIdentifier("agent-hero-edit-avatar")
+                } else {
+                    AgentAvatar(agent: agent, state: state, side: 72, radius: 8, light: 15, lightOffset: 5, ringWidth: 2, ring: .raftCanvasWarm, hero: true)
+                }
+            }
+            .padding(.top, 9)
+
+            Group {
+                if canEditProfile {
+                    Button(action: onEditName) {
+                        HStack(spacing: 6) {
+                            Text(verbatim: agent.visibleName)
+                                .raftFont(.grotesk(RaftFont.bold, 24, relativeTo: .title2))
+                                .tracking(-0.24)
+                                .foregroundStyle(Color.raftTextPrimary)
+                                .lineLimit(1)
+                            Image(systemName: "pencil")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Color.raftTextTertiary)
+                        }
+                        .frame(minHeight: 36)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint(Text(verbatim: L10n.t("ios_agent_edit_name_title", "Edit name")))
+                    .accessibilityIdentifier("agent-hero-edit-name")
+                } else {
+                    Text(verbatim: agent.visibleName)
+                        .raftFont(.grotesk(RaftFont.bold, 24, relativeTo: .title2))
+                        .tracking(-0.24)
+                        .foregroundStyle(Color.raftTextPrimary)
+                        .lineLimit(1)
+                }
+            }
+            .padding(.horizontal, narrow ? 24 : 56)
+            .padding(.top, 12)
+            .accessibilityAddTraits(.isHeader)
+
+            HStack(spacing: 6) {
+                if isResetting {
+                    ProgressView().controlSize(.mini)
+                }
+                AgentStatusChip(state: state, external: agent.isExternal, text: chipText)
+            }
+            .padding(.top, 6)
+            .padding(.horizontal, 16)
+
             Text(verbatim: [agent.handle, agent.runtimeLabel].compactMap { $0 }.joined(separator: " · "))
                 .raftFont(.monoCaption)
                 .foregroundStyle(Color.raftTextTertiary)
                 .lineLimit(1)
                 .padding(.top, 6)
                 .padding(.horizontal, 24)
-            if store.permissions(for: agent).showsProfile,
-               let description = agent.description?.trimmingCharacters(in: .whitespacesAndNewlines), !description.isEmpty {
-                AgentDescription(text: description)
+
+            if store.permissions(for: agent).showsProfile {
+                if let description = agent.description?.trimmingCharacters(in: .whitespacesAndNewlines), !description.isEmpty {
+                    VStack(spacing: 4) {
+                        AgentDescription(text: description)
+                        if canEditProfile {
+                            Button(action: onEditDescription) {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "pencil")
+                                        .font(.system(size: 11, weight: .semibold))
+                                    Text(verbatim: L10n.t("ios_agent_edit_desc_title", "Edit description"))
+                                        .raftFont(.grotesk(RaftFont.medium, 12.5, relativeTo: .caption))
+                                }
+                                .foregroundStyle(Color.raftTextTertiary)
+                                .frame(minHeight: 30)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("agent-hero-edit-desc")
+                        }
+                    }
                     .padding(.top, 10)
                     .padding(.horizontal, 32)
+                } else if canEditProfile {
+                    Button(action: onEditDescription) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "plus")
+                                .font(.system(size: 12, weight: .semibold))
+                            Text(verbatim: L10n.t("ios_agent_edit_desc_add", "Add description"))
+                                .raftFont(.grotesk(RaftFont.medium, 14, relativeTo: .subheadline))
+                        }
+                        .foregroundStyle(Color.raftTextTertiary)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 36)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 8)
+                    .accessibilityIdentifier("agent-hero-add-desc")
+                }
             }
         }
         .frame(maxWidth: .infinity)
@@ -170,6 +599,393 @@ private struct AgentHero: View {
     private var chipText: String {
         if state.isBusy { return store.busyDetail(for: agent, at: now) ?? AgentsStore.detailText(agent) }
         return state.label
+    }
+}
+
+// MARK: Scheme A Pending Approvals Banner & Activity/Management Drill-Down Card (§24.2)
+
+private struct PendingAppAccessBanner: View {
+    let count: Int
+    var firstPendingAppName: String? = nil
+    let action: () -> Void
+
+    private var labelText: String {
+        if count == 1, let appName = firstPendingAppName, !appName.isEmpty {
+            return L10n.f("ios_agent_pending_banner_single_named", "%1$@ is waiting for approval", appName)
+        }
+        return L10n.f("ios_agent_pending_banner_count", "%1$d pending app requests", count)
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: "bell.badge.fill")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Color.raftWarning)
+                    .accessibilityHidden(true)
+                Text(verbatim: labelText)
+                    .raftFont(.grotesk(RaftFont.semibold, 14, relativeTo: .subheadline))
+                    .foregroundStyle(Color.raftTextPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 6)
+                HStack(spacing: 3) {
+                    Text(verbatim: L10n.t("ios_agent_pending_banner_action", "Review"))
+                        .raftFont(.grotesk(RaftFont.semibold, 13.5, relativeTo: .footnote))
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .bold))
+                }
+                .foregroundStyle(Color.raftTextPrimary)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
+            .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+            .background(Color.raftHighlight, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Color.raftHighlightStroke, lineWidth: 1)
+            )
+            .padding(.horizontal, 16)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(Text(verbatim: L10n.t("ios_agent_pending_banner_hint_a11y", "Opens App access to review pending requests")))
+        .accessibilityIdentifier("agent-pending-apps-banner")
+    }
+}
+
+private struct AgentManagementCard: View {
+    let agent: AgentProfile
+    let now: Date
+
+    @Environment(AppModel.self) private var model
+    @Environment(Workspace.self) private var workspace
+
+    private var store: AgentsStore { workspace.agents }
+    private var advStore: AgentAdvancedStore { workspace.agentAdvanced }
+
+    private var isActivityLive: Bool {
+        if store.state(of: agent).isBusy { return true }
+        let entries = store.logs[agent.id]?.value ?? []
+        return AgentSubagentLineageBuilder.build(from: entries).runs.contains(where: { $0.status.isRunning })
+    }
+
+    private var activitySummary: String {
+        let entries = store.logs[agent.id]?.value ?? []
+        let runs = AgentSubagentLineageBuilder.build(from: entries).runs
+        let runningSubs = runs.filter { $0.status.isRunning }.count
+        if store.state(of: agent).isBusy || runningSubs > 0 {
+            if runningSubs > 0 {
+                return L10n.f("ios_agent_row_activity_running_subagents", "Running · %1$d sub-agents", runningSubs)
+            }
+            return L10n.t("ios_agent_subagent_status_running", "Running")
+        }
+        if store.state(of: agent) == .computerOffline {
+            return L10n.t("member_label_offline", "Offline")
+        }
+        let stepCount = AgentStep.steps(entries).count
+        if stepCount > 0 {
+            return L10n.f("ios_agent_row_activity_recent_events", "%1$d recent events", stepCount)
+        }
+        return L10n.t("ios_agent_row_activity_none", "No recent activity")
+    }
+
+    private var workspaceSummary: String {
+        guard let comp = store.computerName(for: agent), !comp.isEmpty else {
+            return L10n.t("ios_agent_workspace_readonly_badge", "Read-only")
+        }
+        if store.state(of: agent) == .computerOffline {
+            return L10n.f("ios_agent_row_workspace_offline", "%1$@ · Offline", comp)
+        }
+        return L10n.f("ios_agent_row_workspace_readonly", "%1$@ · Read-only", comp)
+    }
+
+    private var chatsSummaryText: String? {
+        guard let sum = advStore.chatsSummary(for: agent.id) else { return nil }
+        if sum.channelCount == 0 && sum.dmCount == 0 {
+            return L10n.t("ios_agent_row_chats_none", "None")
+        }
+        let ch = L10n.f("ios_agent_row_chats_channels_count", "%1$d channels", sum.channelCount)
+        let dm = L10n.f("ios_agent_row_chats_dms_count", "%1$d DMs", sum.dmCount)
+        return L10n.f("ios_agent_row_chats_pair", "%1$@ · %2$@", ch, dm)
+    }
+
+    private var scopesSummaryText: String? {
+        guard let state = advStore.builtinScopes[agent.id]?.value else { return nil }
+        let mode = state.isCustom
+            ? L10n.t("ios_agent_scopes_mode_custom", "Custom")
+            : L10n.t("ios_agent_scopes_mode_default", "Default")
+        return L10n.f("ios_agent_row_scopes_summary", "%1$@ · %2$d/%3$d", mode, state.enabledCount, 14)
+    }
+
+    private var activityA11yLabel: String {
+        let entries = store.logs[agent.id]?.value ?? []
+        let runningSubs = AgentSubagentLineageBuilder.build(from: entries).runs.filter { $0.status.isRunning }.count
+        if (store.state(of: agent).isBusy || runningSubs > 0), runningSubs > 0 {
+            return L10n.f("ios_agent_entry_activity_running_subagents_a11y", "Activity, running, %1$d sub-agents", runningSubs)
+        }
+        return L10n.f("ios_agent_entry_row_a11y", "%1$@, %2$@", L10n.t("ios_agent_section_activity", "Activity"), activitySummary)
+    }
+
+    private var workspaceA11yLabel: String {
+        guard let comp = store.computerName(for: agent), !comp.isEmpty else {
+            return L10n.f("ios_agent_entry_row_a11y", "%1$@, %2$@", L10n.t("ios_agent_entry_workspace", "Workspace"), workspaceSummary)
+        }
+        if store.state(of: agent) == .computerOffline {
+            return L10n.f("ios_agent_entry_workspace_offline_a11y", "Workspace, %1$@, offline", comp)
+        }
+        return L10n.f("ios_agent_entry_workspace_readonly_a11y", "Workspace, %1$@, read-only", comp)
+    }
+
+    private var chatsA11yLabel: String {
+        let title = L10n.t("ios_agent_entry_chats", "Chats")
+        guard let sum = advStore.chatsSummary(for: agent.id) else { return title }
+        if sum.channelCount == 0 && sum.dmCount == 0 {
+            return L10n.f("ios_agent_entry_row_a11y", "%1$@, %2$@", title, L10n.t("ios_agent_row_chats_none", "None"))
+        }
+        let ch = L10n.f("ios_agent_row_chats_channels_count", "%1$d channels", sum.channelCount)
+        let dm = L10n.f("ios_agent_row_chats_dms_count", "%1$d DMs", sum.dmCount)
+        return L10n.f("ios_agent_entry_chats_a11y", "Chats, %1$@, %2$@", ch, dm)
+    }
+
+    private func appAccessA11yLabel(summary: AgentAppAccessSummary?) -> String {
+        let pendingCount = summary?.pendingCount ?? 0
+        if pendingCount > 0 {
+            return L10n.f("ios_agent_entry_apps_pending_a11y", "App access, %1$d pending requests", pendingCount)
+        }
+        guard let summary else {
+            return L10n.t("ios_agent_entry_app_access", "App access")
+        }
+        if summary.authorizedAppCount > 0 {
+            return L10n.f("ios_agent_entry_apps_authorized_a11y", "App access, %1$d authorized apps", summary.authorizedAppCount)
+        }
+        return L10n.t("ios_agent_entry_apps_none_a11y", "App access, no authorized apps")
+    }
+
+    private var scopesA11yLabel: String {
+        guard let state = advStore.builtinScopes[agent.id]?.value else {
+            return L10n.t("ios_agent_entry_builtin_scopes", "Built-in permissions")
+        }
+        let mode = state.isCustom
+            ? L10n.t("ios_agent_scopes_mode_custom", "Custom")
+            : L10n.t("ios_agent_scopes_mode_default", "Default")
+        return L10n.f("ios_agent_entry_scopes_a11y", "Built-in permissions, %1$@, %2$d of %3$d enabled", mode, state.enabledCount, 14)
+    }
+
+    var body: some View {
+        let appSummary = advStore.appAccessSummary(for: agent.id)
+        let pendingCount = appSummary?.pendingCount ?? 0
+        let authCount = appSummary?.authorizedAppCount ?? 0
+
+        VStack(alignment: .leading, spacing: 0) {
+            Text(verbatim: L10n.t("ios_agent_section_manage", "Activity & management"))
+                .raftFont(.grotesk(RaftFont.bold, 13, relativeTo: .footnote))
+                .foregroundStyle(Color.raftTextTertiary)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 6)
+                .accessibilityAddTraits(.isHeader)
+
+            RaftGroupCard {
+                // 1. Activity
+                AgentDrillDownRow(
+                    systemImage: "waveform.path.ecg",
+                    title: L10n.t("ios_agent_section_activity", "Activity"),
+                    summary: activitySummary,
+                    highlighted: isActivityLive,
+                    liveDot: isActivityLive,
+                    accessibilityLabelOverride: activityA11yLabel,
+                    accessibilityHintText: L10n.t("ios_agent_entry_activity_hint_a11y", "Opens activity log and sub-agents")
+                ) {
+                    model.push(.agentLog(agent.id))
+                }
+                .accessibilityIdentifier("agent-entry-activity")
+
+                // 2. Workspace (hidden for External agents)
+                if !agent.isExternal {
+                    RowDivider(inset: 54)
+                    AgentDrillDownRow(
+                        systemImage: "folder",
+                        title: L10n.t("ios_agent_entry_workspace", "Workspace"),
+                        summary: workspaceSummary,
+                        accessibilityLabelOverride: workspaceA11yLabel,
+                        accessibilityHintText: L10n.t("ios_agent_entry_workspace_hint_a11y", "Opens read-only workspace files")
+                    ) {
+                        model.push(.agentWorkspace(agent.id))
+                    }
+                    .accessibilityIdentifier("agent-entry-workspace")
+                }
+
+                // 3. Chats
+                RowDivider(inset: 54)
+                AgentDrillDownRow(
+                    systemImage: "bubble.left.and.bubble.right",
+                    title: L10n.t("ios_agent_entry_chats", "Chats"),
+                    summary: chatsSummaryText,
+                    accessibilityLabelOverride: chatsA11yLabel,
+                    accessibilityHintText: L10n.t("ios_agent_entry_chats_hint_a11y", "Opens joined channels and Agent DMs")
+                ) {
+                    model.push(.agentChats(agent.id))
+                }
+                .accessibilityIdentifier("agent-entry-chats")
+
+                // 4. App access
+                RowDivider(inset: 54)
+                AgentDrillDownRow(
+                    systemImage: "key",
+                    title: L10n.t("ios_agent_entry_app_access", "App access"),
+                    summary: pendingCount > 0
+                        ? L10n.f("ios_agent_row_apps_pending", "%1$d pending", pendingCount)
+                        : (appSummary != nil
+                            ? (authCount > 0
+                                ? L10n.f("ios_agent_row_apps_authorized", "%1$d authorized", authCount)
+                                : L10n.t("ios_agent_row_apps_none", "None"))
+                            : nil),
+                    badgeCount: pendingCount,
+                    accessibilityLabelOverride: appAccessA11yLabel(summary: appSummary),
+                    accessibilityHintText: L10n.t("ios_agent_entry_apps_hint_a11y", "Opens app authorization requests and logs")
+                ) {
+                    model.push(.agentAppAccess(agent.id))
+                }
+                .accessibilityIdentifier("agent-entry-app-access")
+
+                // 5. Built-in permissions
+                RowDivider(inset: 54)
+                AgentDrillDownRow(
+                    systemImage: "checkmark.shield",
+                    title: L10n.t("ios_agent_entry_builtin_scopes", "Built-in permissions"),
+                    summary: scopesSummaryText,
+                    monoSummary: true,
+                    accessibilityLabelOverride: scopesA11yLabel,
+                    accessibilityHintText: L10n.t("ios_agent_entry_scopes_hint_a11y", "Opens built-in Raft permissions")
+                ) {
+                    model.push(.agentBuiltinScopes(agent.id))
+                }
+                .accessibilityIdentifier("agent-entry-builtin-scopes")
+            }
+        }
+    }
+}
+
+struct AgentDrillDownRow: View {
+    let systemImage: String
+    let title: String
+    var summary: String? = nil
+    var highlighted: Bool = false
+    var liveDot: Bool = false
+    var badgeCount: Int = 0
+    var monoSummary: Bool = false
+    var accessibilityLabelOverride: String? = nil
+    var accessibilityHintText: String? = nil
+    let action: () -> Void
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var isAX: Bool { typeSize.isAccessibilitySize }
+
+    private var a11yLabel: String {
+        if let accessibilityLabelOverride, !accessibilityLabelOverride.isEmpty {
+            return accessibilityLabelOverride
+        }
+        if let summary, !summary.isEmpty {
+            return "\(title), \(summary)"
+        }
+        return title
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .center, spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(highlighted ? Color.raftHighlight : Color.raftFill)
+                        .overlay {
+                            if highlighted {
+                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                    .strokeBorder(Color.raftHighlightStroke, lineWidth: 1)
+                            }
+                        }
+                    Image(systemName: systemImage)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(highlighted ? Color(light: Color.raftInk, dark: Color.raftYellow) : Color.raftTextPrimary)
+                }
+                .frame(width: 28, height: 28)
+                .accessibilityHidden(true)
+
+                if isAX {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(verbatim: title)
+                            .raftFont(.grotesk(RaftFont.semibold, 15.5, relativeTo: .body))
+                            .foregroundStyle(Color.raftTextPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        trailingBadgeOrSummary
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .center, spacing: 8) {
+                            Text(verbatim: title)
+                                .raftFont(.grotesk(RaftFont.semibold, 15.5, relativeTo: .body))
+                                .foregroundStyle(Color.raftTextPrimary)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                            Spacer(minLength: 8)
+                            trailingBadgeOrSummary
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: title)
+                                .raftFont(.grotesk(RaftFont.semibold, 15.5, relativeTo: .body))
+                                .foregroundStyle(Color.raftTextPrimary)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                            trailingBadgeOrSummary
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.raftTextTertiary)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
+            .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RowButtonStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: a11yLabel))
+        .accessibilityHint(Text(verbatim: accessibilityHintText ?? ""))
+        .accessibilityAddTraits(.isButton)
+    }
+
+    @ViewBuilder
+    private var trailingBadgeOrSummary: some View {
+        if badgeCount > 0 {
+            Text(verbatim: "\(badgeCount)")
+                .font(.custom(RaftFont.monoBold, size: 11, relativeTo: .caption2))
+                .foregroundStyle(Color.raftInk)
+                .padding(.horizontal, 6)
+                .frame(minWidth: 19, minHeight: 19)
+                .background(Color.raftYellow, in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.raftInk, lineWidth: 1))
+        } else if let summary, !summary.isEmpty {
+            HStack(spacing: 5) {
+                if liveDot {
+                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                        .fill(Color.raftYellow)
+                        .overlay(RoundedRectangle(cornerRadius: 1.5, style: .continuous).strokeBorder(Color.raftInk, lineWidth: 0.75))
+                        .frame(width: 6, height: 6)
+                }
+                Text(verbatim: summary)
+                    .font(monoSummary ? .custom(RaftFont.mono, size: 12, relativeTo: .caption) : .system(size: 13))
+                    .foregroundStyle(Color.raftTextTertiary)
+                    .lineLimit(isAX ? 2 : 1)
+            }
+        }
     }
 }
 
@@ -530,8 +1346,14 @@ private struct ComputerOfflineCard: View {
 private struct AgentInfoCard: View {
     let agent: AgentProfile
     let now: Date
+    let canEditRuntime: Bool
+    let canEditServerRole: Bool
+    let isArchived: Bool
+    let onEditRuntime: () -> Void
+    let onEditServerRole: () -> Void
     @Environment(Workspace.self) private var workspace
     @Environment(AppModel.self) private var app
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var store: AgentsStore { workspace.agents }
 
@@ -542,21 +1364,45 @@ private struct AgentInfoCard: View {
             computerRow
             if let runtime = agent.runtimeLabel {
                 RowDivider(inset: 14)
-                row(L10n.t("ios_agent_info_runtime", "Runtime")) {
-                    Text(verbatim: runtime)
-                        .raftFont(.grotesk(RaftFont.medium, 15, relativeTo: .subheadline))
-                        .foregroundStyle(Color.raftTextPrimary)
-                        .lineLimit(1)
-                    if let model = agent.model, !model.isEmpty {
-                        Text(verbatim: model)
-                            .raftFont(.monoCaption)
-                            .foregroundStyle(Color.raftTextTertiary)
+                if canEditRuntime {
+                    Button(action: onEditRuntime) {
+                        row(L10n.t("ios_agent_info_runtime", "Runtime"), chevron: true) {
+                            runtimeValue(runtime)
+                        }
+                    }
+                    .buttonStyle(AgentInfoRowPressStyle())
+                    .accessibilityIdentifier("agent-info-runtime")
+                } else {
+                    row(L10n.t("ios_agent_info_runtime", "Runtime")) {
+                        runtimeValue(runtime)
+                    }
+                    .accessibilityIdentifier("agent-info-runtime")
+                }
+            }
+            if !isArchived, let roleLabel = serverRoleDisplay {
+                RowDivider(inset: 14)
+                if canEditServerRole {
+                    Button(action: onEditServerRole) {
+                        row(L10n.t("ios_agent_info_server_role", "Server role"), chevron: true) {
+                            Text(verbatim: roleLabel)
+                                .raftFont(.grotesk(RaftFont.medium, 15, relativeTo: .subheadline))
+                                .foregroundStyle(Color.raftTextPrimary)
+                                .lineLimit(1)
+                        }
+                    }
+                    .buttonStyle(AgentInfoRowPressStyle())
+                    .accessibilityIdentifier("agent-info-role")
+                } else {
+                    row(L10n.t("ios_agent_info_server_role", "Server role")) {
+                        Text(verbatim: roleLabel)
+                            .raftFont(.grotesk(RaftFont.medium, 15, relativeTo: .subheadline))
+                            .foregroundStyle(Color.raftTextPrimary)
                             .lineLimit(1)
                     }
+                    .accessibilityIdentifier("agent-info-role")
                 }
-                .accessibilityIdentifier("agent-info-runtime")
             }
-            if !isPrivate, !agent.isExternal, usage != .unavailable {
+            if !isArchived, !isPrivate, !agent.isExternal, usage != .unavailable {
                 RowDivider(inset: 14)
                 // §19.3.1: the whole row opens the Usage page.
                 Button {
@@ -575,6 +1421,29 @@ private struct AgentInfoCard: View {
                         .accessibilityIdentifier("agent-info-context")
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func runtimeValue(_ runtime: String) -> some View {
+        Text(verbatim: runtime)
+            .raftFont(.grotesk(RaftFont.medium, 15, relativeTo: .subheadline))
+            .foregroundStyle(Color.raftTextPrimary)
+            .lineLimit(1)
+        if let model = agent.model, !model.isEmpty {
+            Text(verbatim: model)
+                .raftFont(.monoCaption)
+                .foregroundStyle(Color.raftTextTertiary)
+                .lineLimit(1)
+        }
+    }
+
+    private var serverRoleDisplay: String? {
+        switch agent.normalizedServerRole {
+        case "admin": return L10n.t("ios_role_admin", "Admin")
+        case "member": return L10n.t("ios_role_member", "Member")
+        case "owner": return L10n.t("ios_role_owner", "Owner")
+        default: return nil
         }
     }
 
@@ -698,13 +1567,23 @@ private struct AgentInfoCard: View {
 
     private func row<Value: View>(_ label: String, chevron: Bool = false, @ViewBuilder value: () -> Value) -> some View {
         HStack(spacing: 0) {
-            Text(verbatim: label)
-                .raftFont(.grotesk(RaftFont.medium, 15, relativeTo: .subheadline))
-                .foregroundStyle(Color.raftTextTertiary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .frame(width: 88, alignment: .leading)
-            HStack(spacing: 8) { value() }
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: label)
+                        .raftFont(.grotesk(RaftFont.medium, 15, relativeTo: .subheadline))
+                        .foregroundStyle(Color.raftTextTertiary)
+                    HStack(spacing: 8) { value() }
+                }
+                .padding(.vertical, 8)
+            } else {
+                Text(verbatim: label)
+                    .raftFont(.grotesk(RaftFont.medium, 15, relativeTo: .subheadline))
+                    .foregroundStyle(Color.raftTextTertiary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(width: 88, alignment: .leading)
+                HStack(spacing: 8) { value() }
+            }
             Spacer(minLength: 0)
             if chevron {
                 Image(systemName: "chevron.right")

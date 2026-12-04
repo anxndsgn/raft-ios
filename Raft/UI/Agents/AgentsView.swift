@@ -14,8 +14,23 @@ struct AgentsView: View {
     @State private var showsCreateAgent = false
 
     private var store: AgentsStore { workspace.agents }
+    private var advStore: AgentAdvancedStore { workspace.agentAdvanced }
     private var showsBanner: Bool { workspace.isOffline || store.refreshFailed }
     private var canCreateAgents: Bool { model.servers.selectedServer?.canCreateAgents == true }
+
+    private var availableGroupModes: [AgentListGroupMode] {
+        AgentListGrouping.availableModes(
+            hideHumansFromMembers: store.hideHumansFromMembers,
+            serverRole: store.serverRole
+        )
+    }
+
+    private var effectiveGroupMode: AgentListGroupMode {
+        advStore.effectiveGroupMode(
+            hideHumansFromMembers: store.hideHumansFromMembers,
+            serverRole: store.serverRole
+        )
+    }
 
     var body: some View {
         ScrollView {
@@ -25,8 +40,41 @@ struct AgentsView: View {
         .background(Color.raftCanvasWarm.ignoresSafeArea())
         .raftNavigationTitle(L10n.t("ios_tab_agents", "Agents"))
         .toolbar {
-            if canCreateAgents {
-                ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Menu {
+                    Section(L10n.t("ios_agents_group_menu_title", "Group by")) {
+                        ForEach(availableGroupModes) { mode in
+                            Button {
+                                UISelectionFeedbackGenerator().selectionChanged()
+                                advStore.setGroupMode(mode)
+                            } label: {
+                                if effectiveGroupMode == mode {
+                                    Label(groupModeTitle(mode), systemImage: "checkmark")
+                                } else {
+                                    Label(groupModeTitle(mode), systemImage: groupModeIcon(mode))
+                                }
+                            }
+                            .accessibilityIdentifier("agents-group-\(mode.rawValue)")
+                        }
+                    }
+                } label: {
+                    ZStack(alignment: .topTrailing) {
+                        Image(systemName: "line.3.horizontal.decrease")
+                            .font(.system(size: 17, weight: .semibold))
+                        if effectiveGroupMode != .status {
+                            Circle()
+                                .fill(Color.raftYellow)
+                                .overlay(Circle().strokeBorder(Color.raftInk, lineWidth: 1))
+                                .frame(width: 6, height: 6)
+                                .offset(x: 2, y: -1)
+                        }
+                    }
+                }
+                .accessibilityLabel(Text(verbatim: L10n.t("ios_agents_group_button_a11y", "Group Agents")))
+                .accessibilityHint(Text(verbatim: L10n.t("ios_agents_group_button_hint_a11y", "Changes how the list is grouped")))
+                .accessibilityIdentifier("agents-group-menu")
+
+                if canCreateAgents {
                     Button {
                         showsCreateAgent = true
                     } label: {
@@ -129,10 +177,34 @@ struct AgentsView: View {
     }
 
     private var list: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { context in
+        let allItems = store.agents.values.map(store.item)
+        let sections = AgentListGrouping.sections(
+            items: allItems,
+            mode: effectiveGroupMode,
+            currentUserId: workspace.currentUserId,
+            machines: Array(store.machines.values),
+            creatorName: { agent in
+                guard let cid = agent.creatorId, !cid.isEmpty else { return nil }
+                if agent.creatorType?.lowercased() == "agent" {
+                    return store.agent(cid)?.visibleName ?? agent.creatorName
+                }
+                if let member = workspace.directory.members[cid] {
+                    let name = [member.displayName, member.name].compactMap { $0 }.first { !$0.isEmpty }
+                    if let name { return name }
+                }
+                return agent.creatorName
+            }
+        )
+        return TimelineView(.periodic(from: .now, by: 30)) { context in
             LazyVStack(spacing: 0) {
-                ForEach(Array(store.groups.enumerated()), id: \.element.id) { index, group in
-                    AgentGroupSection(group: group, now: context.date, top: index == 0 ? 0 : 24, request: $request)
+                ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
+                    AgentListSectionView(
+                        section: section,
+                        mode: effectiveGroupMode,
+                        now: context.date,
+                        top: index == 0 ? 0 : 24,
+                        request: $request
+                    )
                 }
                 if !workspace.isOffline {
                     footer
@@ -140,6 +212,24 @@ struct AgentsView: View {
             }
             .padding(.top, 18)
             .padding(.bottom, workspace.isOffline ? 130 : 0)
+        }
+    }
+
+    private func groupModeTitle(_ mode: AgentListGroupMode) -> String {
+        switch mode {
+        case .status: L10n.t("ios_agents_group_by_status", "Status")
+        case .creator: L10n.t("ios_agents_group_by_creator", "Creator")
+        case .computer: L10n.t("ios_agents_group_by_computer", "Computer")
+        case .none: L10n.t("ios_agents_group_none", "None (A–Z)")
+        }
+    }
+
+    private func groupModeIcon(_ mode: AgentListGroupMode) -> String {
+        switch mode {
+        case .status: "circle.dotted.circle"
+        case .creator: "person.2"
+        case .computer: "laptopcomputer"
+        case .none: "textformat.abc"
         }
     }
 
@@ -176,32 +266,51 @@ struct AgentsView: View {
 
 // MARK: Group
 
-private struct AgentGroupSection: View {
-    let group: AgentGroup
+private struct AgentListSectionView: View {
+    let section: AgentListSection
+    let mode: AgentListGroupMode
     let now: Date
     let top: CGFloat
     @Binding var request: AgentControlRequest?
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(verbatim: group.kind.title)
-                    .raftFont(.footnoteStrong)
-                    .foregroundStyle(Color.raftTextSecondary)
-                Text(verbatim: String(group.items.count))
-                    .raftFont(.monoCaption)
-                    .foregroundStyle(Color.raftTextTertiary)
-                Spacer(minLength: 8)
+            if let title = section.title {
+                HStack(alignment: .center, spacing: 6) {
+                    if let online = section.isComputerOnline {
+                        ComputerDot(online: online)
+                    }
+                    Text(verbatim: title)
+                        .font(mode == .computer && section.isComputerOnline != nil
+                            ? .custom(RaftFont.monoBold, size: 13, relativeTo: .footnote)
+                            : RaftFont.footnoteStrong.font
+                        )
+                        .foregroundStyle(Color.raftTextSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if section.isCreatorAgent {
+                        Text(verbatim: L10n.t("ios_agents_creator_agent_badge", "Agent"))
+                            .raftFont(.grotesk(RaftFont.semibold, 11, relativeTo: .caption2))
+                            .foregroundStyle(Color.raftTextSecondary)
+                            .padding(.horizontal, 6)
+                            .frame(minHeight: 18)
+                            .background(Color.raftFill, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    }
+                    Text(verbatim: String(section.items.count))
+                        .raftFont(.monoCaption)
+                        .foregroundStyle(Color.raftTextTertiary)
+                    Spacer(minLength: 8)
+                }
+                .padding(.horizontal, 30)
+                .padding(.bottom, 8)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: L10n.f("ios_agents_group_a11y", "%1$@, %2$d agents", title, section.items.count)))
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("agents-group-\(section.id)")
             }
-            .padding(.horizontal, 30)
-            .padding(.bottom, 8)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: L10n.f("ios_agents_group_a11y", "%1$@, %2$d agents", group.kind.title, group.items.count)))
-            .accessibilityAddTraits(.isHeader)
-            .accessibilityIdentifier("agents-group-\(group.kind.rawValue)")
 
             RaftGroupCard {
-                ForEach(Array(group.items.enumerated()), id: \.element.id) { index, item in
+                ForEach(Array(section.items.enumerated()), id: \.element.id) { index, item in
                     if index > 0 { RowDivider(inset: 66) }
                     AgentRowButton(item: item, now: now, request: $request)
                 }
@@ -324,6 +433,7 @@ struct AgentRow: View {
     let busyLine: String?
     let computer: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         let agent = item.agent
@@ -362,38 +472,70 @@ struct AgentRow: View {
 
     @ViewBuilder private var computerLine: some View {
         let agent = item.agent
-        HStack(spacing: 5) {
-            if agent.isExternal {
-                Text(verbatim: L10n.t("ios_agents_external", "External"))
-                    .foregroundStyle(Color.raftTextTertiary)
-                if let runtime = agent.runtimeLabel {
-                    Text(verbatim: "·")
-                    Text(verbatim: runtime).layoutPriority(1)
-                }
-            } else {
-                if let computer {
-                    ComputerDot(online: item.state != .computerOffline)
-                    Text(verbatim: computer)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-                if item.state == .computerOffline {
-                    if computer != nil { Text(verbatim: "·") }
-                    Text(verbatim: L10n.t("ios_agents_computer_offline", "Computer offline"))
-                        .raftFont(.grotesk(RaftFont.semibold, 12, relativeTo: .caption))
-                        .foregroundStyle(Color.raftTextSecondary)
-                        .fixedSize()
-                } else if let runtime = agent.runtimeLabel {
-                    if computer != nil { Text(verbatim: "·") }
-                    Text(verbatim: runtime)
-                        .lineLimit(1)
-                        .fixedSize()
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 2) {
+                if agent.isExternal {
+                    Text(verbatim: L10n.t("ios_agents_external", "External"))
+                        .foregroundStyle(Color.raftTextTertiary)
+                    if let runtime = agent.runtimeLabel {
+                        Text(verbatim: runtime)
+                    }
+                } else {
+                    if let computer {
+                        HStack(spacing: 5) {
+                            ComputerDot(online: item.state != .computerOffline)
+                            Text(verbatim: computer)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
+                    }
+                    if item.state == .computerOffline {
+                        Text(verbatim: L10n.t("ios_agents_computer_offline", "Computer offline"))
+                            .raftFont(.grotesk(RaftFont.semibold, 12, relativeTo: .caption))
+                            .foregroundStyle(Color.raftTextSecondary)
+                            .lineLimit(1)
+                    } else if let runtime = agent.runtimeLabel {
+                        Text(verbatim: runtime)
+                            .lineLimit(1)
+                    }
                 }
             }
+            .raftFont(.monoCaption)
+            .foregroundStyle(Color.raftTextTertiary)
+        } else {
+            HStack(spacing: 5) {
+                if agent.isExternal {
+                    Text(verbatim: L10n.t("ios_agents_external", "External"))
+                        .foregroundStyle(Color.raftTextTertiary)
+                    if let runtime = agent.runtimeLabel {
+                        Text(verbatim: "·")
+                        Text(verbatim: runtime).layoutPriority(1)
+                    }
+                } else {
+                    if let computer {
+                        ComputerDot(online: item.state != .computerOffline)
+                        Text(verbatim: computer)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                    if item.state == .computerOffline {
+                        if computer != nil { Text(verbatim: "·") }
+                        Text(verbatim: L10n.t("ios_agents_computer_offline", "Computer offline"))
+                            .raftFont(.grotesk(RaftFont.semibold, 12, relativeTo: .caption))
+                            .foregroundStyle(Color.raftTextSecondary)
+                            .fixedSize()
+                    } else if let runtime = agent.runtimeLabel {
+                        if computer != nil { Text(verbatim: "·") }
+                        Text(verbatim: runtime)
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
+                }
+            }
+            .raftFont(.monoCaption)
+            .foregroundStyle(Color.raftTextTertiary)
+            .lineLimit(1)
         }
-        .raftFont(.monoCaption)
-        .foregroundStyle(Color.raftTextTertiary)
-        .lineLimit(1)
     }
 }
 

@@ -479,6 +479,34 @@ extension KeyedDecodingContainer {
     }
 }
 
+/// App metadata on an app-managed bot agent (`managedByApp`).
+struct AgentManagedByApp: Sendable, Hashable, Decodable {
+    var clientId: String?
+    var name: String?
+    var logoUrl: String?
+    var description: String?
+    var botStatusText: String?
+
+    private enum CodingKeys: String, CodingKey { case clientId, name, logoUrl, description, botStatusText }
+
+    init(clientId: String? = nil, name: String? = nil, logoUrl: String? = nil, description: String? = nil, botStatusText: String? = nil) {
+        self.clientId = clientId
+        self.name = name
+        self.logoUrl = logoUrl
+        self.description = description
+        self.botStatusText = botStatusText
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        clientId = c.lenient(.clientId)
+        name = c.lenient(.name)
+        logoUrl = c.lenient(.logoUrl)
+        description = c.lenient(.description)
+        botStatusText = c.lenient(.botStatusText)
+    }
+}
+
 /// An agent row of `GET agents` / `GET agents/{id}` (server `routes/agents.ts`
 /// `buildAgentListItems`): only the fields the app shows. `avatarUrl` is `pixel:<key>` for the
 /// built-in pixel faces.
@@ -514,15 +542,36 @@ struct AgentProfile: Sendable, Hashable, Decodable, Identifiable {
     /// `user` or `agent`.
     var creatorType: String?
     var creatorId: String?
+    /// Optional creator name nested in `creator.{displayName,name}`.
+    var creatorName: String?
     /// External agents: the last time its credential was used.
     var lastSeenAt: String?
     var external: Bool?
+    /// Agent's server role (`admin` / `member`).
+    var serverRole: String?
+    /// `computer` / `cloud` / `external` / etc.
+    var executionMode: String?
+    var daemonVersion: String?
+    var createdAt: String?
+    /// Non-nil for personal assistant agents (profile edit disabled).
+    var assistantOwnerUserId: String?
+    /// Non-nil for app-managed bot agents (profile/avatar/archive disabled).
+    var managedByAppInstallId: String?
+    var managedByApp: AgentManagedByApp?
+    /// `"channel_summary"` for cross-server remote agents (`RemoteProfileOnly`).
+    var profileProjection: String?
+    /// `runtimeProfile.current.workspacePathRef` (string or `{ path }`).
+    var workspacePath: String?
+    /// `runtimeProfile.current.reasoningEffort`.
+    var reasoningEffort: String?
 
     private enum CodingKeys: String, CodingKey {
         case id, name, displayName, avatarUrl, runtime, activity, status, deletedAt
         case activityDetail, activityDetailKind, activityKind, activityUpdatedAt, activityChangedAt
         case description, model, machineId, computerId, computerName, computerHostname, runtimeProfile
-        case creatorType, creatorId, lastSeenAt, external
+        case creatorType, creatorId, creator, lastSeenAt, external
+        case serverRole, executionMode, daemonVersion, createdAt
+        case assistantOwnerUserId, managedByAppInstallId, managedByApp, profileProjection, workspacePath
     }
 
     init(
@@ -547,8 +596,19 @@ struct AgentProfile: Sendable, Hashable, Decodable, Identifiable {
         runtimeMachineName: String? = nil,
         creatorType: String? = nil,
         creatorId: String? = nil,
+        creatorName: String? = nil,
         lastSeenAt: String? = nil,
-        external: Bool? = nil
+        external: Bool? = nil,
+        serverRole: String? = nil,
+        executionMode: String? = nil,
+        daemonVersion: String? = nil,
+        createdAt: String? = nil,
+        assistantOwnerUserId: String? = nil,
+        managedByAppInstallId: String? = nil,
+        managedByApp: AgentManagedByApp? = nil,
+        profileProjection: String? = nil,
+        workspacePath: String? = nil,
+        reasoningEffort: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -571,8 +631,19 @@ struct AgentProfile: Sendable, Hashable, Decodable, Identifiable {
         self.runtimeMachineName = runtimeMachineName
         self.creatorType = creatorType
         self.creatorId = creatorId
+        self.creatorName = creatorName
         self.lastSeenAt = lastSeenAt
         self.external = external
+        self.serverRole = serverRole
+        self.executionMode = executionMode
+        self.daemonVersion = daemonVersion
+        self.createdAt = createdAt
+        self.assistantOwnerUserId = assistantOwnerUserId
+        self.managedByAppInstallId = managedByAppInstallId
+        self.managedByApp = managedByApp
+        self.profileProjection = profileProjection
+        self.workspacePath = workspacePath
+        self.reasoningEffort = reasoningEffort
     }
 
     init(from decoder: Decoder) throws {
@@ -596,16 +667,70 @@ struct AgentProfile: Sendable, Hashable, Decodable, Identifiable {
         computerName = c.lenient(.computerName)
         computerHostname = c.lenient(.computerHostname)
         let profile = c.lenient(.runtimeProfile, as: JSONValue.self)
-        runtimeMachineName = profile?["current"]?["machineName"]?.stringValue
-        if machineId == nil { machineId = profile?["current"]?["machineId"]?.stringValue }
+        let currentProfile = profile?["current"]
+        runtimeMachineName = currentProfile?["machineName"]?.stringValue
+        if machineId == nil { machineId = currentProfile?["machineId"]?.stringValue }
+        if runtime == nil { runtime = currentProfile?["runtime"]?.stringValue }
+        if model == nil { model = currentProfile?["model"]?.stringValue }
+        executionMode = c.lenient(.executionMode) ?? currentProfile?["executionMode"]?.stringValue
+        daemonVersion = c.lenient(.daemonVersion) ?? currentProfile?["daemonVersion"]?.stringValue
+        reasoningEffort = currentProfile?["reasoningEffort"]?.stringValue
+        let wsRef = currentProfile?["workspacePathRef"]
+        let extractedWS = wsRef?.stringValue ?? wsRef?["path"]?.stringValue
+        workspacePath = c.lenient(.workspacePath) ?? extractedWS
         creatorType = c.lenient(.creatorType)
         creatorId = c.lenient(.creatorId)
+        let creatorObj = c.lenient(.creator, as: JSONValue.self)
+        creatorName = [creatorObj?["displayName"]?.stringValue, creatorObj?["name"]?.stringValue]
+            .compactMap { $0 }
+            .first { !$0.isEmpty }
         lastSeenAt = c.timestamp(.lastSeenAt)
         external = c.lenient(.external)
+        serverRole = c.lenient(.serverRole)
+        createdAt = c.timestamp(.createdAt)
+        assistantOwnerUserId = c.lenient(.assistantOwnerUserId)
+        managedByAppInstallId = c.lenient(.managedByAppInstallId)
+        managedByApp = c.lenient(.managedByApp)
+        profileProjection = c.lenient(.profileProjection)
     }
 
     /// An external agent (`runtime == "external"`, or the payload says so).
     var isExternal: Bool { external == true || runtime == "external" }
+
+    /// A cloud-hosted agent.
+    var isCloud: Bool { executionMode?.lowercased() == "cloud" }
+
+    /// Hosted on a user's Raft Computer (has machineId, neither external nor cloud).
+    var isComputerHosted: Bool {
+        !isExternal && !isCloud && !(machineId ?? computerId ?? "").isEmpty
+    }
+
+    /// App-managed bot agent.
+    var isAppBot: Bool { !(managedByAppInstallId ?? "").isEmpty || managedByApp != nil }
+
+    /// Personal assistant agent.
+    var isPersonalAssistant: Bool { !(assistantOwnerUserId ?? "").isEmpty }
+
+    /// Cross-server remote projection (only public profile allowed).
+    var isRemoteProfileOnly: Bool { profileProjection == "channel_summary" }
+
+    /// Workspace path shown in the read-only Workspace screen (nil for external).
+    var effectiveWorkspacePath: String? {
+        guard !isExternal else { return nil }
+        if let workspacePath, !workspacePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return workspacePath
+        }
+        return "~/.slock/agents/\(id)/"
+    }
+
+    /// Normalized server role (`admin` / `member`), or nil if absent/unrecognized.
+    var normalizedServerRole: String? {
+        switch serverRole?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "admin": return "admin"
+        case "member": return "member"
+        default: return nil
+        }
+    }
 
     /// `@name`.
     var handle: String { "@\(name)" }

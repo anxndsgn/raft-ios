@@ -61,6 +61,10 @@ struct ServerErrorBody: Sendable, Hashable, Decodable {
     var error: String?
     var message: String?
     var code: String?
+    /// Some routes (e.g. avatar upload) emit `errorCode` instead of `code`.
+    var errorCode: String?
+    var maxBytes: Int64?
+    var correlationId: String?
     var retryable: Bool?
     /// `second_factor_step_up_required`: the methods the person can answer with.
     var methods: [String]?
@@ -84,7 +88,7 @@ struct ServerErrorBody: Sendable, Hashable, Decodable {
     var keys: [String]
 
     private enum CodingKeys: String, CodingKey {
-        case error, message, code, retryable, methods, lockedUntil, currentRevision
+        case error, message, code, errorCode, maxBytes, correlationId, retryable, methods, lockedUntil, currentRevision
         case archivedChannelId, archivedChannelName, canUnarchiveArchivedChannel
         case issues, names, capacityLimit, recovery
     }
@@ -93,6 +97,9 @@ struct ServerErrorBody: Sendable, Hashable, Decodable {
         error: String? = nil,
         message: String? = nil,
         code: String? = nil,
+        errorCode: String? = nil,
+        maxBytes: Int64? = nil,
+        correlationId: String? = nil,
         retryable: Bool? = nil,
         methods: [String]? = nil,
         lockedUntil: String? = nil,
@@ -109,6 +116,9 @@ struct ServerErrorBody: Sendable, Hashable, Decodable {
         self.error = error
         self.message = message
         self.code = code
+        self.errorCode = errorCode
+        self.maxBytes = maxBytes
+        self.correlationId = correlationId
         self.retryable = retryable
         self.methods = methods
         self.lockedUntil = lockedUntil
@@ -128,6 +138,9 @@ struct ServerErrorBody: Sendable, Hashable, Decodable {
         error = container.lenient(.error)
         message = container.lenient(.message)
         code = container.lenient(.code)
+        errorCode = container.lenient(.errorCode)
+        maxBytes = container.flexibleInt64(.maxBytes)
+        correlationId = container.lenient(.correlationId)
         retryable = container.lenient(.retryable)
         methods = container.lenient(.methods)
         lockedUntil = container.lenient(.lockedUntil)
@@ -174,8 +187,16 @@ enum APIError: Error, Sendable, Equatable {
     }
 
     var serverCode: String? {
-        if case .http(_, let body, _) = self { return body?.code }
+        if case .http(_, let body, _) = self { return body?.code ?? body?.errorCode }
         return nil
+    }
+
+    var traceId: String? {
+        switch self {
+        case .http(_, let body, let traceId): return traceId ?? body?.correlationId
+        case .decoding(_, _, let traceId): return traceId
+        default: return nil
+        }
     }
 
     /// The refusal sentence the server sent with a non-2xx answer (shown as is in toasts).

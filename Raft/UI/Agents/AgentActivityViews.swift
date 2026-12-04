@@ -15,7 +15,7 @@ struct AgentStep: Identifiable, Equatable {
 }
 
 /// The section header of the agent page (as the list's group headers).
-private struct AgentSectionHeader: View {
+struct AgentSectionHeader: View {
     let title: String
 
     var body: some View {
@@ -93,12 +93,14 @@ struct AgentActivitySection: View {
     }
 }
 
-/// One step: icon block on a rail, title + time, detail.
+/// One step: icon block on a rail, title + time, detail, plus optional Sub-agent jump pill.
 struct AgentStepRow: View {
     let step: AgentStep
     let current: Bool
     let last: Bool
     let now: Date
+    var subagentRunId: String? = nil
+    var onOpenSubagent: ((String) -> Void)? = nil
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -132,6 +134,24 @@ struct AgentStepRow: View {
                         .foregroundStyle(Color.raftTextPrimary)
                         .lineLimit(1)
                     Spacer(minLength: 0)
+                    if let runId = subagentRunId, let onOpenSubagent {
+                        Button {
+                            onOpenSubagent(runId)
+                        } label: {
+                            HStack(spacing: 2) {
+                                Text(verbatim: L10n.t("ios_agent_activity_subagent_pill", "Sub-agent"))
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 9, weight: .bold))
+                            }
+                            .raftFont(.grotesk(RaftFont.semibold, 11, relativeTo: .caption2))
+                            .foregroundStyle(Color.raftTextSecondary)
+                            .padding(.horizontal, 7)
+                            .frame(minHeight: 20)
+                            .background(Color.raftFill, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("step-subagent-pill-\(runId)")
+                    }
                     if let date = step.entry.timestamp {
                         Text(verbatim: AgentFormat.stepTime(date, now: now))
                             .raftFont(.monoCaption)
@@ -151,7 +171,7 @@ struct AgentStepRow: View {
         .padding(.top, 10)
         .padding(.horizontal, 14)
         .frame(maxWidth: .infinity, minHeight: 56, alignment: .topLeading)
-        .accessibilityElement(children: .ignore)
+        .accessibilityElement(children: subagentRunId == nil ? .ignore : .contain)
         .accessibilityLabel(Text(verbatim: a11yLabel))
     }
 
@@ -237,7 +257,7 @@ struct AgentCardLinkRow: View {
 }
 
 /// A centered footnote in a card (offline).
-private struct AgentCardNote: View {
+struct AgentCardNote: View {
     let text: String
 
     var body: some View {
@@ -252,7 +272,7 @@ private struct AgentCardNote: View {
 }
 
 /// "Couldn’t load activity." + Retry inside the card.
-private struct AgentInlineRetry: View {
+struct AgentInlineRetry: View {
     let text: String
     let retrying: Bool
     let retry: () -> Void
@@ -480,24 +500,75 @@ struct ReminderRow: View {
     }
 }
 
-// MARK: Full log
+// MARK: Activity & Sub-agents (§24.6 D5 — Scheme A single-layer segmented control)
 
-/// All 50 steps, newest first; a "3 new steps" pill when new ones arrive while scrolled down.
+/// All 50 steps, newest first, with optional single-layer `Log | Sub-agents (n)` switcher
+/// when the runtime supports sub-agents or sub-agent lineage exists in loaded entries.
 struct AgentLogView: View {
     let agentId: String
+
+    private enum Segment: Hashable {
+        case log
+        case subagents
+    }
+
+    @Environment(AppModel.self) private var model
     @Environment(Workspace.self) private var workspace
     @State private var scrolledDown = false
+    @State private var segment: Segment = .log
+
+    init(agentId: String) {
+        self.agentId = agentId
+        #if DEBUG
+        if PreviewGallery.screen == "adv-04" {
+            _segment = State(initialValue: .subagents)
+        }
+        #endif
+    }
 
     private var store: AgentsStore { workspace.agents }
 
     var body: some View {
         let agent = store.agent(agentId)
+        let entries = store.logs[agentId]?.value ?? []
+        let aggregation = AgentSubagentLineageBuilder.build(from: entries)
+        let showsSubagentsTab: Bool = {
+            if let agent {
+                return AgentAdvancedPermissions.showsSubagentsSection(agent: agent, subagentCount: aggregation.runs.count)
+            }
+            return !aggregation.runs.isEmpty
+        }()
+
         TimelineView(.periodic(from: .now, by: 60)) { context in
             ScrollViewReader { proxy in
                 ScrollView {
-                    VStack(spacing: 0) {
+                    VStack(spacing: 14) {
                         Color.clear.frame(height: 1).id("top")
-                        content(agent: agent, now: context.date)
+
+                        if showsSubagentsTab {
+                            Picker("", selection: $segment) {
+                                Text(verbatim: L10n.t("ios_agent_activity_seg_log", "Log"))
+                                    .tag(Segment.log)
+                                Text(verbatim: aggregation.runs.isEmpty
+                                    ? L10n.t("ios_agent_activity_seg_subagents", "Sub-agents")
+                                    : L10n.f("ios_agent_activity_seg_subagents_count", "Sub-agents (%1$d)", aggregation.runs.count)
+                                )
+                                .tag(Segment.subagents)
+                            }
+                            .pickerStyle(.segmented)
+                            .padding(.horizontal, 16)
+                            .accessibilityIdentifier("agent-activity-segment")
+                        }
+
+                        if showsSubagentsTab && segment == .subagents {
+                            AgentSubagentsListContent(
+                                agentId: agentId,
+                                runs: aggregation.runs,
+                                now: context.date
+                            )
+                        } else {
+                            content(agent: agent, aggregation: aggregation, now: context.date)
+                        }
                     }
                     .padding(.top, 12)
                     .padding(.bottom, 40)
@@ -508,7 +579,7 @@ struct AgentLogView: View {
                 }
                 .overlay(alignment: .top) {
                     let count = store.newSteps[agentId] ?? 0
-                    if count > 0, scrolledDown {
+                    if count > 0, scrolledDown, segment == .log {
                         Button {
                             withAnimation(.snappy(duration: 0.3)) { proxy.scrollTo("top", anchor: .top) }
                             store.clearNewSteps(agentId)
@@ -529,13 +600,17 @@ struct AgentLogView: View {
             }
         }
         .background(Color.raftCanvasWarm.ignoresSafeArea())
-        .raftNavigationTitle(L10n.t("ios_agent_full_log", "Full log"), subtitle: agent?.visibleName)
+        .raftNavigationTitle(L10n.t("ios_agent_section_activity", "Activity"), subtitle: agent?.visibleName)
         .refreshable { await store.loadLog(agentId) }
         .task { await store.loadLog(agentId) }
         .accessibilityIdentifier("agent-log")
     }
 
-    @ViewBuilder private func content(agent: AgentProfile?, now: Date) -> some View {
+    @ViewBuilder private func content(
+        agent: AgentProfile?,
+        aggregation: AgentSubagentLineageBuilder.Aggregation,
+        now: Date
+    ) -> some View {
         switch store.logs[agentId] {
         case .loaded(let entries):
             let steps = AgentStep.steps(entries)
@@ -545,7 +620,18 @@ struct AgentLogView: View {
                 let busy = agent.map { store.state(of: $0).isBusy } ?? false
                 RaftGroupCard {
                     ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
-                        AgentStepRow(step: step, current: index == 0 && busy, last: index == steps.count - 1, now: now)
+                        let linkedRunId = aggregation.runIdByEntryId[step.entry.id]
+                            ?? step.entry.callId.flatMap { aggregation.runIdByCallId[$0] }
+                        AgentStepRow(
+                            step: step,
+                            current: index == 0 && busy,
+                            last: index == steps.count - 1,
+                            now: now,
+                            subagentRunId: linkedRunId,
+                            onOpenSubagent: { runId in
+                                model.push(.agentSubagent(agentId: agentId, runId: runId))
+                            }
+                        )
                     }
                 }
             }
