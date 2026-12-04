@@ -199,7 +199,8 @@ struct EditAgentProfileSheet: View {
                     .accessibilityLabel(Text(verbatim: L10n.t("ios_agent_edit_name_field_a11y", "Agent name")))
                     .accessibilityValue(Text(verbatim: RaftField.accessibilityValue(text: draft.name, placeholder: "", masked: false, error: nameError)))
                     .accessibilityIdentifier("edit-agent-name-field")
-                if !draft.name.isEmpty && !saving {
+                // Clear button while editing a non-empty name (as in Colo's ep-03 / ep-04).
+                if focus == .name, !draft.name.isEmpty, !saving {
                     Button {
                         draft.name = ""
                         focus = .name
