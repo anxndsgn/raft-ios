@@ -238,19 +238,26 @@ struct AgentSkillsSection: View {
                 }
             } label: {
                 HStack(alignment: .center, spacing: 8) {
-                    Text(verbatim: skill.visibleName)
-                        .raftFont(.grotesk(RaftFont.semibold, 15, relativeTo: .subheadline))
-                        .foregroundStyle(Color.raftTextPrimary)
-                        .lineLimit(2)
+                    SkillTitleLayout {
+                        Text(verbatim: skill.visibleName)
+                            .raftFont(.grotesk(RaftFont.semibold, 15, relativeTo: .subheadline))
+                            .foregroundStyle(Color.raftTextPrimary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
 
-                    if skill.userInvocable {
-                        Text(verbatim: "/\(skill.name)")
-                            .font(.custom(RaftFont.monoBold, size: 11.5, relativeTo: .caption2))
-                            .foregroundStyle(Color.raftInk)
-                            .padding(.horizontal, 6)
-                            .frame(minHeight: 20)
-                            .background(Color.raftCyanSoft, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                        if skill.userInvocable {
+                            // The command tag never wraps (Colo 7395).
+                            Text(verbatim: "/\(skill.name)")
+                                .font(.custom(RaftFont.monoBold, size: 11.5, relativeTo: .caption2))
+                                .foregroundStyle(Color.raftInk)
+                                .lineLimit(1)
+                                .fixedSize()
+                                .padding(.horizontal, 6)
+                                .frame(minHeight: 20)
+                                .background(Color.raftCyanSoft, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
                     Spacer(minLength: 4)
 
@@ -307,6 +314,59 @@ struct AgentSkillsSection: View {
         Task {
             await advStore.loadSkills(agent.id, force: true)
             retrying = false
+        }
+    }
+}
+
+/// A skill's name with its command tag beside it; the tag moves under the name (4pt) when the
+/// two together would take more than 60% of the row's width, so neither is squeezed (Colo 7395).
+struct SkillTitleLayout: Layout {
+    var spacing: CGFloat = 8
+    var lineSpacing: CGFloat = 4
+    var inlineShare: CGFloat = 0.6
+
+    private func stacked(_ subviews: Subviews, width: CGFloat?) -> Bool {
+        guard subviews.count > 1, let width else { return false }
+        let name = subviews[0].sizeThatFits(.unspecified).width
+        let tag = subviews[1].sizeThatFits(.unspecified).width
+        return name + spacing + tag > width * inlineShare
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let first = subviews.first else { return .zero }
+        let width = proposal.width
+        if subviews.count == 1 {
+            return first.sizeThatFits(ProposedViewSize(width: width, height: nil))
+        }
+        let tag = subviews[1].sizeThatFits(.unspecified)
+        if stacked(subviews, width: width) {
+            let name = first.sizeThatFits(ProposedViewSize(width: width, height: nil))
+            return CGSize(width: max(name.width, tag.width), height: name.height + lineSpacing + tag.height)
+        }
+        let name = first.sizeThatFits(.unspecified)
+        return CGSize(width: name.width + spacing + tag.width, height: max(name.height, tag.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let first = subviews.first else { return }
+        if subviews.count == 1 {
+            first.place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading,
+                        proposal: ProposedViewSize(width: bounds.width, height: nil))
+            return
+        }
+        let tagView = subviews[1]
+        let tag = tagView.sizeThatFits(.unspecified)
+        if stacked(subviews, width: bounds.width) {
+            let nameProposal = ProposedViewSize(width: bounds.width, height: nil)
+            let name = first.sizeThatFits(nameProposal)
+            first.place(at: CGPoint(x: bounds.minX, y: bounds.minY), anchor: .topLeading, proposal: nameProposal)
+            tagView.place(at: CGPoint(x: bounds.minX, y: bounds.minY + name.height + lineSpacing), anchor: .topLeading,
+                          proposal: ProposedViewSize(tag))
+        } else {
+            let name = first.sizeThatFits(.unspecified)
+            first.place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading, proposal: ProposedViewSize(name))
+            tagView.place(at: CGPoint(x: bounds.minX + name.width + spacing, y: bounds.midY), anchor: .leading,
+                          proposal: ProposedViewSize(tag))
         }
     }
 }
