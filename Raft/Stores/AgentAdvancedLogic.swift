@@ -159,6 +159,113 @@ enum AgentBioValidation {
     }
 }
 
+// MARK: Module A — Edit Profile Draft (§24.3 A1′: name + description in one sheet)
+
+/// The Edit profile sheet's draft against the agent as opened. Pure value logic so the
+/// save rules (§4), the legacy > 300 description rules (§5) and the PATCH body (§6) are testable.
+struct AgentProfileDraft: Equatable, Sendable {
+    static let descriptionLimit = AgentBioValidation.maxLength
+    /// The counter turns `raftWarning` from here up to the limit.
+    static let descriptionWarnFrom = 270
+
+    enum CounterTone: Equatable, Sendable {
+        case normal
+        case warning
+        case danger
+    }
+
+    /// The left side of the hint line under the description.
+    enum DescriptionNote: Equatable, Sendable {
+        /// The regular guide line (`ios_agent_edit_desc_hint`).
+        case hint
+        /// Saved description is over the limit and untouched: warning, Save still allowed (§5).
+        case legacyOverLimit
+        /// Edited and over the limit: error, Save blocked (§5).
+        case tooLong
+    }
+
+    let originalName: String
+    let originalDescription: String?
+    var name: String
+    var description: String
+
+    init(name: String, description: String?) {
+        originalName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        originalDescription = description
+        self.name = name
+        self.description = description ?? ""
+    }
+
+    var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var nameIsEmpty: Bool { trimmedName.isEmpty }
+    var nameChanged: Bool { trimmedName != originalName }
+
+    var bio: AgentBioValidation.State {
+        AgentBioValidation.evaluate(initial: originalDescription, current: description)
+    }
+
+    var descriptionChanged: Bool { bio.hasChanged }
+    var descriptionCount: Int { bio.count }
+    /// Edited and still over the limit (blocks Save).
+    var descriptionTooLong: Bool { bio.blocksSave }
+    var isDirty: Bool { nameChanged || descriptionChanged }
+
+    /// §4: something changed, the name is not empty, and the description is untouched or fits.
+    var canSave: Bool { isDirty && !nameIsEmpty && !descriptionTooLong }
+
+    var descriptionNote: DescriptionNote {
+        if descriptionTooLong { return .tooLong }
+        if bio.isLegacyOverLimit { return .legacyOverLimit }
+        return .hint
+    }
+
+    var counterTone: CounterTone {
+        let count = descriptionCount
+        if count > Self.descriptionLimit { return descriptionChanged ? .danger : .warning }
+        if count >= Self.descriptionWarnFrom { return .warning }
+        return .normal
+    }
+
+    /// §6: one PATCH carrying only what changed; a cleared description is sent as `null`.
+    /// Nil when nothing would be sent.
+    var patch: AgentPatchRequest? {
+        guard isDirty else { return nil }
+        var request = AgentPatchRequest()
+        if nameChanged {
+            request.name = trimmedName
+            request.displayName = trimmedName
+        }
+        if descriptionChanged {
+            let value = bio.normalizedCurrent
+            request.description = value.isEmpty ? .null : .value(value)
+        }
+        return request
+    }
+}
+
+/// Where a refused profile save lands (§6).
+enum AgentProfileSaveFailure: Equatable, Sendable {
+    /// The server named the name field: show under the name and focus it.
+    case name(String)
+    /// The server named the description field: show under the description and focus it.
+    case description(String)
+    /// 403: close, toast, re-read permissions.
+    case forbidden
+    /// Anything else: generic line under the name field.
+    case other
+
+    static func classify(status: Int?, code: String?, sentence: String?) -> AgentProfileSaveFailure {
+        if status == 403 { return .forbidden }
+        guard let status, status == 400 || status == 409 || status == 422 else { return .other }
+        let code = code?.lowercased() ?? ""
+        let text = sentence?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !text.isEmpty else { return .other }
+        if code.contains("description") || code.contains("bio") { return .description(text) }
+        if code.contains("name") { return .name(text) }
+        return .other
+    }
+}
+
 // MARK: Module A — ConfigApply Toast & 409 Stale Schema Detection (§24.3 A5)
 
 enum AgentEditFeedback {

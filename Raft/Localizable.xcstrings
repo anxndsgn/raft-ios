@@ -8837,24 +8837,6 @@
         }
       }
     },
-    "ios_agent_edit_desc_failed" : {
-      "comment" : "agent-advanced-copy.md",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Couldn’t update description. Try again."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法更新简介，请重试。"
-          }
-        }
-      }
-    },
     "ios_agent_edit_desc_hint" : {
       "comment" : "agent-advanced-copy.md",
       "extractionState" : "manual",
@@ -8873,20 +8855,38 @@
         }
       }
     },
-    "ios_agent_edit_desc_legacy_over_limit" : {
-      "comment" : "agent-advanced-copy.md",
+    "ios_agent_edit_desc_label" : {
+      "comment" : "agent-edit-profile-copy.md",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This description is over the 300-character limit. Shorten it to 300 characters or fewer to save changes."
+            "value" : "Description"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "当前简介超过了 300 字上限。修改时需精简到 300 字以内才能保存。"
+            "value" : "简介"
+          }
+        }
+      }
+    },
+    "ios_agent_edit_desc_legacy_over_limit" : {
+      "comment" : "agent-edit-profile-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This description is over 300 characters. You can still change the name; shorten the description to 300 characters or fewer to edit it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前简介超过 300 字上限。仍可直接修改名称；如需修改简介，请精简到 300 字以内。"
           }
         }
       }
@@ -8909,60 +8909,6 @@
         }
       }
     },
-    "ios_agent_edit_desc_saved" : {
-      "comment" : "agent-advanced-copy.md",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Description updated"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "简介已更新"
-          }
-        }
-      }
-    },
-    "ios_agent_edit_desc_title" : {
-      "comment" : "agent-advanced-copy.md",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Edit description"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "编辑简介"
-          }
-        }
-      }
-    },
-    "ios_agent_edit_name_a11y" : {
-      "comment" : "agent-advanced-copy.md",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Edit Agent name"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "编辑 Agent 名称"
-          }
-        }
-      }
-    },
     "ios_agent_edit_name_empty" : {
       "comment" : "agent-advanced-copy.md",
       "extractionState" : "manual",
@@ -8981,38 +8927,20 @@
         }
       }
     },
-    "ios_agent_edit_name_failed" : {
-      "comment" : "agent-advanced-copy.md",
+    "ios_agent_edit_name_field_a11y" : {
+      "comment" : "agent-edit-profile-copy.md",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Couldn’t update name. Try again."
+            "value" : "Agent name"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法更新名称，请重试。"
-          }
-        }
-      }
-    },
-    "ios_agent_edit_name_hint_a11y" : {
-      "comment" : "agent-advanced-copy.md",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Opens name editor"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "打开名称编辑弹窗"
+            "value" : "Agent 名称"
           }
         }
       }
@@ -9035,38 +8963,92 @@
         }
       }
     },
-    "ios_agent_edit_name_saved" : {
-      "comment" : "agent-advanced-copy.md",
+    "ios_agent_edit_profile_a11y" : {
+      "comment" : "agent-edit-profile-copy.md",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Name updated"
+            "value" : "Edit Agent profile"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "名称已更新"
+            "value" : "编辑 Agent 资料"
           }
         }
       }
     },
-    "ios_agent_edit_name_title" : {
-      "comment" : "agent-advanced-copy.md",
+    "ios_agent_edit_profile_failed" : {
+      "comment" : "agent-edit-profile-copy.md",
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Edit name"
+            "value" : "Couldn’t update profile. Try again."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "编辑名称"
+            "value" : "无法更新资料，请重试。"
+          }
+        }
+      }
+    },
+    "ios_agent_edit_profile_hint_a11y" : {
+      "comment" : "agent-edit-profile-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens name and description editor"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开名称与简介编辑页"
+          }
+        }
+      }
+    },
+    "ios_agent_edit_profile_saved" : {
+      "comment" : "agent-edit-profile-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Profile updated"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "资料已更新"
+          }
+        }
+      }
+    },
+    "ios_agent_edit_profile_title" : {
+      "comment" : "agent-edit-profile-copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit profile"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑资料"
           }
         }
       }

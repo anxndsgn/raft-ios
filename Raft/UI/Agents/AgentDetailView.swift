@@ -9,9 +9,8 @@ import UIKit
 struct AgentDetailView: View {
     let agentId: String
 
-    private enum ActiveSheet: Identifiable {
-        case editName
-        case editDescription
+    private enum ActiveSheet: Identifiable, Hashable {
+        case editProfile(focus: AgentProfileField)
         case editRole
         case editAvatar
         case editRuntime
@@ -109,9 +108,12 @@ struct AgentDetailView: View {
             #if DEBUG
             if !previewSheetOpened {
                 switch PreviewGallery.screen {
-                case "adv-edit-desc":
+                case "adv-edit-profile-name":
                     previewSheetOpened = true
-                    activeSheet = .editDescription
+                    activeSheet = .editProfile(focus: .name)
+                case "adv-edit-profile-desc", "adv-edit-profile-legacy", "adv-edit-profile-legacy-edited":
+                    previewSheetOpened = true
+                    activeSheet = .editProfile(focus: .description)
                 case "adv-edit-avatar":
                     previewSheetOpened = true
                     activeSheet = .editAvatar
@@ -134,10 +136,8 @@ struct AgentDetailView: View {
         .sheet(item: $activeSheet) { sheet in
             if let agent {
                 switch sheet {
-                case .editName:
-                    EditAgentNameSheet(agent: agent)
-                case .editDescription:
-                    EditAgentDescriptionSheet(agent: agent)
+                case .editProfile(let focus):
+                    EditAgentProfileSheet(agent: agent, initialFocus: focus)
                 case .editRole:
                     AgentServerRoleSheet(agent: agent)
                 case .editAvatar:
@@ -163,28 +163,24 @@ struct AgentDetailView: View {
             // Section 1: Edit
             if canEditAny {
                 Section {
-                    if perms.canEditRuntime {
-                        Button {
-                            activeSheet = .editRuntime
-                        } label: {
-                            Label(L10n.t("ios_agent_edit_runtime_title", "Runtime config"), systemImage: "slider.horizontal.3")
-                        }
-                    }
                     if perms.canEditProfile {
                         Button {
-                            activeSheet = .editName
+                            activeSheet = .editProfile(focus: .name)
                         } label: {
-                            Label(L10n.t("ios_agent_edit_name_title", "Edit name"), systemImage: "pencil")
+                            Label(L10n.t("ios_agent_edit_profile_title", "Edit profile"), systemImage: "pencil")
                         }
-                        Button {
-                            activeSheet = .editDescription
-                        } label: {
-                            Label(L10n.t("ios_agent_edit_desc_title", "Edit description"), systemImage: "text.alignleft")
-                        }
+                        .accessibilityIdentifier("agent-menu-edit-profile")
                         Button {
                             activeSheet = .editAvatar
                         } label: {
                             Label(L10n.t("ios_agent_edit_avatar_title", "Edit avatar"), systemImage: "face.smiling")
+                        }
+                    }
+                    if perms.canEditRuntime {
+                        Button {
+                            activeSheet = .editRuntime
+                        } label: {
+                            Label(L10n.t("ios_agent_edit_runtime_action", "Edit runtime config"), systemImage: "slider.horizontal.3")
                         }
                     }
                 }
@@ -281,8 +277,8 @@ struct AgentDetailView: View {
                         isResetting: advStore.resetInFlight[agent.id] != nil,
                         canEditProfile: perms.canEditProfile && !readOnly && !isRemoteProfileOnly,
                         onEditAvatar: { activeSheet = .editAvatar },
-                        onEditName: { activeSheet = .editName },
-                        onEditDescription: { activeSheet = .editDescription }
+                        onEditName: { activeSheet = .editProfile(focus: .name) },
+                        onEditDescription: { activeSheet = .editProfile(focus: .description) }
                     )
 
                     AgentActions(agent: agent, width: width, request: $request)
@@ -515,14 +511,18 @@ private struct AgentHero: View {
                                 .foregroundStyle(Color.raftTextPrimary)
                                 .lineLimit(1)
                             Image(systemName: "pencil")
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(.system(size: 13, weight: .medium))
                                 .foregroundStyle(Color.raftTextTertiary)
                         }
-                        .frame(minHeight: 36)
+                        .frame(minHeight: 44)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityHint(Text(verbatim: L10n.t("ios_agent_edit_name_title", "Edit name")))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(verbatim: L10n.t("ios_agent_edit_profile_a11y", "Edit Agent profile")))
+                    .accessibilityValue(Text(verbatim: agent.visibleName))
+                    .accessibilityHint(Text(verbatim: L10n.t("ios_agent_edit_profile_hint_a11y", "Opens name and description editor")))
+                    .accessibilityAddTraits(.isButton)
                     .accessibilityIdentifier("agent-hero-edit-name")
                 } else {
                     Text(verbatim: agent.visibleName)
@@ -554,32 +554,15 @@ private struct AgentHero: View {
 
             if store.permissions(for: agent).showsProfile {
                 if let description = agent.description?.trimmingCharacters(in: .whitespacesAndNewlines), !description.isEmpty {
-                    VStack(spacing: 4) {
-                        AgentDescription(text: description)
-                        if canEditProfile {
-                            Button(action: onEditDescription) {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "pencil")
-                                        .font(.system(size: 11, weight: .semibold))
-                                    Text(verbatim: L10n.t("ios_agent_edit_desc_title", "Edit description"))
-                                        .raftFont(.grotesk(RaftFont.medium, 12.5, relativeTo: .caption))
-                                }
-                                .foregroundStyle(Color.raftTextTertiary)
-                                .frame(minHeight: 30)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("agent-hero-edit-desc")
-                        }
-                    }
-                    .padding(.top, 10)
+                    AgentDescription(text: description, onEdit: canEditProfile ? onEditDescription : nil)
+                        .padding(.top, 10)
                     .padding(.horizontal, 32)
                 } else if canEditProfile {
                     Button(action: onEditDescription) {
                         HStack(spacing: 5) {
                             Image(systemName: "plus")
                                 .font(.system(size: 12, weight: .semibold))
-                            Text(verbatim: L10n.t("ios_agent_edit_desc_add", "Add description"))
+                            Text(verbatim: L10n.t("ios_agent_edit_desc_add", "Add a description"))
                                 .raftFont(.grotesk(RaftFont.medium, 14, relativeTo: .subheadline))
                         }
                         .foregroundStyle(Color.raftTextTertiary)
@@ -589,6 +572,7 @@ private struct AgentHero: View {
                     }
                     .buttonStyle(.plain)
                     .padding(.top, 8)
+                    .accessibilityHint(Text(verbatim: L10n.t("ios_agent_edit_profile_hint_a11y", "Opens name and description editor")))
                     .accessibilityIdentifier("agent-hero-add-desc")
                 }
             }
@@ -1020,6 +1004,8 @@ struct AgentStatusChip: View {
 /// The description: 3 lines, then "… More" that opens it in place (it stays open).
 private struct AgentDescription: View {
     let text: String
+    /// Editable agents: tapping the text opens Edit profile on the description (§24.3 A1′ §1).
+    var onEdit: (() -> Void)? = nil
     @State private var expanded = false
     @State private var fullHeight: CGFloat = 0
     @State private var shownHeight: CGFloat = 0
@@ -1034,6 +1020,12 @@ private struct AgentDescription: View {
             .multilineTextAlignment(.center)
             .lineLimit(expanded ? nil : 3)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { shownHeight = $0 }
+            .contentShape(Rectangle())
+            .onTapGesture { onEdit?() }
+            .accessibilityLabel(Text(verbatim: text))
+            .accessibilityHint(onEdit == nil ? Text(verbatim: "") : Text(verbatim: L10n.t("ios_agent_edit_profile_hint_a11y", "Opens name and description editor")))
+            .accessibilityAddTraits(onEdit == nil ? [] : .isButton)
+            .accessibilityAction { onEdit?() }
             .background(alignment: .top) {
                 Text(verbatim: text)
                     .raftFont(.callout)

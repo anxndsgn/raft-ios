@@ -3,352 +3,400 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-// MARK: Module A — Edit Agent Sheets (§24.3 A1–A5)
+// MARK: Module A — Edit Agent Sheets (§24.3 A1′, A3–A5)
 
-/// A1: Edit Agent Display Name Sheet.
+/// Which field the Edit profile sheet focuses first (§24.3 A1′ §1).
+enum AgentProfileField: Hashable, Sendable {
+    case name
+    case description
+}
+
+/// A1′: Edit profile — the agent's name and description in one sheet, saved with one PATCH that
+/// carries only what changed. Structure and field chrome follow `EditChannelSheet` (§19.5).
 /// Locks `(accountId, serverId, agentId)` at open time to guard against stale cross-workspace writes.
-struct EditAgentNameSheet: View {
+struct EditAgentProfileSheet: View {
     let agent: AgentProfile
+    let initialFocus: AgentProfileField
 
     @Environment(AppModel.self) private var model
     @Environment(Workspace.self) private var workspace
     @Environment(\.dismiss) private var dismiss
 
-    @State private var name: String
-    @State private var initialName: String
+    @State private var draft: AgentProfileDraft
     @State private var saving = false
-    @State private var errorMessage: String?
-    @State private var successTick = 0
+    @State private var confirmingDiscard = false
+    /// The name was left empty once (blur) or Save was tried: from then on the error is live (§4).
+    @State private var nameTouched = false
+    @State private var failure: AgentProfileSaveFailure?
     @State private var errorTick = 0
     @State private var authorityToken: (accountId: String, serverId: String, agentId: String)?
-    @FocusState private var focused: Bool
+    @FocusState private var focus: AgentProfileField?
 
-    init(agent: AgentProfile) {
+    init(agent: AgentProfile, initialFocus: AgentProfileField = .name) {
         self.agent = agent
-        let initial = agent.visibleName
-        _name = State(initialValue: initial)
-        _initialName = State(initialValue: initial)
+        self.initialFocus = initialFocus
+        _draft = State(initialValue: AgentProfileDraft(name: agent.visibleName, description: agent.description))
     }
 
-    private var trimmed: String {
-        name.trimmingCharacters(in: .whitespacesAndNewlines)
+    private var nameError: String? {
+        if nameTouched, draft.nameIsEmpty {
+            return L10n.t("ios_agent_edit_name_empty", "Enter a name.")
+        }
+        switch failure {
+        case .name(let text): return text
+        case .other: return L10n.t("ios_agent_edit_profile_failed", "Couldn’t update profile. Try again.")
+        default: return nil
+        }
     }
 
-    private var isEmptyError: Bool {
-        trimmed.isEmpty
+    /// Only a field problem paints the name box red; the generic failure line just sits under it.
+    private var nameFieldInvalid: Bool {
+        if nameTouched, draft.nameIsEmpty { return true }
+        if case .name = failure { return true }
+        return false
     }
 
-    private var canSave: Bool {
-        !saving && !trimmed.isEmpty && trimmed != initialName
+    private var descriptionError: String? {
+        if draft.descriptionTooLong {
+            return L10n.t("ios_agent_create_error_desc_too_long", "Description must be 300 characters or fewer.")
+        }
+        if case .description(let text) = failure { return text }
+        return nil
     }
+
+    private var canSave: Bool { draft.canSave && !saving }
+
+    /// SF 15 (line 21) for the description, SF 12.5 / 13 for the hint and error lines (§3),
+    /// scaling with Dynamic Type.
+    @ScaledMetric(relativeTo: .subheadline) private var bodyScale: CGFloat = 1
+    @ScaledMetric(relativeTo: .caption) private var noteScale: CGFloat = 1
+    @ScaledMetric(relativeTo: .footnote) private var errorScale: CGFloat = 1
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    RaftGroupCard {
-                        HStack(spacing: 8) {
-                            TextField(
-                                "",
-                                text: $name,
-                                prompt: Text(verbatim: L10n.t("ios_agent_edit_name_placeholder", "Display name"))
-                                    .foregroundStyle(Color.raftTextDisabled)
-                            )
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(Color.raftTextPrimary)
-                            .submitLabel(.done)
-                            .focused($focused)
-                            .onSubmit {
-                                if canSave { save() }
-                            }
-                            .accessibilityIdentifier("edit-agent-name-field")
-
-                            if !name.isEmpty {
-                                Button {
-                                    name = ""
-                                } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .font(.system(size: 17))
-                                        .foregroundStyle(Color.raftTextDisabled)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(Text(verbatim: L10n.t("common_close", "Close")))
-                            }
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 12)
-                        .frame(minHeight: 50)
-                    }
-
-                    if isEmptyError {
-                        inlineErrorRow(L10n.t("ios_agent_edit_name_empty", "Enter a name."))
-                            .padding(.horizontal, 20)
-                            .accessibilityIdentifier("edit-agent-name-empty-error")
-                    } else if let errorMessage {
-                        inlineErrorRow(errorMessage)
-                            .padding(.horizontal, 20)
-                            .accessibilityIdentifier("edit-agent-name-error")
-                    }
+                VStack(alignment: .leading, spacing: 0) {
+                    nameField
+                    descriptionField.padding(.top, 20)
                 }
+                .padding(.horizontal, 16)
                 .padding(.top, 16)
+                .padding(.bottom, 24)
+                .disabled(saving)
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(Color.raftCanvasWarm.ignoresSafeArea())
-            .navigationTitle(Text(verbatim: L10n.t("ios_agent_edit_name_title", "Edit name")))
-            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(role: .cancel) {
-                        dismiss()
-                    } label: {
-                        Text(L10n.t("common_cancel", "Cancel"))
-                    }
-                    .disabled(saving)
-                    .accessibilityIdentifier("edit-agent-name-cancel")
+                    Button(L10n.t("common_cancel", "Cancel")) { cancel() }
+                        .disabled(saving)
+                        .accessibilityIdentifier("edit-agent-profile-cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    if saving {
-                        ProgressView()
-                            .accessibilityLabel(Text(verbatim: L10n.t("ios_chedit_saving", "Saving…")))
-                    } else {
-                        Button(action: save) {
+                    Button {
+                        save()
+                    } label: {
+                        if saving {
+                            ProgressView()
+                                .tint(Color.raftTextPrimary)
+                                .frame(width: 18, height: 18)
+                        } else {
                             Text(verbatim: L10n.t("ios_chedit_save", "Save"))
-                                .font(.custom(RaftFont.semibold, size: 17, relativeTo: .body))
+                                .foregroundStyle(canSave ? Color.raftInk : Color.raftTextTertiary)
                         }
-                        .disabled(!canSave)
-                        .accessibilityIdentifier("edit-agent-name-save")
                     }
+                    .buttonStyle(.glassProminent)
+                    .tint(canSave ? Color.raftYellow : Color.clear)
+                    .disabled(!canSave)
+                    .accessibilityLabel(Text(verbatim: saving ? L10n.t("ios_chedit_saving", "Saving…") : L10n.t("ios_chedit_save", "Save")))
+                    .accessibilityIdentifier("edit-agent-profile-save")
                 }
             }
+            .raftNavigationTitle(L10n.t("ios_agent_edit_profile_title", "Edit profile"), barButtons: true)
         }
-        .presentationDetents([.height(260), .medium])
+        .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .presentationBackground(Color.raftCanvasWarm)
-        .interactiveDismissDisabled(saving)
-        .sensoryFeedback(.success, trigger: successTick)
+        .interactiveDismissDisabled(draft.isDirty || saving)
         .sensoryFeedback(.error, trigger: errorTick)
-        .onAppear {
-            authorityToken = (workspace.accountId, workspace.serverId, agent.id)
-            focused = true
+        .confirmationDialog(
+            Text(verbatim: L10n.t("ios_task_discard", "Discard changes?")),
+            isPresented: $confirmingDiscard,
+            titleVisibility: .visible
+        ) {
+            Button(role: .destructive) { dismiss() } label: {
+                Text(verbatim: L10n.t("ios_task_discard_confirm", "Discard"))
+            }
+            Button(role: .cancel) {} label: {
+                Text(verbatim: L10n.t("ios_task_keep_editing", "Keep editing"))
+            }
         }
-        .onChange(of: name) { _, _ in
-            errorMessage = nil
+        .onAppear {
+            if authorityToken == nil {
+                authorityToken = (workspace.accountId, workspace.serverId, agent.id)
+            }
+        }
+        .onChange(of: draft.name) {
+            if failure != nil, !isDescriptionFailure { failure = nil }
+        }
+        .onChange(of: draft.description) {
+            if failure != nil, !isNameFailure { failure = nil }
+        }
+        .onChange(of: focus) { old, _ in
+            if old == .name, focus != .name, draft.nameIsEmpty { nameTouched = true }
+        }
+        .onChange(of: nameError) { old, new in
+            if old == nil, let new { announce(new) }
+        }
+        .onChange(of: descriptionError) { old, new in
+            if old == nil, let new { announce(new) }
+        }
+        .task {
+            #if DEBUG
+            // Preview screens (§24.3 A1′ evidence): an edit on top of the legacy description, and
+            // `RAFT_PREVIEW_NO_KEYBOARD=1` to keep the keyboard down on short screens.
+            if PreviewGallery.screen == "adv-edit-profile-legacy-edited", !draft.descriptionChanged {
+                draft.description += " Edited."
+            }
+            if ProcessInfo.processInfo.environment["RAFT_PREVIEW_NO_KEYBOARD"] == "1" { return }
+            #endif
+            try? await Task.sleep(for: .milliseconds(350))
+            focus = initialFocus
         }
     }
 
+    private var isNameFailure: Bool {
+        if case .name = failure { return true }
+        return false
+    }
+
+    private var isDescriptionFailure: Bool {
+        if case .description = failure { return true }
+        return false
+    }
+
+    // MARK: Fields
+
+    private var nameField: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(verbatim: L10n.t("ios_chedit_name", "Name"))
+                .raftFont(.footnoteStrong)
+                .foregroundStyle(Color.raftTextSecondary)
+                .padding(.bottom, 8)
+                .accessibilityHidden(true)
+            HStack(spacing: 4) {
+                TextField(
+                    text: $draft.name,
+                    prompt: Text(verbatim: L10n.t("ios_agent_edit_name_placeholder", "Display name"))
+                        .foregroundStyle(Color.raftTextTertiary)
+                ) { Text(verbatim: "") }
+                    .font(.custom(RaftFont.semibold, size: 17, relativeTo: .body))
+                    .foregroundStyle(Color.raftTextPrimary)
+                    .autocorrectionDisabled()
+                    .submitLabel(.next)
+                    .onSubmit { focus = .description }
+                    .focused($focus, equals: .name)
+                    .accessibilityLabel(Text(verbatim: L10n.t("ios_agent_edit_name_field_a11y", "Agent name")))
+                    .accessibilityValue(Text(verbatim: RaftField.accessibilityValue(text: draft.name, placeholder: "", masked: false, error: nameError)))
+                    .accessibilityIdentifier("edit-agent-name-field")
+                // Clear button while editing a non-empty name (as in Colo's ep-03 / ep-04).
+                if focus == .name, !draft.name.isEmpty, !saving {
+                    Button {
+                        draft.name = ""
+                        focus = .name
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 17))
+                            .foregroundStyle(Color.raftTextTertiary)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.trailing, -10)
+                    .accessibilityLabel(Text(verbatim: L10n.t("search_home_clear", "Clear")))
+                    .accessibilityIdentifier("edit-agent-name-clear")
+                }
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 52)
+            .contentShape(Rectangle())
+            .onTapGesture { focus = .name }
+            .modifier(EditFieldChrome(error: nameFieldInvalid, focused: focus == .name))
+            if let nameError {
+                profileErrorLine(nameError)
+                    .padding(.top, 6)
+                    .padding(.horizontal, 4)
+                    .accessibilityIdentifier("edit-agent-name-error")
+            }
+        }
+    }
+
+    private var descriptionField: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(verbatim: L10n.t("ios_agent_edit_desc_label", "Description"))
+                .raftFont(.footnoteStrong)
+                .foregroundStyle(Color.raftTextSecondary)
+                .padding(.bottom, 8)
+                .accessibilityHidden(true)
+            TextField(
+                text: $draft.description,
+                prompt: Text(verbatim: L10n.t("ios_agent_edit_desc_placeholder", "What does this Agent do?"))
+                    .foregroundStyle(Color.raftTextTertiary),
+                axis: .vertical
+            ) { Text(verbatim: "") }
+                .lineLimit(4...10)
+                .font(.system(size: 15 * bodyScale))
+                .lineSpacing(3)
+                .foregroundStyle(Color.raftTextPrimary)
+                .focused($focus, equals: .description)
+                .accessibilityLabel(Text(verbatim: L10n.t("ios_agent_edit_desc_label", "Description")))
+                .accessibilityValue(Text(verbatim: RaftField.accessibilityValue(text: draft.description, placeholder: "", masked: false, error: descriptionError)))
+                .accessibilityIdentifier("edit-agent-desc-field")
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .frame(minHeight: 120, alignment: .top)
+                .contentShape(Rectangle())
+                .onTapGesture { focus = .description }
+                .modifier(EditFieldChrome(error: descriptionError != nil, focused: focus == .description))
+            HStack(alignment: .lastTextBaseline, spacing: 12) {
+                descriptionNote
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(verbatim: L10n.f("ios_agent_edit_desc_counter", "%1$d/300", draft.descriptionCount))
+                    .font(.custom(RaftFont.mono, size: 12, relativeTo: .caption))
+                    .foregroundStyle(counterColor)
+                    .fixedSize()
+                    .accessibilityLabel(Text(verbatim: L10n.f("ios_agent_edit_desc_counter_a11y", "%1$d of 300 characters", draft.descriptionCount)))
+                    .accessibilityIdentifier("edit-agent-desc-counter")
+            }
+            .padding(.top, 6)
+            .padding(.horizontal, 4)
+        }
+    }
+
+    @ViewBuilder
+    private var descriptionNote: some View {
+        if let descriptionError {
+            Text(verbatim: descriptionError)
+                .font(.system(size: 12.5 * noteScale))
+                .foregroundStyle(Color.raftDanger)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("edit-agent-desc-error")
+        } else if draft.descriptionNote == .legacyOverLimit {
+            Text(verbatim: L10n.t(
+                "ios_agent_edit_desc_legacy_over_limit",
+                "This description is over 300 characters. You can still change the name; shorten the description to 300 characters or fewer to edit it."
+            ))
+            .font(.system(size: 12.5 * noteScale))
+            .foregroundStyle(Color.raftWarning)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("edit-agent-desc-legacy")
+        } else {
+            Text(verbatim: L10n.t("ios_agent_edit_desc_hint", "Write a sentence or two about its role. Send longer instructions in chat."))
+                .font(.system(size: 12.5 * noteScale))
+                .foregroundStyle(Color.raftTextTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var counterColor: Color {
+        if case .description = failure { return .raftDanger }
+        switch draft.counterTone {
+        case .normal: return .raftTextTertiary
+        case .warning: return .raftWarning
+        case .danger: return .raftDanger
+        }
+    }
+
+    private func profileErrorLine(_ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: "exclamationmark.circle.fill")
+                .font(.system(size: 15 * errorScale))
+                .accessibilityHidden(true)
+            Text(verbatim: text)
+                .font(.system(size: 13 * errorScale))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .foregroundStyle(Color.raftDanger)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func announce(_ text: String) {
+        errorTick += 1
+        AccessibilityNotification.Announcement(text).post()
+    }
+
+    // MARK: Actions
+
+    private func cancel() {
+        if draft.isDirty { confirmingDiscard = true } else { dismiss() }
+    }
+
+    private var authorityHolds: Bool {
+        guard let token = authorityToken else { return false }
+        return token.accountId == workspace.accountId
+            && token.serverId == workspace.serverId
+            && token.agentId == agent.id
+    }
+
     private func save() {
-        guard canSave else { return }
-        guard let token = authorityToken,
-              token.accountId == workspace.accountId,
-              token.serverId == workspace.serverId,
-              token.agentId == agent.id else {
+        guard !saving else { return }
+        if draft.nameIsEmpty {
+            nameTouched = true
+            focus = .name
+            return
+        }
+        guard draft.canSave, let body = draft.patch else { return }
+        guard authorityHolds else {
             dismiss()
             return
         }
         saving = true
-        errorMessage = nil
-        let targetName = trimmed
-        let preservedDescription: PatchValue<String> = agent.description.map { .value($0) } ?? .omit
+        failure = nil
+        let agentId = agent.id
         Task {
             do {
-                _ = try await workspace.agentAdvanced.patchAgent(
-                    agent.id,
-                    body: AgentPatchRequest(
-                        name: targetName,
-                        displayName: targetName,
-                        description: preservedDescription
-                    )
-                )
-                guard token.accountId == workspace.accountId,
-                      token.serverId == workspace.serverId else {
-                    saving = false
+                _ = try await workspace.agentAdvanced.patchAgent(agentId, body: body)
+                saving = false
+                guard authorityHolds else {
                     dismiss()
                     return
                 }
-                saving = false
-                successTick += 1
-                model.showToast(.success(L10n.t("ios_agent_edit_name_saved", "Name updated")))
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                model.showToast(.success(L10n.t("ios_agent_edit_profile_saved", "Profile updated")))
                 dismiss()
             } catch {
                 saving = false
-                errorTick += 1
-                errorMessage = AgentAdvancedErrorText.describe(
-                    error,
-                    fallback: L10n.t("ios_agent_edit_name_failed", "Couldn’t update name. Try again.")
-                )
-            }
-        }
-    }
-}
-
-// MARK: A2 — Edit Agent Description Sheet
-
-/// Supports legacy descriptions > 300 characters smoothly: shows a warning banner when unchanged,
-/// switches to a blocking error when edited and still > 300 characters, and sends `null` when cleared.
-struct EditAgentDescriptionSheet: View {
-    let agent: AgentProfile
-
-    @Environment(AppModel.self) private var model
-    @Environment(Workspace.self) private var workspace
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    @State private var text: String
-    @State private var saving = false
-    @State private var errorMessage: String?
-    @State private var successTick = 0
-    @State private var errorTick = 0
-    @FocusState private var focused: Bool
-
-    init(agent: AgentProfile) {
-        self.agent = agent
-        _text = State(initialValue: agent.description ?? "")
-    }
-
-    private var validation: AgentBioValidation.State {
-        AgentBioValidation.evaluate(initial: agent.description, current: text)
-    }
-
-    private var counterColor: Color {
-        if validation.count > AgentBioValidation.maxLength {
-            return validation.hasChanged ? .raftDanger : .raftWarning
-        }
-        if validation.count >= 270 {
-            return .raftWarning
-        }
-        return .raftTextTertiary
-    }
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    if validation.isLegacyOverLimit {
-                        agentWarningBanner(
-                            L10n.t(
-                                "ios_agent_edit_desc_legacy_over_limit",
-                                "This description is over the 300-character limit. Shorten it to 300 characters or fewer to save changes."
-                            ),
-                            icon: "info.circle.fill"
-                        )
-                        .transition(.opacity)
-                        .accessibilityIdentifier("edit-agent-desc-legacy-banner")
-                    } else if validation.blocksSave {
-                        agentDangerBanner(
-                            L10n.t(
-                                "ios_agent_create_error_desc_too_long",
-                                "Description must be 300 characters or fewer."
-                            )
-                        )
-                        .transition(.opacity)
-                        .accessibilityIdentifier("edit-agent-desc-overlimit-banner")
-                    }
-
-                    RaftGroupCard {
-                        TextField(
-                            "",
-                            text: $text,
-                            prompt: Text(verbatim: L10n.t("ios_agent_edit_desc_placeholder", "What does this Agent do?"))
-                                .foregroundStyle(Color.raftTextDisabled),
-                            axis: .vertical
-                        )
-                        .font(.system(size: 15))
-                        .lineSpacing(3)
-                        .foregroundStyle(Color.raftTextPrimary)
-                        .lineLimit(5...10)
-                        .focused($focused)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 12)
-                        .accessibilityIdentifier("edit-agent-desc-field")
-                    }
-
-                    HStack(alignment: .top, spacing: 12) {
-                        Text(verbatim: L10n.t("ios_agent_edit_desc_hint", "Write a sentence or two about its role. Send longer instructions in chat."))
-                            .raftFont(.footnote)
-                            .foregroundStyle(Color.raftTextTertiary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 8)
-                        Text(verbatim: L10n.f("ios_agent_edit_desc_counter", "%1$d/300", validation.count))
-                            .font(.custom(RaftFont.mono, size: 12, relativeTo: .caption))
-                            .foregroundStyle(counterColor)
-                            .fixedSize()
-                            .accessibilityLabel(Text(verbatim: L10n.f("ios_agent_edit_desc_counter_a11y", "%1$d of 300 characters", validation.count)))
-                            .accessibilityIdentifier("edit-agent-desc-counter")
-                    }
-                    .padding(.horizontal, 20)
-
-                    if let errorMessage {
-                        inlineErrorRow(errorMessage)
-                            .padding(.horizontal, 20)
-                            .accessibilityIdentifier("edit-agent-desc-error")
-                    }
+                guard authorityHolds else {
+                    dismiss()
+                    return
                 }
-                .padding(.top, 16)
-                .padding(.bottom, 24)
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: validation.blocksSave)
-            }
-            .scrollDismissesKeyboard(.interactively)
-            .background(Color.raftCanvasWarm.ignoresSafeArea())
-            .navigationTitle(Text(verbatim: L10n.t("ios_agent_edit_desc_title", "Edit description")))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(role: .cancel) {
-                        dismiss()
-                    } label: {
-                        Text(L10n.t("common_cancel", "Cancel"))
-                    }
-                    .disabled(saving)
-                    .accessibilityIdentifier("edit-agent-desc-cancel")
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    if saving {
-                        ProgressView()
-                            .accessibilityLabel(Text(verbatim: L10n.t("ios_chedit_saving", "Saving…")))
-                    } else {
-                        Button(action: save) {
-                            Text(verbatim: L10n.t("ios_chedit_save", "Save"))
-                                .font(.custom(RaftFont.semibold, size: 17, relativeTo: .body))
-                        }
-                        .disabled(!validation.canSave || saving)
-                        .accessibilityIdentifier("edit-agent-desc-save")
-                    }
-                }
+                handle(error)
             }
         }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Color.raftCanvasWarm)
-        .interactiveDismissDisabled(saving)
-        .sensoryFeedback(.success, trigger: successTick)
-        .sensoryFeedback(.error, trigger: errorTick)
-        .onAppear { focused = true }
-        .onChange(of: text) { _, _ in errorMessage = nil }
     }
 
-    private func save() {
-        let state = validation
-        guard state.canSave, !saving else { return }
-        saving = true
-        errorMessage = nil
-        let value: PatchValue<String> = state.normalizedCurrent.isEmpty ? .null : .value(state.normalizedCurrent)
-        Task {
-            do {
-                _ = try await workspace.agentAdvanced.patchAgent(
-                    agent.id,
-                    body: AgentPatchRequest(description: value)
-                )
-                saving = false
-                successTick += 1
-                model.showToast(.success(L10n.t("ios_agent_edit_desc_saved", "Description updated")))
-                dismiss()
-            } catch {
-                saving = false
-                errorTick += 1
-                errorMessage = AgentAdvancedErrorText.describe(
-                    error,
-                    fallback: L10n.t("ios_agent_edit_desc_failed", "Couldn’t update description. Try again.")
-                )
-            }
+    private func handle(_ error: Error) {
+        let api = error as? APIError
+        let classified = AgentProfileSaveFailure.classify(
+            status: api?.status,
+            code: api?.serverCode,
+            sentence: api?.serverSentence
+        )
+        switch classified {
+        case .forbidden:
+            errorTick += 1
+            let agentId = agent.id
+            dismiss()
+            model.showToast(.failure(L10n.t("ios_agent_error_forbidden", "You don’t have permission to do that")))
+            Task { await workspace.agents.refreshAgent(agentId) }
+        case .name:
+            failure = classified
+            focus = .name
+        case .description:
+            failure = classified
+            focus = .description
+        case .other:
+            failure = .other
         }
     }
 }

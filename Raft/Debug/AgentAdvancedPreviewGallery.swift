@@ -8,6 +8,12 @@ enum AgentAdvancedPreviewGallery {
     static let cindyId = "a-cindy"
     static let archivedAgentId = "a-legacy"
 
+    /// A description saved before the 300-character limit (§24.3 A1′ §5): 400+ characters.
+    static let legacyLongDescription = String(
+        repeating: "Release engineering & QA agent for the iOS app. Audits PRs, triages Linear issues, and drafts release checklists. ",
+        count: 4
+    ).trimmingCharacters(in: .whitespaces)
+
     static let allScreens: [String] = [
         "adv-01",
         "adv-02",
@@ -20,7 +26,10 @@ enum AgentAdvancedPreviewGallery {
         "adv-08-dirty",
         "adv-09",
         "adv-10",
-        "adv-edit-desc",
+        "adv-edit-profile-name",
+        "adv-edit-profile-desc",
+        "adv-edit-profile-legacy",
+        "adv-edit-profile-legacy-edited",
         "adv-edit-avatar",
         "adv-edit-runtime",
         "adv-edit-runtime-empty",
@@ -82,7 +91,9 @@ enum AgentAdvancedPreviewGallery {
                 activity: "working",
                 status: "active",
                 activityDetail: "Auditing SwiftUI navigation paths",
-                description: "Release engineering & QA agent for the iOS app. Audits PRs, triages Linear issues, and drafts release checklists.",
+                description: screen.hasPrefix("adv-edit-profile-legacy")
+                    ? legacyLongDescription
+                    : "Release engineering & QA agent for the iOS app. Audits PRs, triages Linear issues, and drafts release checklists.",
                 model: "claude-sonnet-4-5",
                 machineId: "m-studio",
                 computerName: "Mac Studio",
@@ -902,7 +913,7 @@ enum AgentAdvancedPreviewGallery {
         case "adv-02":
             workspace.agentAdvanced.setGroupMode(.computer)
             model.agentsPath = []
-        case "adv-03", "adv-edit-desc", "adv-edit-avatar", "adv-edit-runtime", "adv-edit-runtime-empty", "adv-archive":
+        case "adv-03", "adv-edit-profile-name", "adv-edit-profile-desc", "adv-edit-profile-legacy", "adv-edit-profile-legacy-edited", "adv-edit-avatar", "adv-edit-runtime", "adv-edit-runtime-empty", "adv-archive":
             workspace.agentAdvanced.setGroupMode(.status)
             model.agentsPath = [.agent(cindyId)]
         case "adv-04":
