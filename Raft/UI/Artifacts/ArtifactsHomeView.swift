@@ -74,7 +74,9 @@ struct ArtifactsHomeView: View {
             }
         }
         .refreshable {
-            await store.refresh()
+            await detachedRefresh {
+                await store.refresh()
+            }
         }
         .resolvesAvatars(workspace.directory, avatarNeeds)
         .task(id: workspace.serverId) {

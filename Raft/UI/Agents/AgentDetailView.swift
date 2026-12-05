@@ -347,14 +347,16 @@ struct AgentDetailView: View {
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .refreshable {
-                await store.refreshMachines()
-                await store.loadDetail(agentId)
-                await advStore.loadDetailSupplementary(
-                    agentId: agentId,
-                    isArchived: false,
-                    isRemoteProfileOnly: isRemoteProfileOnly,
-                    hasPrivateAccess: hasPrivate
-                )
+                await detachedRefresh {
+                    await store.refreshMachines()
+                    await store.loadDetail(agentId)
+                    await advStore.loadDetailSupplementary(
+                        agentId: agentId,
+                        isArchived: false,
+                        isRemoteProfileOnly: isRemoteProfileOnly,
+                        hasPrivateAccess: hasPrivate
+                    )
+                }
             }
         }
         .accessibilityIdentifier("agent-detail")
@@ -440,7 +442,9 @@ struct AgentDetailView: View {
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .refreshable {
-                await advStore.loadArchiveDetail(agent.id, force: true)
+                await detachedRefresh {
+                    await advStore.loadArchiveDetail(agent.id, force: true)
+                }
             }
         }
         .accessibilityIdentifier("agent-archived-detail")

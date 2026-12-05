@@ -411,6 +411,22 @@ final class TaskStore {
         return openCounts[channelId]
     }
 
+    /// Pull to refresh on Mine / All, through `detachedRefresh`: the load's `begin` writes the
+    /// list, so run in the pull's own task it was cancelled within milliseconds (`-999`).
+    func refresh(_ scope: TaskScope, query: TaskQuery) async {
+        await detachedRefresh {
+            switch scope {
+            case .mine: await self.loadMine(query: query)
+            case .all: await self.loadAll(query: query)
+            }
+        }
+    }
+
+    /// Pull to refresh on a channel's tasks (see `refresh(_:query:)`).
+    func refreshChannel(_ channelId: String) async {
+        await detachedRefresh { await self.loadChannel(channelId) }
+    }
+
     /// After a reconnect: reload what is loaded, with the same queries.
     func refreshLoaded() async {
         if mine.isLoaded { await loadMine(query: mine.query ?? TaskQuery()) }

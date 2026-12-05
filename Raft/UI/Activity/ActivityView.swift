@@ -51,7 +51,7 @@ struct ActivityView: View {
                 .accessibilityIdentifier("activity-mark-all-read")
             }
         }
-        .refreshable { await store.load() }
+        .refreshable { await detachedRefresh { await store.load() } }
         .resolvesAvatars(workspace.directory, avatarNeeds)
         .task {
             let filter = loadStoredFilter()

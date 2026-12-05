@@ -37,7 +37,7 @@ struct ComputersView: View {
         }
         .animation(.easeOut(duration: 0.25), value: showsOfflineBanner)
         .animation(.easeOut(duration: 0.25), value: showsRefreshErrorBanner)
-        .refreshable { await store.load() }
+        .refreshable { await detachedRefresh { await store.load() } }
         .task { await store.refreshIfStale() }
         .task(id: store.phase == .loading) {
             showsSkeleton = false

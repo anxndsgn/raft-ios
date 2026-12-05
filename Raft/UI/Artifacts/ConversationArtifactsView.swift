@@ -28,7 +28,9 @@ struct ConversationArtifactsView: View {
             subtitle: title.isEmpty ? nil : title
         )
         .refreshable {
-            await activeStore?.load()
+            await detachedRefresh {
+                await activeStore?.load()
+            }
         }
         .resolvesAvatars(workspace.directory, avatarNeeds)
         .task(id: channelId) {

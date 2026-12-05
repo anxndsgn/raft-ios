@@ -191,7 +191,7 @@ struct MemberProfileView: View {
                     .accessibilityHidden(!showsTitle)
             }
         }
-        .refreshable { await profile.load(userId: userId, workspace: workspace) }
+        .refreshable { await detachedRefresh { await profile.load(userId: userId, workspace: workspace) } }
         .task { await profile.load(userId: userId, workspace: workspace) }
         .subscribesAgentActivity(
             workspace,

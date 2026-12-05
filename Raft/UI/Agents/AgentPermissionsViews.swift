@@ -75,8 +75,10 @@ struct AgentAppAccessView: View {
         .background(Color.raftCanvasWarm.ignoresSafeArea())
         .raftNavigationTitle(L10n.t("ios_agent_entry_app_access", "App access"), subtitle: agent?.visibleName)
         .refreshable {
-            await advStore.loadAppAccess(agentId, force: true)
-            await advStore.loadAppEvents(agentId, clientId: advStore.appEvents[agentId]?.selectedClientId, reset: true)
+            await detachedRefresh {
+                await advStore.loadAppAccess(agentId, force: true)
+                await advStore.loadAppEvents(agentId, clientId: advStore.appEvents[agentId]?.selectedClientId, reset: true)
+            }
         }
         .task {
             await advStore.loadAppAccess(agentId)
@@ -1491,8 +1493,10 @@ struct AgentBuiltinScopesView: View {
         }
         .animation(.snappy(duration: 0.22), value: hasUnsavedChanges)
         .refreshable {
-            await advStore.loadBuiltinScopes(agentId, force: true)
-            syncDraftFromStore(overwriteDirty: true)
+            await detachedRefresh {
+                await advStore.loadBuiltinScopes(agentId, force: true)
+                syncDraftFromStore(overwriteDirty: true)
+            }
         }
         .onAppear {
             syncDraftFromStore(overwriteDirty: false)

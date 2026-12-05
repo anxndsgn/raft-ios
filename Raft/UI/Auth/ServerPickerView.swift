@@ -28,7 +28,7 @@ struct ServerPickerView: View {
         .raftNavigationTitle(L10n.t("auth_server_title_choose", "Choose server"))
         .navigationBarBackButtonHidden(!showsBack)
         .safariSheet($safariURL)
-        .refreshable { await model.servers.reload() }
+        .refreshable { await detachedRefresh { await model.servers.reload() } }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await model.servers.reload() } }
         }

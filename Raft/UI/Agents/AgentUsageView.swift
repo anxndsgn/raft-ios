@@ -44,7 +44,7 @@ struct AgentUsageView: View {
         .scrollContentBackground(.hidden)
         .background(Color.raftCanvasWarm.ignoresSafeArea())
         .raftNavigationTitle(UsageStrings.title, subtitle: agentName)
-        .refreshable { await model?.load(silent: true) }
+        .refreshable { await detachedRefresh { await model?.load(silent: true) } }
         .task {
             if model == nil {
                 model = AgentUsageModel(agentId: agentId, range: loadStoredRange(), api: workspace.api, serverId: workspace.serverId)
