@@ -231,6 +231,31 @@ struct TaskStoreListTests {
         #expect(store.all.phase == .loaded && store.all.errorWhileLoaded == nil)
     }
 
+    /// Pull to refresh: SwiftUI cancels the pull's task while the reload is in flight (a new
+    /// refresh action when the body runs again); the reload still lands.
+    @Test func refreshOutlivesACancelledPull() async {
+        let core = TestCore(session: sampleSession())
+        let store = await makeTaskStore(core)
+        core.server.on("GET tasks/server", .json(200, #"{"tasks":[],"next_cursor":null}"#))
+        core.server.on("GET tasks/channel/c1", .json(200, #"{"tasks":[]}"#))
+        await store.loadAll()
+        await store.loadChannel("c1")
+        #expect(store.all.ids.isEmpty && store.channel["c1"]?.ids.isEmpty == true)
+        core.server.latency = 0.2
+        core.server.on("GET tasks/server", .json(200, #"{"tasks":[\#(taskJSON(id: "t1"))],"next_cursor":null}"#))
+        core.server.on("GET tasks/channel/c1", .json(200, #"{"tasks":[\#(taskJSON(id: "t1"))]}"#))
+        let pull = Task { await store.refresh(.all, query: TaskQuery()) }
+        let channelPull = Task { await store.refreshChannel("c1") }
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        pull.cancel()
+        channelPull.cancel()
+        await pull.value
+        await channelPull.value
+        #expect(store.all.phase == .loaded && store.all.errorWhileLoaded == nil)
+        #expect(store.all.ids == ["t1"])
+        #expect(store.channel["c1"]?.ids == ["t1"])
+    }
+
     @Test func cancellationIsRecognised() {
         #expect(TaskStore.isCancellation(CancellationError()))
         #expect(TaskStore.isCancellation(URLError(.cancelled)))

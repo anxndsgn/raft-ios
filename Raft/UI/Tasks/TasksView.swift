@@ -167,7 +167,7 @@ struct TasksView: View {
                 listContent(groups)
             }
         }
-        .refreshable { await load(query) }
+        .refreshable { await store.refresh(scope, query: query) }
     }
 
     @ViewBuilder private func listContent(_ groups: [TaskGroup]) -> some View {
@@ -220,7 +220,7 @@ struct TasksView: View {
                 VStack(spacing: 0) {
                     banner
                     TaskBoardView(columns: columns, actions: rowActions, position: $boardColumn, resetKey: AnyHashable(prefs.filters)) {
-                        await load(query)
+                        await store.refresh(scope, query: query)
                     }
                 }
                 .ignoresSafeArea(.container, edges: .bottom)
@@ -247,7 +247,7 @@ struct TasksView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.bottom, 24)
                 }
-                .refreshable { await load(query) }
+                .refreshable { await store.refresh(scope, query: query) }
             }
         }
     }

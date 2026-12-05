@@ -411,6 +411,25 @@ final class TaskStore {
         return openCounts[channelId]
     }
 
+    /// Pull to refresh on Mine / All: the reload runs in a task of its own and the pull waits for
+    /// it. SwiftUI cancels a `.refreshable` action's task when the view's body runs again and
+    /// hands the scroll view a new action, and the load itself makes it run again (`begin` writes
+    /// the list), so a reload run in the pull's own task was cancelled within milliseconds
+    /// (`-999`) and quietly dropped: the spinner showed, nothing reloaded.
+    func refresh(_ scope: TaskScope, query: TaskQuery) async {
+        await Task {
+            switch scope {
+            case .mine: await loadMine(query: query)
+            case .all: await loadAll(query: query)
+            }
+        }.value
+    }
+
+    /// Pull to refresh on a channel's tasks (see `refresh(_:query:)`).
+    func refreshChannel(_ channelId: String) async {
+        await Task { await loadChannel(channelId) }.value
+    }
+
     /// After a reconnect: reload what is loaded, with the same queries.
     func refreshLoaded() async {
         if mine.isLoaded { await loadMine(query: mine.query ?? TaskQuery()) }

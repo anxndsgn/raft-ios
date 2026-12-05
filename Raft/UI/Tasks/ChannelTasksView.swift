@@ -127,7 +127,7 @@ struct ChannelTasksView: View {
                 Color.clear.frame(height: 24)
             }
         }
-        .refreshable { await store.loadChannel(channelId) }
+        .refreshable { await store.refreshChannel(channelId) }
     }
 
     @ViewBuilder private func listContent(_ groups: [TaskGroup]) -> some View {
@@ -165,7 +165,7 @@ struct ChannelTasksView: View {
                 VStack(spacing: 0) {
                     banner
                     TaskBoardView(columns: columns, actions: rowActions, showsChannel: false, position: $boardColumn, resetKey: AnyHashable(filters)) {
-                        await store.loadChannel(channelId)
+                        await store.refreshChannel(channelId)
                     }
                 }
                 .ignoresSafeArea(.container, edges: .bottom)
@@ -190,7 +190,7 @@ struct ChannelTasksView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.bottom, 24)
                 }
-                .refreshable { await store.loadChannel(channelId) }
+                .refreshable { await store.refreshChannel(channelId) }
             }
         }
     }
