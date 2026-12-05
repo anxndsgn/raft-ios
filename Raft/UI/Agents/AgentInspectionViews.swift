@@ -403,8 +403,10 @@ struct AgentWorkspaceView: View {
             }
         }
         .refreshable {
-            expandedDirs.removeAll()
-            await advStore.loadWorkspaceDirectory(agentId, dirPath: "", force: true)
+            await detachedRefresh {
+                expandedDirs.removeAll()
+                await advStore.loadWorkspaceDirectory(agentId, dirPath: "", force: true)
+            }
         }
         .task {
             await advStore.loadWorkspaceDirectory(agentId, dirPath: "")
@@ -1170,7 +1172,7 @@ struct AgentChatsView: View {
         }
         .background(Color.raftCanvasWarm.ignoresSafeArea())
         .raftNavigationTitle(L10n.t("ios_agent_entry_chats", "Chats"), subtitle: agent?.visibleName)
-        .refreshable { await advStore.loadChats(agentId, force: true) }
+        .refreshable { await detachedRefresh { await advStore.loadChats(agentId, force: true) } }
         .task { await advStore.loadChats(agentId) }
         .accessibilityIdentifier("agent-chats-page")
     }

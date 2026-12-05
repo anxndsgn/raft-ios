@@ -394,7 +394,7 @@ struct ArchivedAgentsView: View {
         }
         .background(Color.raftCanvasWarm.ignoresSafeArea())
         .raftNavigationTitle(L10n.t("ios_settings_archived_agents", "Archived Agents"))
-        .refreshable { await advStore.loadArchivedAgents(force: true) }
+        .refreshable { await detachedRefresh { await advStore.loadArchivedAgents(force: true) } }
         .task { await advStore.loadArchivedAgents() }
         .accessibilityIdentifier("archived-agents-page")
     }

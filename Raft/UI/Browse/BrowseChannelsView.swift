@@ -66,7 +66,7 @@ struct BrowseChannelsView: View {
         }
         .scrollDismissesKeyboard(.immediately)
         .background(Color.raftCanvasWarm.ignoresSafeArea())
-        .refreshable { await list.refresh() }
+        .refreshable { await detachedRefresh { await list.refresh() } }
         .safeAreaBar(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
                 SearchHeader(

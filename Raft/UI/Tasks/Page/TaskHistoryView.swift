@@ -36,7 +36,7 @@ struct TaskHistoryView: View {
             try? await Task.sleep(for: .milliseconds(300))
             if !Task.isCancelled { showsSpinner = true }
         }
-        .refreshable { await load() }
+        .refreshable { await detachedRefresh { await load() } }
     }
 
     @ViewBuilder private var content: some View {

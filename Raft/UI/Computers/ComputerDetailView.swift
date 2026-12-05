@@ -165,8 +165,10 @@ struct ComputerDetailView: View {
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .refreshable {
-                await store.load()
-                await store.loadDetail(machineId: machineId)
+                await detachedRefresh {
+                    await store.load()
+                    await store.loadDetail(machineId: machineId)
+                }
             }
         }
         .accessibilityIdentifier("computer-detail")

@@ -54,7 +54,7 @@ struct SavedView: View {
             // page never does, so record "there were rows" here.
             if !isEmpty { hadEntries = true }
         }
-        .refreshable { await saved.refresh() }
+        .refreshable { await detachedRefresh { await saved.refresh() } }
         .resolvesAvatars(workspace.directory, avatarNeeds)
         .task { await saved.refresh() }
         .task(id: saved.phase == .loading) {

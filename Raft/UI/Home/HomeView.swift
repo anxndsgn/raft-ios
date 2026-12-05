@@ -69,9 +69,11 @@ struct HomeView: View {
         }
         .animation(showsBanner ? .easeOut(duration: 0.25) : .easeIn(duration: 0.2), value: showsBanner)
         .refreshable {
-            await list.refresh()
-            await extras.load()
-            relayout()
+            await detachedRefresh {
+                await list.refresh()
+                await extras.load()
+                relayout()
+            }
         }
         .onAppear {
             relayout()

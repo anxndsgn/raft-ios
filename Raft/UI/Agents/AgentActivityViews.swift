@@ -601,7 +601,7 @@ struct AgentLogView: View {
         }
         .background(Color.raftCanvasWarm.ignoresSafeArea())
         .raftNavigationTitle(L10n.t("ios_agent_section_activity", "Activity"), subtitle: agent?.visibleName)
-        .refreshable { await store.loadLog(agentId) }
+        .refreshable { await detachedRefresh { await store.loadLog(agentId) } }
         .task { await store.loadLog(agentId) }
         .accessibilityIdentifier("agent-log")
     }
@@ -683,7 +683,7 @@ struct AgentRemindersView: View {
         }
         .background(Color.raftCanvasWarm.ignoresSafeArea())
         .raftNavigationTitle(L10n.t("ios_agent_section_reminders", "Reminders"), subtitle: store.agent(agentId)?.visibleName)
-        .refreshable { await store.loadReminders(agentId) }
+        .refreshable { await detachedRefresh { await store.loadReminders(agentId) } }
         .task { await store.loadReminders(agentId) }
         .onChange(of: list.count, initial: true) { _, count in
             if count > 0 { hadReminders = true }
