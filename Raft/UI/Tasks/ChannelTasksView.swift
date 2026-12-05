@@ -77,7 +77,6 @@ struct ChannelTasksView: View {
                 }
             }
         }
-        .refreshable { await store.loadChannel(channelId) }
         .resolvesAvatars(workspace.directory, avatarNeeds)
         .task { await store.loadChannel(channelId) }
         .task(id: result.phase == .loading) {
@@ -128,6 +127,7 @@ struct ChannelTasksView: View {
                 Color.clear.frame(height: 24)
             }
         }
+        .refreshable { await store.loadChannel(channelId) }
     }
 
     @ViewBuilder private func listContent(_ groups: [TaskGroup]) -> some View {
@@ -157,12 +157,16 @@ struct ChannelTasksView: View {
         let columns = store.channelBoardColumns(channelId, search: search, filters: filters)
         let isEmpty = columns.allSatisfy(\.tasks.isEmpty)
         return VStack(spacing: 0) {
-            header
+            // Fixed, above the board: no pull reaches it, and nothing below draws over the chips.
+            VStack(spacing: 0) { header }
+                .zIndex(1)
             switch result.phase {
             case .loaded where !isEmpty:
                 VStack(spacing: 0) {
                     banner
-                    TaskBoardView(columns: columns, actions: rowActions, showsChannel: false, position: $boardColumn, resetKey: AnyHashable(filters))
+                    TaskBoardView(columns: columns, actions: rowActions, showsChannel: false, position: $boardColumn, resetKey: AnyHashable(filters)) {
+                        await store.loadChannel(channelId)
+                    }
                 }
                 .ignoresSafeArea(.container, edges: .bottom)
             case .idle, .loading:
@@ -186,6 +190,7 @@ struct ChannelTasksView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.bottom, 24)
                 }
+                .refreshable { await store.loadChannel(channelId) }
             }
         }
     }

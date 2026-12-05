@@ -44,6 +44,11 @@ struct TaskBoardView: View {
     @Binding var position: String?
     /// A change (the filters) sends the board back to its first column (Colo 6077).
     var resetKey: AnyHashable = 0
+    /// Pull to refresh, on each column's own vertical scroll view only. `.refreshable` set on
+    /// the whole page went to the first scroll view under it, sideways ones too: the filter
+    /// chips' row, where a sideways drag pulled the chips down under the column headers and
+    /// reloaded (XIN, Ato 7542).
+    let refresh: @Sendable () async -> Void
 
     var body: some View {
         GeometryReader { proxy in
@@ -51,7 +56,7 @@ struct TaskBoardView: View {
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: TaskBoardLayout.spacing) {
                     ForEach(columns) { column in
-                        TaskBoardColumnView(column: column, actions: actions, showsChannel: showsChannel)
+                        TaskBoardColumnView(column: column, actions: actions, showsChannel: showsChannel, refresh: refresh)
                             .frame(width: width)
                     }
                 }
@@ -92,6 +97,7 @@ struct TaskBoardColumnView: View {
     let column: TaskBoardColumn
     let actions: TaskRowActions
     var showsChannel = true
+    let refresh: @Sendable () async -> Void
 
     @Environment(Workspace.self) private var workspace
 
@@ -130,6 +136,7 @@ struct TaskBoardColumnView: View {
         }
         .scrollIndicators(.hidden)
         .scrollEdgeEffectHidden(true, for: .top)
+        .refreshable(action: refresh)
     }
 
     private func card(_ task: TaskItem, now: Date) -> some View {

@@ -84,7 +84,6 @@ struct TasksView: View {
                 }
             }
         }
-        .refreshable { await load(query) }
         .resolvesAvatars(workspace.directory, avatarNeeds)
         .task(id: search) {
             // Clearing applies at once; typing waits for a 300ms pause.
@@ -168,6 +167,7 @@ struct TasksView: View {
                 listContent(groups)
             }
         }
+        .refreshable { await load(query) }
     }
 
     @ViewBuilder private func listContent(_ groups: [TaskGroup]) -> some View {
@@ -212,12 +212,16 @@ struct TasksView: View {
         let columns = store.boardColumns(scope)
         let isEmpty = columns.allSatisfy(\.tasks.isEmpty)
         return VStack(spacing: 0) {
-            header
+            // Fixed, above the board: no pull reaches it, and nothing below draws over the chips.
+            VStack(spacing: 0) { header }
+                .zIndex(1)
             switch result.phase {
             case .loaded where !isEmpty:
                 VStack(spacing: 0) {
                     banner
-                    TaskBoardView(columns: columns, actions: rowActions, position: $boardColumn, resetKey: AnyHashable(prefs.filters))
+                    TaskBoardView(columns: columns, actions: rowActions, position: $boardColumn, resetKey: AnyHashable(prefs.filters)) {
+                        await load(query)
+                    }
                 }
                 .ignoresSafeArea(.container, edges: .bottom)
             case .idle, .loading:
@@ -243,6 +247,7 @@ struct TasksView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.bottom, 24)
                 }
+                .refreshable { await load(query) }
             }
         }
     }
