@@ -47,21 +47,25 @@ struct HomeSections: Equatable {
         directMessageRows: [HomeRow],
         directMessages: [DirectMessageChannel]
     ) -> [HomeRow] {
+        guard !refs.isEmpty else { return [] }
         let channels = Dictionary(channelRows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let dms = Dictionary(directMessageRows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        func dm(peer: String, type: String?) -> HomeRow? {
-            directMessages
-                .first { $0.peerId == peer && (type == nil || $0.peerType == type) }
-                .flatMap { dms[$0.id] }
+        var dmByTypedPeer: [String: HomeRow] = Dictionary(minimumCapacity: directMessages.count)
+        var dmByAnyPeer: [String: HomeRow] = Dictionary(minimumCapacity: directMessages.count)
+        for item in directMessages {
+            guard let row = dms[item.id] else { continue }
+            let typedKey = "\(item.peerType ?? "")\u{0}\(item.peerId)"
+            if dmByTypedPeer[typedKey] == nil { dmByTypedPeer[typedKey] = row }
+            if dmByAnyPeer[item.peerId] == nil { dmByAnyPeer[item.peerId] = row }
         }
         var seen = Set<String>()
         return refs.compactMap { ref -> HomeRow? in
             let row: HomeRow?
             switch ref.kind {
             case "channel": row = channels[ref.id]
-            case "agent": row = dm(peer: ref.id, type: "agent")
-            case "human": row = dm(peer: ref.id, type: "user")
-            default: row = channels[ref.id] ?? dms[ref.id] ?? dm(peer: ref.id, type: nil)
+            case "agent": row = dmByTypedPeer["agent\u{0}\(ref.id)"]
+            case "human": row = dmByTypedPeer["user\u{0}\(ref.id)"]
+            default: row = channels[ref.id] ?? dms[ref.id] ?? dmByAnyPeer[ref.id]
             }
             guard let row, seen.insert(row.id).inserted else { return nil }
             return row

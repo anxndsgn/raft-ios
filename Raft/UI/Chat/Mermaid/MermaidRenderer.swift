@@ -10,7 +10,12 @@ import WebKit
 final class MermaidMetricsCache: Sendable {
     static let shared = MermaidMetricsCache()
 
-    private let lock = OSAllocatedUnfairLock(initialState: [String: MermaidMetrics]())
+    private struct State: Sendable {
+        var hits: [String: MermaidMetrics] = [:]
+        var misses: Set<String> = []
+    }
+
+    private let lock = OSAllocatedUnfairLock(initialState: State())
     let directory: URL
 
     init(directory: URL = MermaidMetricsCache.defaultDirectory()) {
@@ -25,23 +30,40 @@ final class MermaidMetricsCache: Sendable {
     }
 
     func metrics(for key: MermaidKey) -> MermaidMetrics? {
-        if let hit = lock.withLock({ $0[key.sizeKey] }) { return hit }
-        let file = directory.appendingPathComponent(key.sizeKey + ".json")
+        let sizeKey = key.sizeKey
+        let cached: (hit: MermaidMetrics?, missed: Bool) = lock.withLock {
+            ($0.hits[sizeKey], $0.misses.contains(sizeKey))
+        }
+        if let hit = cached.hit { return hit }
+        if cached.missed { return nil }
+        let file = directory.appendingPathComponent(sizeKey + ".json")
         guard let data = try? Data(contentsOf: file),
               let value = try? JSONDecoder().decode(MermaidMetrics.self, from: data)
-        else { return nil }
-        lock.withLock { $0[key.sizeKey] = value }
+        else {
+            lock.withLock { $0.misses.insert(sizeKey) }
+            return nil
+        }
+        lock.withLock { $0.hits[sizeKey] = value }
         return value
     }
 
     func store(_ value: MermaidMetrics, for key: MermaidKey, persist: Bool = true) {
-        lock.withLock { $0[key.sizeKey] = value }
-        guard persist, let data = try? JSONEncoder().encode(value) else { return }
-        try? data.write(to: directory.appendingPathComponent(key.sizeKey + ".json"))
+        let sizeKey = key.sizeKey
+        lock.withLock {
+            $0.hits[sizeKey] = value
+            $0.misses.remove(sizeKey)
+        }
+        guard persist else { return }
+        if let data = try? JSONEncoder().encode(value) {
+            try? data.write(to: directory.appendingPathComponent(sizeKey + ".json"))
+        }
     }
 
     func clear(removeDiskFiles: Bool = true) {
-        lock.withLock { $0.removeAll() }
+        lock.withLock {
+            $0.hits.removeAll()
+            $0.misses.removeAll()
+        }
         guard removeDiskFiles else { return }
         try? FileManager.default.removeItem(at: directory)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -106,13 +128,18 @@ final class MermaidRenderer: NSObject {
         if request.source.count > mermaidSourceLimit { return .failed(.tooLarge) }
         if let failure = failures[sizeKey] { return .failed(failure) }
 
-        // Disk hit: no WebView at all.
+        // Disk hit: no WebView at all (read & decode off main thread).
         if let known = cachedMetrics(request.key) {
             let fit = fit(known, request)
             let imageKey = request.key.imageKey(request.appearance, clipHeight: fit.displaySize.height)
             if let hit = images.object(forKey: imageKey as NSString) { return .drawn(known, hit) }
             let file = directory.appendingPathComponent(imageKey + ".png")
-            if let data = try? Data(contentsOf: file), let image = UIImage(data: data, scale: displayScale) {
+            let scale = displayScale
+            let diskImage = await Task.detached(priority: .userInitiated) { () -> UIImage? in
+                guard let data = try? Data(contentsOf: file), let image = UIImage(data: data, scale: scale) else { return nil }
+                return await image.byPreparingForDisplay() ?? image
+            }.value
+            if let image = diskImage {
                 store(image, key: imageKey)
                 return .drawn(known, image)
             }
@@ -151,15 +178,20 @@ final class MermaidRenderer: NSObject {
         case .success(let value):
             known = value
         }
-        MermaidMetricsCache.shared.store(known, for: request.key)
+        MermaidMetricsCache.shared.store(known, for: request.key, persist: false)
         let fit = fit(known, request)
         // Only what the card shows (§21.2): the capped part, at the card's scale.
         let rect = CGRect(x: 0, y: 0, width: fit.displaySize.width / fit.scale, height: fit.displaySize.height / fit.scale)
         let image = try await snapshot(webView, natural: CGSize(width: known.width, height: known.height), rect: rect, outputWidth: fit.displaySize.width)
         let imageKey = request.key.imageKey(request.appearance, clipHeight: fit.displaySize.height)
         store(image, key: imageKey)
-        if let png = image.pngData() {
-            try? png.write(to: directory.appendingPathComponent(imageKey + ".png"))
+        let metricsKey = request.key
+        let pngFile = directory.appendingPathComponent(imageKey + ".png")
+        Task.detached(priority: .utility) {
+            MermaidMetricsCache.shared.store(known, for: metricsKey, persist: true)
+            if let png = image.pngData() {
+                try? png.write(to: pngFile)
+            }
         }
         return .drawn(known, image)
     }

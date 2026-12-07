@@ -663,10 +663,17 @@ struct QuoteReturn: Equatable {
 
 /// A partial quote's passage in the original, after a jump: `raftYellow@62%` behind the text of
 /// the excerpt's first line, 1.4s, then faded out over 0.8s (2.2s in all). Not found: only the
-/// row's flash.
-@MainActor @Observable
+/// row's flash. Uses per-message `@Observable` entries so highlighting one message never
+/// invalidates sibling message rows.
+@MainActor
 final class QuotePassage {
     static let shared = QuotePassage()
+
+    @MainActor
+    @Observable
+    final class Entry {
+        var needle: String?
+    }
 
     struct Current: Equatable {
         let messageId: String
@@ -675,21 +682,34 @@ final class QuotePassage {
     }
 
     private(set) var current: Current?
+    private var entries: [String: Entry] = [:]
+
+    private func entry(for messageId: String) -> Entry {
+        if let existing = entries[messageId] { return existing }
+        let created = Entry()
+        entries[messageId] = created
+        return created
+    }
 
     func show(messageId: String, excerpt: String) {
         guard let needle = Self.needle(excerpt) else { return }
+        if let prev = current, prev.messageId != messageId {
+            entries[prev.messageId]?.needle = nil
+        }
         let shown = Current(messageId: messageId, needle: needle)
         current = shown
+        entry(for: messageId).needle = needle
         Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(UIAccessibility.isReduceMotionEnabled ? 2200 : 1400))
-            guard self?.current == shown else { return }
-            self?.current = nil
+            guard let self, self.current == shown else { return }
+            self.current = nil
+            self.entries[messageId]?.needle = nil
         }
     }
 
     func needle(for messageId: String?) -> String? {
-        guard let current, let messageId, current.messageId == messageId else { return nil }
-        return current.needle
+        guard let messageId else { return nil }
+        return entry(for: messageId).needle
     }
 
     /// The excerpt's first non-blank line, trimmed.

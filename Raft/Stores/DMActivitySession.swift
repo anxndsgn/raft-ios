@@ -589,7 +589,7 @@ final class DMActivityTracker {
     /// Total distinct steps recorded during the current run (used for "已完成 · N 步").
     private(set) var totalStepCount = 0
     /// Highest `serverSeq` accepted so far.
-    private(set) var lastServerSeq: Int64?
+    @ObservationIgnored private(set) var lastServerSeq: Int64?
 
     @ObservationIgnored private var lastDisplayedAt: Date?
     @ObservationIgnored private var pendingPresentation: (presentation: DMActivityPresentation, timestamp: Date)?

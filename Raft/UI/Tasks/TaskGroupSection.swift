@@ -29,10 +29,15 @@ struct TaskGroupSection: View {
         VStack(spacing: 0) {
             header
             if !collapsed {
+                let tasks = group.tasks
+                let lastIndex = tasks.count - 1
                 RaftGroupCard {
-                    ForEach(Array(group.tasks.enumerated()), id: \.element.id) { index, task in
-                        if index > 0 { RowDivider(inset: 40) }
-                        row(task)
+                    LazyVStack(spacing: 0) {
+                        ForEach(Array(tasks.enumerated()), id: \.element.id) { index, task in
+                            if index > 0 { RowDivider(inset: 40) }
+                            row(task)
+                                .environment(\.raftCardRowEdges, RaftCardRowEdges(top: index == 0, bottom: index == lastIndex))
+                        }
                     }
                 }
                 .transition(.opacity)

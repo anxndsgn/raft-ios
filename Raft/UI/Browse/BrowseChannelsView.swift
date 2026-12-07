@@ -146,15 +146,19 @@ struct BrowseChannelsView: View {
     }
 
     private func group(_ channels: [Channel]) -> some View {
-        RaftGroupCard {
-            ForEach(Array(channels.enumerated()), id: \.element.id) { index, channel in
-                if index > 0 { RowDivider(inset: 53) }
-                NavigationLink(value: AppRoute.conversation(ConversationRef(channelId: channel.id, title: channel.name, kind: .channel, lastReadSeq: channel.maxReadSeq))) {
-                    BrowseChannelRow(channel: channel, query: query, memberCount: list.memberCount(channel.id))
+        let lastIndex = channels.count - 1
+        return RaftGroupCard {
+            LazyVStack(spacing: 0) {
+                ForEach(Array(channels.enumerated()), id: \.element.id) { index, channel in
+                    if index > 0 { RowDivider(inset: 53) }
+                    NavigationLink(value: AppRoute.conversation(ConversationRef(channelId: channel.id, title: channel.name, kind: .channel, lastReadSeq: channel.maxReadSeq))) {
+                        BrowseChannelRow(channel: channel, query: query, memberCount: list.memberCount(channel.id))
+                    }
+                    .buttonStyle(RowButtonStyle())
+                    .environment(\.raftCardRowEdges, RaftCardRowEdges(top: index == 0, bottom: index == lastIndex))
+                    .accessibilityIdentifier("browse-row-\(channel.name)")
+                    .task(id: channel.id) { await list.loadMemberCount(channel.id) }
                 }
-                .buttonStyle(RowButtonStyle())
-                .accessibilityIdentifier("browse-row-\(channel.name)")
-                .task(id: channel.id) { await list.loadMemberCount(channel.id) }
             }
         }
     }

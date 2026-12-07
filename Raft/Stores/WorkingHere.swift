@@ -298,14 +298,25 @@ enum WorkingHereFormat {
         return "\(seconds / 3600)h \(String(format: "%02d", (seconds % 3600) / 60))m"
     }
 
+    private static let formatterLock = NSLock()
+    nonisolated(unsafe) private static var cachedFormatters: [String: DateComponentsFormatter] = [:]
+
     /// "2 minutes, 14 seconds" for VoiceOver, in the app's language.
     static func spokenElapsed(seconds raw: TimeInterval) -> String {
-        let formatter = DateComponentsFormatter()
-        formatter.unitsStyle = .full
-        formatter.allowedUnits = raw >= 3600 ? [.hour, .minute] : [.minute, .second]
-        var calendar = Calendar.current
-        calendar.locale = L10n.locale
-        formatter.calendar = calendar
+        let hoursMode = raw >= 3600
+        let locale = L10n.locale
+        let key = "\(locale.identifier)|\(hoursMode ? "hm" : "ms")"
+        let formatter: DateComponentsFormatter = formatterLock.withLock {
+            if let existing = cachedFormatters[key] { return existing }
+            let created = DateComponentsFormatter()
+            created.unitsStyle = .full
+            created.allowedUnits = hoursMode ? [.hour, .minute] : [.minute, .second]
+            var calendar = Calendar.current
+            calendar.locale = locale
+            created.calendar = calendar
+            cachedFormatters[key] = created
+            return created
+        }
         return formatter.string(from: max(0, raw.rounded(.down))) ?? elapsed(seconds: raw)
     }
 }

@@ -162,8 +162,26 @@ struct MermaidKey: Hashable, Sendable {
         self.maxWidth = maxWidth.rounded(.down)
     }
 
+    nonisolated(unsafe) private static let hashCache: NSCache<NSString, NSString> = {
+        let cache = NSCache<NSString, NSString>()
+        cache.countLimit = 500
+        return cache
+    }()
+
     static func hash(_ source: String) -> String {
-        SHA256.hash(data: Data(source.utf8)).map { String(format: "%02x", $0) }.joined()
+        let ns = source as NSString
+        if let hit = hashCache.object(forKey: ns) { return hit as String }
+        let digest = SHA256.hash(data: Data(source.utf8))
+        let hexChars: [UInt8] = Array("0123456789abcdef".utf8)
+        var out: [UInt8] = []
+        out.reserveCapacity(64)
+        for byte in digest {
+            out.append(hexChars[Int(byte >> 4)])
+            out.append(hexChars[Int(byte & 0x0F)])
+        }
+        let result = String(decoding: out, as: UTF8.self)
+        hashCache.setObject(result as NSString, forKey: ns)
+        return result
     }
 
     var sizeKey: String { "\(sourceHash)-f\(Self.number(fontSize))-w\(Self.number(maxWidth))" }

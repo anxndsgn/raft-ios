@@ -55,15 +55,19 @@ struct HTTPResponse: Sendable {
 
     var errorBody: ServerErrorBody? { ServerErrorBody.parse(data) }
 
-    /// `Retry-After` in seconds (delta-seconds or HTTP-date), nil when absent/unreadable.
-    func retryAfterSeconds(now: Date = Date()) -> Double? {
-        guard let raw = header(HeaderName.retryAfter)?.trimmingCharacters(in: .whitespaces), !raw.isEmpty else { return nil }
-        if let seconds = Double(raw), seconds.isFinite, seconds >= 0 { return seconds }
+    private static let httpDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone(secondsFromGMT: 0)
         formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
-        guard let date = formatter.date(from: raw) else { return nil }
+        return formatter
+    }()
+
+    /// `Retry-After` in seconds (delta-seconds or HTTP-date), nil when absent/unreadable.
+    func retryAfterSeconds(now: Date = Date()) -> Double? {
+        guard let raw = header(HeaderName.retryAfter)?.trimmingCharacters(in: .whitespaces), !raw.isEmpty else { return nil }
+        if let seconds = Double(raw), seconds.isFinite, seconds >= 0 { return seconds }
+        guard let date = Self.httpDateFormatter.date(from: raw) else { return nil }
         return max(0, date.timeIntervalSince(now))
     }
 

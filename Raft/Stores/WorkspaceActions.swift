@@ -2,12 +2,20 @@ import Foundation
 
 /// Writes the screens ask for. Each one is refused while `AppPreferences.readOnly` is on.
 extension Workspace {
-    /// Mark as read (Home long-press, Unread "Mark all read").
+    /// Mark as read (Home long-press, Unread "Mark all read") in parallel.
     func markRead(channelIds: [String]) async throws {
         guard !preferences.readOnly else { throw StoreError.readOnly }
-        for id in channelIds {
-            try await api.markChannelReadAll(channelId: id)
-            channelList.noteLocallyReadAll(channelId: id)
+        let api = self.api
+        try await withThrowingTaskGroup(of: String.self) { group in
+            for id in channelIds {
+                group.addTask {
+                    try await api.markChannelReadAll(channelId: id)
+                    return id
+                }
+            }
+            for try await id in group {
+                channelList.noteLocallyReadAll(channelId: id)
+            }
         }
         activity.scheduleRefresh()
     }
@@ -24,8 +32,9 @@ extension Workspace {
             if let undo { applying { activity.undo(undo) } }
             throw error
         }
-        await activity.load()
-        await channelList.refreshUnread()
+        async let activityReload: Void = activity.load()
+        async let unreadReload: Void = channelList.refreshUnread()
+        _ = await (activityReload, unreadReload)
     }
 
     func setThreadFollow(parentMessageId: String, follow: Bool) async throws {

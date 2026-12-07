@@ -94,13 +94,21 @@ enum ChatTimeline {
         return result
     }
 
+    private static let calendarLock = NSLock()
+    nonisolated(unsafe) private static var gregorianByZone: [String: Calendar] = [:]
+
     /// A date line's id part: the day as `yyyy-MM-dd` (Gregorian, in `timeZone`), the text
     /// `ISO8601DateFormatter.string(from:timeZone:formatOptions: [.withFullDate])` gave. Without a
     /// formatter: that class method built a new ICU formatter on every call (one per day line,
     /// on every timeline rebuild).
     static func dayKey(_ date: Date, timeZone: TimeZone) -> String {
-        var gregorian = Calendar(identifier: .gregorian)
-        gregorian.timeZone = timeZone
+        let gregorian: Calendar = calendarLock.withLock {
+            if let cached = gregorianByZone[timeZone.identifier] { return cached }
+            var cal = Calendar(identifier: .gregorian)
+            cal.timeZone = timeZone
+            gregorianByZone[timeZone.identifier] = cal
+            return cal
+        }
         let parts = gregorian.dateComponents([.year, .month, .day], from: date)
         let year = parts.year ?? 0, month = parts.month ?? 0, day = parts.day ?? 0
         func pad(_ value: Int, _ width: Int) -> String {
@@ -614,10 +622,10 @@ struct MessageRowView: View {
     }
 
     /// The Litext body's hint: the fold's (Camo 6437), else the Artifact chips'.
-    private var litextHint: Text {
+    private func litextHint(chips: ArtifactLinkChips) -> Text {
         if isFolded { return Text(L10n.t("ios_message_expand_hint", "Expands the message")) }
         if isOpenedLong { return Text(L10n.t("ios_message_collapse_hint", "Collapses the message")) }
-        return artifactChips.isEmpty ? Text(verbatim: "") : Text(L10n.t("ios_artifact_card_open_hint_a11y", "Opens this Artifact"))
+        return chips.isEmpty ? Text(verbatim: "") : Text(L10n.t("ios_artifact_card_open_hint_a11y", "Opens this Artifact"))
     }
 
     /// Show more or Show less stands under the body.
@@ -646,24 +654,26 @@ struct MessageRowView: View {
                     .padding(.top, 4)
                     .padding(.bottom, 2)
             } else if row.showsBody, litextBody {
+                let chips = artifactChips
                 QuotedMessageBody(
                     content: row.text,
                     mentions: row.mentions,
                     currentUserId: context.currentUserId,
                     channelNames: context.channelNames,
                     taskRefs: context.taskRefs,
-                    artifactChips: artifactChips
+                    artifactChips: chips
                 )
                 .environment(\.messageCollapse, collapse)
-                .accessibilityLabel(Text(verbatim: a11yBody))
-                .modifier(ArtifactChipAccessibility(chips: artifactChips, hint: false, open: openArtifactLink))
+                .accessibilityLabel(Text(verbatim: a11yBody(chips: chips)))
+                .modifier(ArtifactChipAccessibility(chips: chips, hint: false, open: openArtifactLink))
                 // §23.10: the full text is read; folded, "Collapsed" and a double-tap opens it.
                 .accessibilityValue(isFolded ? Text(L10n.t("ios_message_collapsed_a11y", "Collapsed")) : Text(verbatim: ""))
-                .accessibilityHint(litextHint)
+                .accessibilityHint(litextHint(chips: chips))
                 .accessibilityAction(.default) {
                     if isFolded { collapse?.toggle() }
                 }
             } else if row.showsBody {
+                let chips = artifactChips
                 MessageText(
                     content: row.text,
                     mentions: row.mentions,
@@ -671,12 +681,12 @@ struct MessageRowView: View {
                     channelNames: context.channelNames,
                     color: .raftTextPrimary,
                     taskRefs: context.taskRefs,
-                    artifactChips: artifactChips
+                    artifactChips: chips
                 )
                 .fixedSize(horizontal: false, vertical: true)
-                .accessibilityLabel(Text(verbatim: a11yBody))
-                .modifier(ArtifactChipAccessibility(chips: artifactChips, hint: false, open: openArtifactLink))
-                .accessibilityHint(row.isFailed ? Text(L10n.t("ios_retry_hint", "Double-tap to retry")) : artifactChips.isEmpty ? Text(verbatim: "") : Text(L10n.t("ios_artifact_card_open_hint_a11y", "Opens this Artifact")))
+                .accessibilityLabel(Text(verbatim: a11yBody(chips: chips)))
+                .modifier(ArtifactChipAccessibility(chips: chips, hint: false, open: openArtifactLink))
+                .accessibilityHint(row.isFailed ? Text(L10n.t("ios_retry_hint", "Double-tap to retry")) : chips.isEmpty ? Text(verbatim: "") : Text(L10n.t("ios_artifact_card_open_hint_a11y", "Opens this Artifact")))
             }
         }
     }
@@ -693,10 +703,12 @@ struct MessageRowView: View {
         _ = model?.handleArtifactURL(url, hostConversationId: artifactHostConversationId)
     }
 
-    private var a11yBody: String {
+    private func a11yBody(chips: ArtifactLinkChips) -> String {
         // §24.7: the quotes ("Quote from wenyi: …"), then the reply's own words.
-        var parts = QuoteDisplay.spokenQuotes(row.text, resolved: row.resolvedQuotes)
-        let spoken = ArtifactLinkChipResolver.spoken(QuoteReply.replyText(row.text), chips: artifactChips)
+        let hasQuote = row.text.contains(">") && QuoteReply.hasRef(row.text)
+        var parts = hasQuote ? QuoteDisplay.spokenQuotes(row.text, resolved: row.resolvedQuotes) : []
+        let reply = hasQuote ? QuoteReply.replyText(row.text) : row.text
+        let spoken = chips.isEmpty ? reply : ArtifactLinkChipResolver.spoken(reply, chips: chips)
         parts.append(PlainText.from(spoken).trimmingCharacters(in: .whitespacesAndNewlines))
         if row.attachments.count == 1 {
             parts.append(L10n.t("ios_attachment_one_a11y", "1 attachment"))
@@ -1216,19 +1228,32 @@ struct LoadingOlderRow: View {
 
 // MARK: Flow layout
 
-/// Wraps its children onto lines (reaction chips).
+/// Wraps its children onto lines (reaction chips), caching child measurements between
+/// `sizeThatFits` and `placeSubviews`.
 struct FlowLayout: Layout {
     var spacing: CGFloat
     var lineSpacing: CGFloat
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    struct Cache {
+        var sizes: [CGSize] = []
+    }
+
+    func makeCache(subviews: Subviews) -> Cache {
+        Cache(sizes: subviews.map { $0.sizeThatFits(.unspecified) })
+    }
+
+    func updateCache(_ cache: inout Cache, subviews: Subviews) {
+        cache.sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        if cache.sizes.count != subviews.count { cache.sizes = subviews.map { $0.sizeThatFits(.unspecified) } }
         let width = proposal.width ?? .infinity
         var x: CGFloat = 0
         var y: CGFloat = 0
         var lineHeight: CGFloat = 0
         var maxX: CGFloat = 0
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
+        for size in cache.sizes {
             if x > 0, x + size.width > width {
                 y += lineHeight + lineSpacing
                 x = 0
@@ -1241,12 +1266,12 @@ struct FlowLayout: Layout {
         return CGSize(width: min(maxX, width), height: y + lineHeight)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        if cache.sizes.count != subviews.count { cache.sizes = subviews.map { $0.sizeThatFits(.unspecified) } }
         var x = bounds.minX
         var y = bounds.minY
         var lineHeight: CGFloat = 0
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
+        for (subview, size) in zip(subviews, cache.sizes) {
             if x > bounds.minX, x + size.width > bounds.maxX {
                 y += lineHeight + lineSpacing
                 x = bounds.minX

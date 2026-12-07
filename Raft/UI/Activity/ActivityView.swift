@@ -171,6 +171,7 @@ struct ActivityView: View {
                 .plainRow()
                 .transition(.opacity)
             } else {
+                let names = channelNames
                 ForEach(groups, id: \.day) { group in
                     Text(verbatim: group.title)
                         .raftFont(.footnoteStrong)
@@ -179,7 +180,7 @@ struct ActivityView: View {
                         .listRowInsets(EdgeInsets(top: 18, leading: 20, bottom: 6, trailing: 20))
                         .plainRow(insets: false)
                     ForEach(group.items) { item in
-                        row(item)
+                        row(item, channelNames: names)
                     }
                 }
                 if store.hasMore {
@@ -223,7 +224,7 @@ struct ActivityView: View {
         return result
     }
 
-    private func row(_ item: InboxItem) -> some View {
+    private func row(_ item: InboxItem, channelNames: Set<String>) -> some View {
         let unread = item.unreadCount > 0
         let route = store.route(for: item)
         let label = ActivityRow(item: item, persona: persona(for: item), currentUserId: workspace.currentUserId, channelNames: channelNames, selfDMTitle: selfDMTitle(for: item), tappable: route != nil)
@@ -288,7 +289,7 @@ struct ActivityView: View {
             ? (item.parentChannelType == "dm" ? item.parentChannelId : nil)
             : (item.kind == "dm" ? item.channelId : nil)
         guard let dmId,
-              let dm = workspace.channelList.directMessages.first(where: { $0.id == dmId }),
+              let dm = workspace.channelList.directMessage(id: dmId),
               dm.isSelf(currentUserId: workspace.currentUserId) else { return nil }
         return dm.displayTitle(currentUserId: workspace.currentUserId)
     }

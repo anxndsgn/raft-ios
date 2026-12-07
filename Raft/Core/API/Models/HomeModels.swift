@@ -71,8 +71,9 @@ struct SavedPage: Sendable, Hashable, Decodable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        saved = c.lenientArray(.saved)
-        rawCount = c.lenient(.saved, as: [JSONValue].self)?.count ?? saved.count
+        let decoded = c.lenientArrayWithCount(.saved, of: SavedEntry.self)
+        saved = decoded.elements
+        rawCount = decoded.rawCount
         hasMore = c.lenient(.hasMore) ?? false
         total = c.flexibleInt(.globalTotal) ?? c.flexibleInt(.total) ?? c.flexibleInt(.totalCount) ?? saved.count
     }

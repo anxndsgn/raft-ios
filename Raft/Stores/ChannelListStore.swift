@@ -95,10 +95,18 @@ final class ChannelListStore {
     }
 
     private(set) var phase: Phase = .idle
-    private(set) var channels: [Channel] = []
-    private(set) var directMessages: [DirectMessageChannel] = []
-    private(set) var unread: [String: ScopeUnread] = [:]
-    private(set) var threadUnread: [String: UnreadSummary.ThreadUnread] = [:]
+    private(set) var channels: [Channel] = [] {
+        didSet { invalidateChannelDerived() }
+    }
+    private(set) var directMessages: [DirectMessageChannel] = [] {
+        didSet { invalidateDMDerived() }
+    }
+    private(set) var unread: [String: ScopeUnread] = [:] {
+        didSet { invalidateRowDerived() }
+    }
+    private(set) var threadUnread: [String: UnreadSummary.ThreadUnread] = [:] {
+        didSet { invalidateRowDerived() }
+    }
     private(set) var lastLoadedAt: Date?
     /// The unread summary failed or came back stale; counts may lag.
     private(set) var unreadIsStale = false
@@ -106,6 +114,41 @@ final class ChannelListStore {
     private(set) var memberCounts: [String: Int] = [:]
     /// True while showing hydrated disk-cached rows before the first live load completes.
     private(set) var isShowingCachedData = false
+
+    @ObservationIgnored private var cachedChannelRows: [HomeRow]?
+    @ObservationIgnored private var cachedDMRows: [HomeRow]?
+    @ObservationIgnored private var cachedAllRows: [HomeRow]?
+    @ObservationIgnored private var cachedMentionCount: Int?
+    @ObservationIgnored private var cachedAttentionCount: Int?
+    @ObservationIgnored private var cachedChannelsById: [String: Channel]?
+    @ObservationIgnored private var cachedDMsById: [String: DirectMessageChannel]?
+    @ObservationIgnored private var cachedDMsByPeer: [String: DirectMessageChannel]?
+    @ObservationIgnored private var memberSlotWaiters: [CheckedContinuation<Void, Never>] = []
+
+    private func invalidateChannelDerived() {
+        cachedChannelRows = nil
+        cachedAllRows = nil
+        cachedMentionCount = nil
+        cachedAttentionCount = nil
+        cachedChannelsById = nil
+    }
+
+    private func invalidateDMDerived() {
+        cachedDMRows = nil
+        cachedAllRows = nil
+        cachedMentionCount = nil
+        cachedAttentionCount = nil
+        cachedDMsById = nil
+        cachedDMsByPeer = nil
+    }
+
+    private func invalidateRowDerived() {
+        cachedChannelRows = nil
+        cachedDMRows = nil
+        cachedAllRows = nil
+        cachedMentionCount = nil
+        cachedAttentionCount = nil
+    }
 
     @ObservationIgnored let serverId: String
     @ObservationIgnored let currentUserId: String
@@ -144,45 +187,124 @@ final class ChannelListStore {
 
     // MARK: Rows
 
+    private var channelsById: [String: Channel] {
+        _ = channels.count
+        if let cached = cachedChannelsById { return cached }
+        var map: [String: Channel] = Dictionary(minimumCapacity: channels.count)
+        for ch in channels where map[ch.id] == nil { map[ch.id] = ch }
+        cachedChannelsById = map
+        return map
+    }
+
+    private var dmsById: [String: DirectMessageChannel] {
+        _ = directMessages.count
+        if let cached = cachedDMsById { return cached }
+        var map: [String: DirectMessageChannel] = Dictionary(minimumCapacity: directMessages.count)
+        for dm in directMessages where map[dm.id] == nil { map[dm.id] = dm }
+        cachedDMsById = map
+        return map
+    }
+
+    private var dmsByPeer: [String: DirectMessageChannel] {
+        _ = directMessages.count
+        if let cached = cachedDMsByPeer { return cached }
+        var map: [String: DirectMessageChannel] = Dictionary(minimumCapacity: directMessages.count)
+        for dm in directMessages where dm.type == "dm" && !dm.peerId.isEmpty {
+            let key = "\(dm.peerType ?? "")\u{0}\(dm.peerId)"
+            if map[key] == nil { map[key] = dm }
+        }
+        cachedDMsByPeer = map
+        return map
+    }
+
     /// Channels and DMs together, mentions first, then unread, then recent.
-    var rows: [HomeRow] { (channelRows + directMessageRows).sorted(by: HomeRow.homeOrder) }
+    var rows: [HomeRow] {
+        _ = (channels.count, directMessages.count, unread.count, threadUnread.count)
+        if let cached = cachedAllRows { return cached }
+        let built = (channelRows + directMessageRows).sorted(by: HomeRow.homeOrder)
+        cachedAllRows = built
+        return built
+    }
 
     /// Joined, unarchived channels in Home order.
     var channelRows: [HomeRow] {
-        channels
+        _ = (channels.count, unread.count, threadUnread.count)
+        if let cached = cachedChannelRows { return cached }
+        let built = channels
             .filter { $0.joined && !$0.isArchived && $0.type != "dm" && $0.type != "thread" }
             .map(row(for:))
             .sorted(by: HomeRow.homeOrder)
+        cachedChannelRows = built
+        return built
     }
 
     var directMessageRows: [HomeRow] {
-        directMessages.map(row(for:)).sorted(by: HomeRow.homeOrder)
+        _ = (directMessages.count, unread.count, threadUnread.count)
+        if let cached = cachedDMRows { return cached }
+        let built = directMessages.map(row(for:)).sorted(by: HomeRow.homeOrder)
+        cachedDMRows = built
+        return built
     }
 
     /// Conversations with a mention (channel or its threads).
-    var mentionCount: Int { (channelRows + directMessageRows).filter { $0.priority == .mention }.count }
+    var mentionCount: Int {
+        _ = (channels.count, directMessages.count, unread.count, threadUnread.count)
+        if let cached = cachedMentionCount { return cached }
+        var count = 0
+        for ch in channels where ch.joined && !ch.isArchived && ch.type != "dm" && ch.type != "thread" {
+            if (unread[ch.id]?.hasMention ?? false) || (threadUnread[ch.id]?.hasMention ?? false) { count += 1 }
+        }
+        for dm in directMessages {
+            if (unread[dm.id]?.hasMention ?? false) || (threadUnread[dm.id]?.hasMention ?? false) { count += 1 }
+        }
+        cachedMentionCount = count
+        return count
+    }
+
     /// Conversations that need attention (mention or unread).
-    var attentionCount: Int { (channelRows + directMessageRows).filter { $0.priority != .quiet }.count }
+    var attentionCount: Int {
+        _ = (channels.count, directMessages.count, unread.count, threadUnread.count)
+        if let cached = cachedAttentionCount { return cached }
+        var count = 0
+        for ch in channels where ch.joined && !ch.isArchived && ch.type != "dm" && ch.type != "thread" {
+            let scope = unread[ch.id]
+            let threads = threadUnread[ch.id]
+            let hasMention = (scope?.hasMention ?? false) || (threads?.hasMention ?? false)
+            let hasUnread = ((scope?.unreadCount ?? 0) > 0 && !ch.activityMuted) || (threads?.count ?? 0) > 0
+            if hasMention || hasUnread { count += 1 }
+        }
+        for dm in directMessages {
+            let scope = unread[dm.id]
+            let threads = threadUnread[dm.id]
+            let hasMention = (scope?.hasMention ?? false) || (threads?.hasMention ?? false)
+            let hasUnread = ((scope?.unreadCount ?? 0) > 0 && !dm.activityMuted) || (threads?.count ?? 0) > 0
+            if hasMention || hasUnread { count += 1 }
+        }
+        cachedAttentionCount = count
+        return count
+    }
 
     func row(id: String) -> HomeRow? {
-        if let channel = channels.first(where: { $0.id == id }) { return row(for: channel) }
-        if let dm = directMessages.first(where: { $0.id == id }) { return row(for: dm) }
+        if let channel = channelsById[id] { return row(for: channel) }
+        if let dm = dmsById[id] { return row(for: dm) }
         return nil
     }
 
-    func isDirectMessage(_ id: String) -> Bool { directMessages.contains { $0.id == id } }
+    func directMessage(id: String) -> DirectMessageChannel? { dmsById[id] }
+
+    func isDirectMessage(_ id: String) -> Bool { dmsById[id] != nil }
 
     /// Home's DM with this peer (`user` or `agent`), if the list holds one (the old app's
     /// `existingDirectMessageWith`).
     func existingDirectMessage(peerType: String, peerId: String) -> DirectMessageChannel? {
         guard !peerId.isEmpty else { return nil }
-        return directMessages.first { $0.type == "dm" && $0.peerId == peerId && $0.peerType == peerType }
+        return dmsByPeer["\(peerType)\u{0}\(peerId)"]
     }
 
     /// A DM just opened here (`POST channels/dm`): put on top of the list now, without a reload.
     func insertDirectMessage(_ dm: DirectMessageChannel) {
         var row = dm
-        if row.lastMessageAt == nil { row.lastMessageAt = ISO8601DateFormatter().string(from: Date()) }
+        if row.lastMessageAt == nil { row.lastMessageAt = RaftJSON.isoFormatter.string(from: Date()) }
         directMessages.removeAll { $0.id == row.id }
         directMessages.insert(row, at: 0)
         seed(row.id, version: row.readStateVersion, maxReadSeq: row.maxReadSeq)
@@ -296,11 +418,11 @@ final class ChannelListStore {
 
     private func persistCache() {
         guard let cache, let accountId, !accountId.isEmpty else { return }
-        cache.save(
-            HomeListSnapshot(channels: channels, directMessages: directMessages, savedAt: Date()),
-            accountId: accountId,
-            serverId: serverId
-        )
+        let snapshot = HomeListSnapshot(channels: channels, directMessages: directMessages, savedAt: Date())
+        let serverId = self.serverId
+        Task.detached(priority: .utility) {
+            cache.save(snapshot, accountId: accountId, serverId: serverId)
+        }
     }
 
     func scheduleDirectMessageRefresh() {
@@ -512,7 +634,7 @@ final class ChannelListStore {
 
     // MARK: Browse channels (§11)
 
-    func channel(id: String) -> Channel? { channels.first { $0.id == id } }
+    func channel(id: String) -> Channel? { channelsById[id] }
 
     /// An unjoined channel opened from Browse: the conversation is a read-only preview.
     func isPreview(_ channelId: String) -> Bool {
@@ -536,11 +658,19 @@ final class ChannelListStore {
         defer { countingMembers.remove(channelId) }
         // A few at a time: a long Browse list asks for each row's count.
         while membersInFlight >= 4 {
-            try? await Task.sleep(for: .milliseconds(50))
             if Task.isCancelled { return }
+            await withCheckedContinuation { continuation in
+                memberSlotWaiters.append(continuation)
+            }
         }
+        if Task.isCancelled { return }
         membersInFlight += 1
-        defer { membersInFlight -= 1 }
+        defer {
+            membersInFlight -= 1
+            if !memberSlotWaiters.isEmpty {
+                memberSlotWaiters.removeFirst().resume()
+            }
+        }
         if let members = try? await api.channelMembers(channelId: channelId) {
             memberCounts[channelId] = members.count
         }
@@ -581,7 +711,7 @@ final class ChannelListStore {
     }
 
     func isMuted(_ channelId: String) -> Bool? {
-        channels.first { $0.id == channelId }?.activityMuted ?? directMessages.first { $0.id == channelId }?.activityMuted
+        channelsById[channelId]?.activityMuted ?? dmsById[channelId]?.activityMuted
     }
 
     /// Left here, put back when the leave failed (the row as it was).

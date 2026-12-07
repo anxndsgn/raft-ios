@@ -282,8 +282,7 @@ enum AgentNumbers {
         return String(value)
     }
 
-    /// The UTC days (`YYYY-MM-DD`) the device's today spans: usage rows are per UTC day.
-    static func usageDays(now: Date = .now, calendar: Calendar = .current) -> [String] {
+    nonisolated(unsafe) private static let utcDayFormatter: DateFormatter = {
         var utc = Calendar(identifier: .gregorian)
         utc.timeZone = TimeZone(identifier: "UTC")!
         let formatter = DateFormatter()
@@ -291,8 +290,15 @@ enum AgentNumbers {
         formatter.timeZone = utc.timeZone
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
+
+    /// The UTC days (`YYYY-MM-DD`) the device's today spans: usage rows are per UTC day.
+    static func usageDays(now: Date = .now, calendar: Calendar = .current) -> [String] {
         let start = calendar.startOfDay(for: now)
-        return Array(Set([formatter.string(from: start), formatter.string(from: now)])).sorted()
+        let a = utcDayFormatter.string(from: start)
+        let b = utcDayFormatter.string(from: now)
+        return a == b ? [a] : (a < b ? [a, b] : [b, a])
     }
 }
 
@@ -374,12 +380,20 @@ enum ReminderRecurrence: Equatable, Sendable {
     /// knows (value: its identifier); nil when the words are not a zone.
     private struct Zone { var value: String? }
 
+    private static let lowercasedTimeZoneIds: [String: String] = {
+        var map: [String: String] = Dictionary(minimumCapacity: TimeZone.knownTimeZoneIdentifiers.count)
+        for id in TimeZone.knownTimeZoneIdentifiers {
+            map[id.lowercased()] = id
+        }
+        return map
+    }()
+
     private static func zone(_ words: [String]) -> Zone? {
         if words.isEmpty { return Zone(value: nil) }
         guard words.count == 1 else { return nil }
         let word = words[0]
         if word == "utc" || word == "gmt" || word == "z" { return Zone(value: "UTC") }
-        if let match = TimeZone.knownTimeZoneIdentifiers.first(where: { $0.lowercased() == word }) { return Zone(value: match) }
+        if let match = lowercasedTimeZoneIds[word] { return Zone(value: match) }
         if let zone = TimeZone(abbreviation: word.uppercased()) { return Zone(value: zone.identifier) }
         return nil
     }
@@ -416,6 +430,9 @@ enum ReminderRecurrence: Equatable, Sendable {
         }
     }
 
+    private static let timeFormatterLock = NSLock()
+    nonisolated(unsafe) private static var timeFormatters: [String: DateFormatter] = [:]
+
     /// The rule's wall-clock time in the system's 12/24-hour style, plus the zone's short name
     /// when it differs from the device's.
     static func time(_ hour: Int, _ minute: Int, _ zoneId: String?, locale: Locale, device: TimeZone) -> String {
@@ -423,10 +440,16 @@ enum ReminderRecurrence: Equatable, Sendable {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = zone
         let date = calendar.date(from: DateComponents(year: 2026, month: 1, day: 5, hour: hour, minute: minute)) ?? .now
-        let formatter = DateFormatter()
-        formatter.locale = locale
-        formatter.timeZone = zone
-        formatter.setLocalizedDateFormatFromTemplate("jmm")
+        let key = "\(locale.identifier)|\(zone.identifier)"
+        let formatter: DateFormatter = timeFormatterLock.withLock {
+            if let existing = timeFormatters[key] { return existing }
+            let created = DateFormatter()
+            created.locale = locale
+            created.timeZone = zone
+            created.setLocalizedDateFormatFromTemplate("jmm")
+            timeFormatters[key] = created
+            return created
+        }
         var text = formatter.string(from: date)
         if zoneId != nil, zone.identifier != device.identifier, zone.secondsFromGMT(for: .now) != device.secondsFromGMT(for: .now) {
             text += " " + (zone.abbreviation(for: .now) ?? zone.identifier)

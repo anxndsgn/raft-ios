@@ -336,26 +336,41 @@ enum QuestionCardRules {
         return L10n.f("qcard_left_min", "%lld min left", Int64(max(1, seconds / 60)))
     }
 
+    private static let waitedFormatterLock = NSLock()
+    nonisolated(unsafe) private static var waitedFormatters: [String: DateComponentsFormatter] = [:]
+
     /// How long the card waited (§7.1): whole days, else whole hours, else minutes, as the
     /// locale writes them ("7 days", "7天"). Cards without it waited the default 7 days.
     static func waited(minutes: Int?, locale: Locale = .current) -> String {
         let minutes = (minutes ?? 0) > 0 ? minutes! : 10_080
-        var calendar = Calendar.current
-        calendar.locale = locale
-        let formatter = DateComponentsFormatter()
-        formatter.calendar = calendar
-        formatter.unitsStyle = .full
-        formatter.maximumUnitCount = 1
+        let unitKey: String
+        let allowedUnits: NSCalendar.Unit
         var parts = DateComponents()
         if minutes % 1_440 == 0 {
-            formatter.allowedUnits = [.day]
+            unitKey = "d"
+            allowedUnits = [.day]
             parts.day = minutes / 1_440
         } else if minutes % 60 == 0 {
-            formatter.allowedUnits = [.hour]
+            unitKey = "h"
+            allowedUnits = [.hour]
             parts.hour = minutes / 60
         } else {
-            formatter.allowedUnits = [.minute]
+            unitKey = "m"
+            allowedUnits = [.minute]
             parts.minute = minutes
+        }
+        let key = "\(locale.identifier)|\(unitKey)"
+        let formatter: DateComponentsFormatter = waitedFormatterLock.withLock {
+            if let existing = waitedFormatters[key] { return existing }
+            var calendar = Calendar.current
+            calendar.locale = locale
+            let created = DateComponentsFormatter()
+            created.calendar = calendar
+            created.unitsStyle = .full
+            created.maximumUnitCount = 1
+            created.allowedUnits = allowedUnits
+            waitedFormatters[key] = created
+            return created
         }
         return formatter.string(from: parts) ?? "\(minutes)"
     }
@@ -391,15 +406,24 @@ enum QuestionCardRules {
         return String(text.prefix(limit)) + "…"
     }
 
+    private static let answeredFormatterLock = NSLock()
+    nonisolated(unsafe) private static var answeredFormatters: [String: DateFormatter] = [:]
+
     /// When a card was answered (§6): today `HH:mm`, yesterday "Yesterday HH:mm", else `MMM d`.
     static func answeredTime(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
         if calendar.isDate(date, inSameDayAs: now) { return RaftFormat.clock(date) }
         if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) {
             return L10n.t("activity_list_day_yesterday", "Yesterday") + " " + RaftFormat.clock(date)
         }
-        let formatter = DateFormatter()
-        formatter.calendar = calendar
-        formatter.setLocalizedDateFormatFromTemplate("MMMd")
+        let key = "\(calendar.identifier)|\(calendar.locale?.identifier ?? "")|\(calendar.timeZone.identifier)"
+        let formatter: DateFormatter = answeredFormatterLock.withLock {
+            if let existing = answeredFormatters[key] { return existing }
+            let created = DateFormatter()
+            created.calendar = calendar
+            created.setLocalizedDateFormatFromTemplate("MMMd")
+            answeredFormatters[key] = created
+            return created
+        }
         return formatter.string(from: date)
     }
 

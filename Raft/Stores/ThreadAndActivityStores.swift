@@ -71,11 +71,17 @@ final class ThreadStore {
             return
         }
         phase = .loading
+        let api = self.api
+        let parentChannelId = self.parentChannelId
+        let parentMessageId = self.parentMessageId
+        // Run parent lookup and thread summary concurrently when parent isn't already known.
+        let summaryTask = Task { try? await api.threadSummaries(channelId: parentChannelId, parentMessageIds: [parentMessageId]) }
         if parent == nil {
             do {
                 let context = try await api.messageContext(messageId: parentMessageId, channelId: parentChannelId)
                 parent = context.messages.first { $0.id == parentMessageId }
             } catch {
+                summaryTask.cancel()
                 phase = .failed(ErrorText.describe(error))
                 return
             }
@@ -83,16 +89,33 @@ final class ThreadStore {
         if threadChannelId == nil {
             threadChannelId = parent?.threadSummary?.threadChannelId
         }
-        let summaries = try? await api.threadSummaries(channelId: parentChannelId, parentMessageIds: [parentMessageId])
+        // If we already know the threadChannelId, start loading replies & joining concurrently with summary!
+        if let knownChannelId = threadChannelId, let store = attachReplies(knownChannelId) {
+            let focus = focusMessageId
+            focusMessageId = nil
+            async let repliesLoad: Void = store.start(focusMessageId: focus)
+            async let roomJoin: Void = join(knownChannelId)
+            let summaries = await summaryTask.value
+            if let summary = summaries?[parentMessageId] {
+                replyCount = summary.replyCount
+                isFollowing = summary.followed
+            }
+            _ = await (repliesLoad, roomJoin)
+            phase = .loaded
+            return
+        }
+        let summaries = await summaryTask.value
         if let summary = summaries?[parentMessageId] {
             threadChannelId = threadChannelId ?? summary.threadChannelId
             replyCount = summary.replyCount
             isFollowing = summary.followed
         }
         if let threadChannelId, let store = attachReplies(threadChannelId) {
-            await store.start(focusMessageId: focusMessageId)
+            let focus = focusMessageId
             focusMessageId = nil
-            await join(threadChannelId)
+            async let repliesLoad: Void = store.start(focusMessageId: focus)
+            async let roomJoin: Void = join(threadChannelId)
+            _ = await (repliesLoad, roomJoin)
         }
         phase = .loaded
     }

@@ -409,7 +409,7 @@ struct ComposerQuote: Equatable, Sendable {
             authorType: message.senderType.isEmpty ? "user" : message.senderType,
             excerpt: excerpt,
             isPartial: partial,
-            createdAt: message.createdAt ?? ISO8601DateFormatter().string(from: Date())
+            createdAt: message.createdAt ?? RaftJSON.isoFormatter.string(from: Date())
         )
     }
 

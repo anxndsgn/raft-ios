@@ -93,6 +93,18 @@ struct AgentDetailView: View {
             if store.phase != .loaded { await store.load() }
             if isArchived {
                 await advStore.loadArchiveDetail(agentId)
+            } else if let resolved = agent {
+                let perms = advPermissions(for: resolved)
+                let hasPrivate = perms.canViewPrivateSurfaces && !store.isPrivate(agentId)
+                let remoteOnly = isRemoteProfileOnly
+                async let detailTask: Void = store.loadDetail(agentId)
+                async let suppTask: Void = advStore.loadDetailSupplementary(
+                    agentId: agentId,
+                    isArchived: false,
+                    isRemoteProfileOnly: remoteOnly,
+                    hasPrivateAccess: hasPrivate
+                )
+                _ = await (detailTask, suppTask)
             } else {
                 await store.loadDetail(agentId)
                 if let resolved = agent {
@@ -348,14 +360,16 @@ struct AgentDetailView: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .refreshable {
                 await detachedRefresh {
-                    await store.refreshMachines()
-                    await store.loadDetail(agentId)
-                    await advStore.loadDetailSupplementary(
+                    let remoteOnly = isRemoteProfileOnly
+                    async let machinesTask: Void = store.refreshMachines()
+                    async let detailTask: Void = store.loadDetail(agentId)
+                    async let suppTask: Void = advStore.loadDetailSupplementary(
                         agentId: agentId,
                         isArchived: false,
-                        isRemoteProfileOnly: isRemoteProfileOnly,
+                        isRemoteProfileOnly: remoteOnly,
                         hasPrivateAccess: hasPrivate
                     )
+                    _ = await (machinesTask, detailTask, suppTask)
                 }
             }
         }

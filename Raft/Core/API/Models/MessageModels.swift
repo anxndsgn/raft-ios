@@ -359,7 +359,7 @@ struct ThreadSummary: Sendable, Hashable, Decodable {
         participantIds = c.lenient(.participantIds) ?? []
         latestReplies = c.lenientArray(.latestReplies)
         followed = c.lenient(.followed)
-        raw = (try? JSONValue(from: decoder)) ?? .null
+        raw = .null
     }
 }
 

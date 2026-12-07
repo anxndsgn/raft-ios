@@ -39,6 +39,7 @@ struct ThreadView: View {
     /// when their messages change, not on every evaluation of this page.
     @State private var replyTimeline = TimelineMemo()
     @State private var earlyTimeline = TimelineMemo()
+    @State private var channelMemo = ChatDerived()
     /// The typing rows and the replies that take their place (build 6 §6).
     @State private var typingHandoff = TypingHandoff()
     @State private var geometry = StreamGeometry()
@@ -135,15 +136,15 @@ struct ThreadView: View {
     private var replies: ConversationStore? { store.replies }
 
     private var context: ChatContext {
-        let channels = workspace.channelList.channels
+        let channels = channelMemo.channelNames(workspace.channelList.channels)
         return ChatContext(
             currentUserId: workspace.currentUserId,
-            channelNames: Set(channels.map { $0.name.lowercased() }),
+            channelNames: channels.names,
             directory: workspace.directory,
             attachments: workspace.attachments,
             taskScopeChannelId: store.parentChannelId,
             taskStore: workspace.taskStore,
-            channelIdsByName: Dictionary(channels.map { ($0.name.lowercased(), $0.id) }, uniquingKeysWith: { first, _ in first })
+            channelIdsByName: channels.idsByName
         )
     }
 
@@ -156,7 +157,7 @@ struct ThreadView: View {
     /// server's internal DM channel name (a handle), so prefer the DM row's peer name.
     private var subtitle: String {
         guard parentIsDirectMessage else { return "#\(store.title)" }
-        let dm = workspace.channelList.directMessages.first { $0.id == store.parentChannelId }
+        let dm = workspace.channelList.directMessage(id: store.parentChannelId)
         return dm?.displayTitle(currentUserId: workspace.currentUserId) ?? store.title
     }
 
@@ -971,33 +972,24 @@ struct ThreadView: View {
 
     // MARK: Composer
 
+    /// Isolated into its own child view so composer keystrokes never invalidate `ThreadView.body`.
     private var composerBar: some View {
-        VStack(spacing: 8) {
-            if let query = composer.mentionQuery, !mentionCandidates.isEmpty {
-                MentionPicker(query: query, candidates: mentionCandidates, highlighted: min(composer.highlightedMention, mentionCandidates.count - 1)) { candidate in
-                    composer.pick(candidate)
-                }
-                .transition(.opacity.combined(with: .move(edge: .bottom)))
-            }
-            ComposerPanel(
-                mode: .thread,
-                model: composer,
-                focus: $composerFocused,
-                candidates: mentionCandidates,
-                send: send,
-                pickPhotos: { pickingPhotos = true },
-                pickFiles: { importingFiles = true },
-                isPickingAttachment: pickingPhotos || importingFiles,
-                retryUpload: { id in
-                    composer.retryUpload(id, channelId: uploadChannelId, api: workspace.api, readOnly: model.preferences.readOnly)
-                },
-                join: isPreview ? joinFlow.bar(channelId: store.parentChannelId, name: parentChannelName, workspace: workspace, reduceMotion: reduceMotion) : nil,
-                openQuote: { if let quote = composer.quote { jumpToQuoted(quote.messageId, from: nil) } }
-            )
-            .disabled(store.phase != .loaded && !isPreview)
-        }
-        .composerBarInsets(focused: composerFocused)
-        .animation(.smooth(duration: 0.2), value: mentionCandidates.isEmpty)
+        ThreadComposerBarView(
+            composer: composer,
+            directory: workspace.directory,
+            currentUserId: workspace.currentUserId,
+            focus: $composerFocused,
+            send: send,
+            pickPhotos: { pickingPhotos = true },
+            pickFiles: { importingFiles = true },
+            isPickingAttachment: pickingPhotos || importingFiles,
+            retryUpload: { id in
+                composer.retryUpload(id, channelId: uploadChannelId, api: workspace.api, readOnly: model.preferences.readOnly)
+            },
+            join: isPreview ? joinFlow.bar(channelId: store.parentChannelId, name: parentChannelName, workspace: workspace, reduceMotion: reduceMotion) : nil,
+            openQuote: { if let quote = composer.quote { jumpToQuoted(quote.messageId, from: nil) } },
+            disabled: store.phase != .loaded && !isPreview
+        )
     }
 
     private func addFiles(_ files: [UploadFile]) {
@@ -1434,4 +1426,53 @@ final class ThreadKeyboardTrack {
     var repinMoveStart: CFTimeInterval?
     /// Writing began short of the end (`holdWhileWriting`): no correction until the keyboard rises.
     var awaitsRise = false
+}
+
+/// Isolated composer bar for `ThreadView`: keeps keystroke observation out of `ThreadView.body`.
+private struct ThreadComposerBarView: View {
+    let composer: ComposerModel
+    let directory: DirectoryStore
+    let currentUserId: String
+    var focus: FocusState<Bool>.Binding
+    let send: () -> Void
+    let pickPhotos: () -> Void
+    let pickFiles: () -> Void
+    let isPickingAttachment: Bool
+    let retryUpload: (UUID) -> Void
+    let join: ComposerJoin?
+    let openQuote: () -> Void
+    let disabled: Bool
+
+    private var mentionCandidates: [MentionCandidate] {
+        guard let query = composer.mentionQuery else { return [] }
+        return directory.mentionMatches(query, excluding: currentUserId)
+    }
+
+    var body: some View {
+        let candidates = mentionCandidates
+        VStack(spacing: 8) {
+            if let query = composer.mentionQuery, !candidates.isEmpty {
+                MentionPicker(query: query, candidates: candidates, highlighted: min(composer.highlightedMention, candidates.count - 1)) { candidate in
+                    composer.pick(candidate)
+                }
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+            ComposerPanel(
+                mode: .thread,
+                model: composer,
+                focus: focus,
+                candidates: candidates,
+                send: send,
+                pickPhotos: pickPhotos,
+                pickFiles: pickFiles,
+                isPickingAttachment: isPickingAttachment,
+                retryUpload: retryUpload,
+                join: join,
+                openQuote: openQuote
+            )
+            .disabled(disabled)
+        }
+        .composerBarInsets(focused: focus.wrappedValue)
+        .animation(.smooth(duration: 0.2), value: candidates.isEmpty)
+    }
 }

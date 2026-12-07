@@ -55,11 +55,15 @@ enum RaftFormat {
         return clock(date)
     }
 
-    /// The full spoken form for VoiceOver.
-    static func spoken(_ date: Date, now: Date = Date()) -> String {
+    nonisolated(unsafe) private static let spokenFormatter: RelativeDateTimeFormatter = {
         let formatter = RelativeDateTimeFormatter()
         formatter.unitsStyle = .full
-        return formatter.localizedString(for: date, relativeTo: now)
+        return formatter
+    }()
+
+    /// The full spoken form for VoiceOver.
+    static func spoken(_ date: Date, now: Date = Date()) -> String {
+        spokenFormatter.localizedString(for: date, relativeTo: now)
     }
 
     /// `248 KB`.

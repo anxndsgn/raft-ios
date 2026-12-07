@@ -72,7 +72,10 @@ final class ConversationStore {
 
     private(set) var phase: Phase = .idle
     /// Ascending by `seq`.
-    private(set) var messages: [Message] = []
+    private(set) var messages: [Message] = [] {
+        didSet { messageIndexById = nil }
+    }
+    @ObservationIgnored private var messageIndexById: [String: Int]?
     private(set) var pending: [PendingSend] = []
     /// The `randomId`s of the messages sent from this store: their rows keep the pending row's
     /// identity once the server's copy replaces it (`ChatTimeline.entries`), so the row turns
@@ -180,7 +183,18 @@ final class ConversationStore {
     var newestSeq: Int64? { messages.last(where: { $0.seq != nil })?.seq }
     var oldestSeq: Int64? { messages.first(where: { $0.seq != nil })?.seq }
 
-    func message(id: String) -> Message? { messages.first { $0.id == id } }
+    func message(id: String) -> Message? {
+        indexOfMessage(id: id).map { messages[$0] }
+    }
+
+    private func indexOfMessage(id: String) -> Int? {
+        if let last = messages.last, last.id == id { return messages.count - 1 }
+        if let map = messageIndexById { return map[id] }
+        var map: [String: Int] = Dictionary(minimumCapacity: messages.count)
+        for (idx, msg) in messages.enumerated() { map[msg.id] = idx }
+        messageIndexById = map
+        return map[id]
+    }
 
     // MARK: Loading
 
@@ -412,6 +426,7 @@ final class ConversationStore {
     /// (`GET messages/{id}/resolved-quotes`, the web's `resolvedQuotesHydrationStore`).
     func hydrateQuotes(_ messageId: String) {
         guard let message = message(id: messageId), message.resolvedQuotes == nil,
+              message.content.contains(">"),
               QuoteReply.hasRef(message.content), !hydratingQuotes.contains(messageId) else { return }
         hydratingQuotes.insert(messageId)
         let content = message.content
@@ -436,7 +451,7 @@ final class ConversationStore {
     /// A message whose text keeps changing (a streamed reply) is applied at most 10 times a second
     /// (`UpdateThrottle`); the latest copy waits for its turn, an update of anything else goes at once.
     func applyUpdate(_ message: Message) {
-        guard let index = messages.firstIndex(where: { $0.id == message.id }) else { return }
+        guard let index = indexOfMessage(id: message.id) else { return }
         let streamed = message.content != messages[index].content && !message.isDeleted
         if streamed, let wait = updateThrottle.admit(message.id, at: now()) {
             let scheduled = deferredUpdates[message.id] != nil
@@ -468,7 +483,7 @@ final class ConversationStore {
     @discardableResult
     func applyActionMetadata(messageId: String, metadata: JSONValue) -> Bool {
         if deferredUpdates[messageId] != nil { deferredUpdates[messageId]?.actionMetadata = metadata }
-        guard let index = messages.firstIndex(where: { $0.id == messageId }) else { return false }
+        guard let index = indexOfMessage(id: messageId) else { return false }
         messages[index].actionMetadata = metadata
         return true
     }
@@ -547,7 +562,8 @@ final class ConversationStore {
     private func publishTyping() {
         var seen = Set<String>()
         let ordered = typingEntries.values.sorted { $0.startedAt < $1.startedAt }.map(\.agentId)
-        typingAgentIds = ordered.filter { seen.insert($0).inserted }
+        let next = ordered.filter { seen.insert($0).inserted }
+        if next != typingAgentIds { typingAgentIds = next }
         typingPrune?.cancel()
         guard let earliest = typingEntries.values.map(\.deadline).min() else { return }
         let wait = max(0.05, earliest.timeIntervalSince(now()))
@@ -747,6 +763,30 @@ final class ConversationStore {
 
     private func merge(_ incoming: [Message]) {
         guard !incoming.isEmpty else { return }
+        // O(1) fast path for the common live message:new append at the tail.
+        if incoming.count == 1, let only = incoming.first,
+           only.channelId == nil || only.channelId == channelId {
+            if let existingIdx = indexOfMessage(id: only.id) {
+                let held = messages[existingIdx]
+                var updated = only.keepingQuestionCard(of: held)
+                if updated.resolvedQuotes == nil, held.content == updated.content {
+                    updated.resolvedQuotes = held.resolvedQuotes
+                }
+                if updated.seq == held.seq {
+                    messages[existingIdx] = updated
+                    return
+                }
+            } else if let seq = only.seq,
+                      let last = messages.last,
+                      let lastSeq = last.seq,
+                      seq > lastSeq {
+                messages.append(only)
+                return
+            } else if messages.isEmpty {
+                messages.append(only)
+                return
+            }
+        }
         var byId = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
         for message in incoming where message.channelId == nil || message.channelId == channelId {
             var message = message.keepingQuestionCard(of: byId[message.id])

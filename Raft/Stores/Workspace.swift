@@ -89,6 +89,7 @@ final class Workspace {
     @ObservationIgnored private var activeComposers: [ObjectIdentifier: WeakComposer] = [:]
     @ObservationIgnored private var savedDrafts: [String: ComposerModel] = [:]
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
+    @ObservationIgnored private var resyncTask: Task<Void, Never>?
     @ObservationIgnored private var roomsJoinedCount = 0
     @ObservationIgnored private var started = false
     @ObservationIgnored private var isStopped = false
@@ -214,6 +215,8 @@ final class Workspace {
         isStopped = true
         for task in tasks { task.cancel() }
         tasks = []
+        resyncTask?.cancel()
+        resyncTask = nil
         activitySubscriptionTask?.cancel()
         activitySubscriptionTask = nil
         subscribedAgentCounts = [:]
@@ -239,14 +242,20 @@ final class Workspace {
     #endif
 
     /// The app came back to the foreground, or the network came back: skip a reconnect wait
-    /// and refresh counts.
+    /// and refresh counts in parallel.
     func resumeForeground() async {
         if case .reconnecting = connection { await realtime?.reconnectNow() }
         channelList.scheduleUnreadRefresh()
         activity.scheduleRefresh()
-        if directory.loaded { directory.scheduleAgentsRefresh() }
-        if agents.phase == .loaded { await agents.refreshIfStale() }
-        if computers.phase == .loaded { await computers.refreshIfStale() }
+        let refreshAgents = agents.phase == .loaded
+        let refreshComputers = computers.phase == .loaded
+        async let agentsRefresh: Void = { @MainActor in
+            if refreshAgents { await self.agents.refreshIfStale() }
+        }()
+        async let computersRefresh: Void = { @MainActor in
+            if refreshComputers { await self.computers.refreshIfStale() }
+        }()
+        _ = await (agentsRefresh, computersRefresh)
     }
 
     // MARK: Drafts
@@ -538,7 +547,12 @@ final class Workspace {
         case .roomsJoined:
             isDegraded = false
             roomsJoinedCount += 1
-            if roomsJoinedCount > 1 { await resync() }
+            if roomsJoinedCount > 1 {
+                resyncTask?.cancel()
+                resyncTask = Task { [weak self] in
+                    await self?.resync()
+                }
+            }
         case .roomsJoinFailed:
             isDegraded = true
         case .messageNew(let message):
@@ -553,7 +567,11 @@ final class Workspace {
                 activity.scheduleRefresh()
             }
         case .messageUpdated(let message), .threadReplyUpdated(let message):
-            for store in conversations.values { store.applyUpdate(message) }
+            if let channelId = message.channelId, let target = conversations[channelId] {
+                target.applyUpdate(message)
+            } else {
+                for store in conversations.values { store.applyUpdate(message) }
+            }
             threads[message.id]?.applyParentUpdate(message)
         case .threadUpdated(let update):
             for store in conversations.values { store.applyThreadUpdate(update) }
@@ -565,10 +583,21 @@ final class Workspace {
         case .readStateUpdatedBulk(let updates):
             for update in updates { applyReadState(update) }
         case .channelUpdated(let channelId, let raw):
-            await channelList.applyChannelUpdate(channelId: channelId, raw: raw)
-            if let channelId {
-                retitleConversation(channelId)
-                noteMembersChanged(channelId)
+            if raw["channel"] != nil {
+                await channelList.applyChannelUpdate(channelId: channelId, raw: raw)
+                if let channelId {
+                    retitleConversation(channelId)
+                    noteMembersChanged(channelId)
+                }
+            } else {
+                Task { [weak self] in
+                    guard let self else { return }
+                    await self.channelList.applyChannelUpdate(channelId: channelId, raw: raw)
+                    if let channelId {
+                        self.retitleConversation(channelId)
+                        self.noteMembersChanged(channelId)
+                    }
+                }
             }
         case .channelMembersUpdated(let channelId):
             if let channelId { noteMembersChanged(channelId) }
@@ -591,7 +620,11 @@ final class Workspace {
             }
         case .agentTyping(let typing):
             guard typing.serverId == serverId else { return }
-            for store in conversations.values { store.applyTyping(typing) }
+            if typing.parentMessageId == nil, let target = conversations[typing.channelId] {
+                target.applyTyping(typing)
+            } else {
+                for store in conversations.values { store.applyTyping(typing) }
+            }
         case .taskCreated(let task):
             taskStore.apply(created: task)
         case .taskUpdated(let task):
@@ -761,17 +794,31 @@ final class Workspace {
         activity.applyReadState(update)
     }
 
-    /// After a reconnect: what changed while the socket was down.
+    /// After a reconnect: what changed while the socket was down, fetched in parallel so live
+    /// socket delivery is never stalled.
     private func resync() async {
-        await channelList.refresh()
         activity.scheduleRefresh()
-        for store in conversations.values where store.phase == .loaded {
-            await store.catchUp()
+        let loadedConversations = conversations.values.filter { $0.phase == .loaded }
+        let shouldReloadAgents = agents.phase == .loaded
+        let shouldReloadArchived = agentAdvanced.archivedAgents != .idle
+        let shouldReloadComputers = computers.phase == .loaded
+
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { await self.channelList.refresh() }
+            for store in loadedConversations {
+                group.addTask { await store.catchUp() }
+            }
+            group.addTask { await self.taskStore.refreshLoaded() }
+            group.addTask { await self.directory.load() }
+            if shouldReloadAgents {
+                group.addTask { await self.agents.load() }
+            }
+            if shouldReloadArchived {
+                group.addTask { await self.agentAdvanced.loadArchivedAgents(force: true) }
+            }
+            if shouldReloadComputers {
+                group.addTask { await self.computers.load() }
+            }
         }
-        await taskStore.refreshLoaded()
-        await directory.load()
-        if agents.phase == .loaded { await agents.load() }
-        if agentAdvanced.archivedAgents != .idle { await agentAdvanced.loadArchivedAgents(force: true) }
-        if computers.phase == .loaded { await computers.load() }
     }
 }

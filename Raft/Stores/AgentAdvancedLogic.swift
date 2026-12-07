@@ -874,10 +874,8 @@ enum AgentSubagentLineageBuilder {
         return isValidTaskId(run.taskId)
     }
 
-    /// Strips basic Markdown markers from a peer DM preview string for plain read-only audit display.
-    static func stripMarkdown(_ text: String) -> String {
-        var result = text
-        let patterns: [(String, String)] = [
+    nonisolated(unsafe) private static let stripMarkdownRegexes: [(NSRegularExpression, String)] = {
+        let specs: [(String, String)] = [
             (#"```[\s\S]*?```"#, " "),
             (#"`([^`]+)`"#, "$1"),
             (#"!\[([^\]]*)\]\([^)]+\)"#, "$1"),
@@ -888,13 +886,22 @@ enum AgentSubagentLineageBuilder {
             (#"(?<!\w)_(.*?)_(?!\w)"#, "$1"),
             (#"(?m)^#{1,6}\s+"#, ""),
             (#"(?m)^>\s?"#, ""),
+            (#"\s+"#, " "),
         ]
-        for (pattern, replacement) in patterns {
-            result = result.replacingOccurrences(of: pattern, with: replacement, options: .regularExpression)
+        return specs.compactMap { pattern, replacement in
+            guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
+            return (regex, replacement)
         }
-        return result
-            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }()
+
+    /// Strips basic Markdown markers from a peer DM preview string for plain read-only audit display.
+    static func stripMarkdown(_ text: String) -> String {
+        var result = text
+        for (regex, replacement) in stripMarkdownRegexes {
+            let range = NSRange(location: 0, length: (result as NSString).length)
+            result = regex.stringByReplacingMatches(in: result, options: [], range: range, withTemplate: replacement)
+        }
+        return result.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 

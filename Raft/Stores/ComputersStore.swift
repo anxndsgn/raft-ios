@@ -260,25 +260,31 @@ final class ComputersStore {
         guard let api, let machine = machines[machineId], machine.isOnline, canControl(machine) else { return }
 
         async let authResult: ComputerRuntimeAuthResponse? = try? api.runtimeAuth(serverId: serverId, machineId: machineId)
+
+        // Load usage concurrently with runtimeAuth for providers present on this computer.
+        let providers = Set(machine.runtimes.compactMap(ComputerRuntimeInfo.usageProvider))
+        let usageMap: [String: ComputerRuntimeUsageResponse]
+        if providers.isEmpty {
+            usageMap = [:]
+        } else {
+            usageMap = await withTaskGroup(of: (String, ComputerRuntimeUsageResponse?).self) { group in
+                for provider in providers {
+                    group.addTask { [api, serverId] in
+                        let resp = try? await api.runtimeAccountUsage(serverId: serverId, machineId: machineId, provider: provider)
+                        return (provider, resp)
+                    }
+                }
+                var collected = runtimeUsage[machineId] ?? [:]
+                for await (provider, resp) in group {
+                    if let resp { collected[provider] = resp }
+                }
+                return collected
+            }
+        }
         if let auth = await authResult {
             runtimeAuth[machineId] = auth
         }
-
-        // Load usage only for providers present on this computer.
-        let providers = Set(machine.runtimes.compactMap(ComputerRuntimeInfo.usageProvider))
-        guard !providers.isEmpty else { return }
-
-        await withTaskGroup(of: (String, ComputerRuntimeUsageResponse?).self) { group in
-            for provider in providers {
-                group.addTask { [api, serverId] in
-                    let resp = try? await api.runtimeAccountUsage(serverId: serverId, machineId: machineId, provider: provider)
-                    return (provider, resp)
-                }
-            }
-            var usageMap = runtimeUsage[machineId] ?? [:]
-            for await (provider, resp) in group {
-                if let resp { usageMap[provider] = resp }
-            }
+        if !providers.isEmpty {
             runtimeUsage[machineId] = usageMap
         }
     }

@@ -354,11 +354,12 @@ struct AuthService: Sendable {
         return try ListEnvelope<AuthServer>.decode(response.data, keys: ["servers", "items"], path: "servers", traceId: response.traceId)
     }
 
-    /// Re-reads profile and servers into the stored session.
+    /// Re-reads profile and servers into the stored session (in parallel).
     @discardableResult
     func reloadAccount() async throws -> StoredSession? {
-        let user = try await fetchUser()
-        let servers = try await fetchServers()
+        async let userTask = fetchUser()
+        async let serversTask = fetchServers()
+        let (user, servers) = try await (userTask, serversTask)
         return await session.update { stored in
             stored.user = user
             stored.servers = servers
@@ -416,15 +417,51 @@ extension SecondFactorAnswer {
     }
 }
 
-/// A list answered as a bare array or wrapped under one of `keys`; bad elements are skipped.
+private enum ListEnvelopeKeys {
+    static let userInfoKey = CodingUserInfoKey(rawValue: "raft.listEnvelope.keys")!
+}
+
+/// A list answered as a bare array or wrapped under one of `keys`; bad elements are skipped
+/// directly in a single pass without `JSONValue` round-tripping.
 enum ListEnvelope<Element: Decodable> {
-    static func decode(_ data: Data, keys: [String], path: String, traceId: String?) throws -> [Element] {
-        if let list = try? RaftJSON.decode(LenientArray<Element>.self, from: data) { return list.elements }
-        if let object = JSONValue.parse(data)?.objectValue {
+    private struct ObjectEnvelope: Decodable {
+        let elements: [Element]?
+        init(from decoder: Decoder) throws {
+            let keys = decoder.userInfo[ListEnvelopeKeys.userInfoKey] as? [String] ?? []
+            let container = try decoder.container(keyedBy: AnyCodingKey.self)
             for key in keys {
-                if let array = object[key]?.arrayValue {
-                    return array.compactMap { try? $0.decode(Element.self) }
+                let codingKey = AnyCodingKey(key)
+                if container.contains(codingKey),
+                   var unkeyed = try? container.nestedUnkeyedContainer(forKey: codingKey) {
+                    var result: [Element] = []
+                    if let count = unkeyed.count { result.reserveCapacity(count) }
+                    while !unkeyed.isAtEnd {
+                        if let item = try? unkeyed.decode(Element.self) {
+                            result.append(item)
+                        } else {
+                            _ = try? unkeyed.decode(SkipDecodable.self)
+                        }
+                    }
+                    elements = result
+                    return
                 }
+            }
+            elements = nil
+        }
+    }
+
+    static func decode(_ data: Data, keys: [String], path: String, traceId: String?) throws -> [Element] {
+        let firstByte = data.first { $0 != 0x20 && $0 != 0x09 && $0 != 0x0A && $0 != 0x0D }
+        if firstByte == 0x5B { // '[' bare array
+            if let list = try? RaftJSON.decode(LenientArray<Element>.self, from: data) {
+                return list.elements
+            }
+        } else if firstByte == 0x7B { // '{' object envelope
+            let decoder = JSONDecoder()
+            decoder.userInfo[ListEnvelopeKeys.userInfoKey] = keys
+            if let envelope = try? decoder.decode(ObjectEnvelope.self, from: data),
+               let elements = envelope.elements {
+                return elements
             }
         }
         throw APIError.decoding(path: path, detail: "expected a list", traceId: traceId)

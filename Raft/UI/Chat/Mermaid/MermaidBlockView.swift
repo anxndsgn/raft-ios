@@ -35,12 +35,16 @@ enum MermaidActions {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
-    /// `flowchart-20261128-0912.png` (type in English, the message's time).
-    static func fileName(kind: MermaidKind, date: Date?) -> String {
+    nonisolated(unsafe) private static let exportDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd-HHmm"
-        return "\(kind.fileStem)-\(formatter.string(from: date ?? Date())).png"
+        return formatter
+    }()
+
+    /// `flowchart-20261128-0912.png` (type in English, the message's time).
+    static func fileName(kind: MermaidKind, date: Date?) -> String {
+        "\(kind.fileStem)-\(exportDateFormatter.string(from: date ?? Date())).png"
     }
 
     static func exportFile(source: String, key: MermaidKey, kind: MermaidKind, date: Date?) async -> URL? {

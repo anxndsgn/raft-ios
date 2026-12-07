@@ -629,7 +629,7 @@ struct ArtifactViewerView: View {
             // the content is then whatever the page shows).
             let deadline = Date().addingTimeInterval(10)
             while !Task.isCancelled, phase == .ready, Date() < deadline {
-                try? await Task.sleep(for: .milliseconds(80))
+                try? await Task.sleep(for: .milliseconds(200))
                 guard !Task.isCancelled else { return }
                 guard let look = await pageLook() else { continue }
                 apply(look)
@@ -900,28 +900,33 @@ struct ArtifactViewerView: View {
     private func handleDownloadResult(_ result: ArtifactDownloadHandler.DownloadResult) {
         switch result {
         case .finished(let tempFileURL, let suggestedFilename):
-            do {
-                let savedURL = try saveDownloadedFileToDocuments(
-                    from: tempFileURL,
-                    suggestedFilename: suggestedFilename
-                )
-                model.showToast(
-                    RaftToastItem.success(
-                        L10n.t("file_preview_export_saved", "Saved to Files"),
-                        action: RaftToastItem.Action(
-                            title: L10n.t("file_preview_action_open", "Open"),
-                            perform: {
-                                ArtifactQuickLookPresenter.present(url: savedURL)
-                            }
+            let cleanName = ArtifactDownloadHandler.sanitizeFilename(suggestedFilename)
+            Task { @MainActor in
+                do {
+                    let savedURL = try await Task.detached(priority: .userInitiated) {
+                        try Self.saveDownloadedFileToDocuments(
+                            from: tempFileURL,
+                            cleanName: cleanName
+                        )
+                    }.value
+                    model.showToast(
+                        RaftToastItem.success(
+                            L10n.t("file_preview_export_saved", "Saved to Files"),
+                            action: RaftToastItem.Action(
+                                title: L10n.t("file_preview_action_open", "Open"),
+                                perform: {
+                                    ArtifactQuickLookPresenter.present(url: savedURL)
+                                }
+                            )
                         )
                     )
-                )
-            } catch {
-                model.showToast(
-                    RaftToastItem.failure(
-                        L10n.t("file_preview_download_failed", "Couldn’t download file. Try again.")
+                } catch {
+                    model.showToast(
+                        RaftToastItem.failure(
+                            L10n.t("file_preview_download_failed", "Couldn’t download file. Try again.")
+                        )
                     )
-                )
+                }
             }
 
         case .failed, .tooLarge:
@@ -933,13 +938,12 @@ struct ArtifactViewerView: View {
         }
     }
 
-    private func saveDownloadedFileToDocuments(from tempURL: URL, suggestedFilename: String) throws -> URL {
+    private nonisolated static func saveDownloadedFileToDocuments(from tempURL: URL, cleanName: String) throws -> URL {
         let fm = FileManager.default
         guard let docsDir = fm.urls(for: .documentDirectory, in: .userDomainMask).first else {
             throw CocoaError(.fileWriteNoPermission)
         }
 
-        let cleanName = ArtifactDownloadHandler.sanitizeFilename(suggestedFilename)
         let nsName = cleanName as NSString
         let baseName = nsName.deletingPathExtension
         let ext = nsName.pathExtension

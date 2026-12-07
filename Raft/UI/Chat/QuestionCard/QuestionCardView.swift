@@ -41,18 +41,26 @@ struct QuestionCardView: View {
     }
 
     var body: some View {
-        // The deadline and "n days left" move on by the minute while the card is on screen.
-        TimelineView(.periodic(from: .now, by: 60)) { timeline in
-            QuestionCardContent(
-                message: message,
-                card: card,
-                context: context,
-                session: center?.session(message.id) ?? QuestionCardSession(messageId: message.id),
-                center: center,
-                access: access,
-                now: timeline.date
-            )
+        // Only tick the 60s clock when the card is open with an active deadline.
+        if card.state == .prepared, card.expiresAt != nil {
+            TimelineView(.periodic(from: .now, by: 60)) { timeline in
+                cardContent(now: timeline.date)
+            }
+        } else {
+            cardContent(now: Date())
         }
+    }
+
+    private func cardContent(now: Date) -> some View {
+        QuestionCardContent(
+            message: message,
+            card: card,
+            context: context,
+            session: center?.session(message.id) ?? QuestionCardSession(messageId: message.id),
+            center: center,
+            access: access,
+            now: now
+        )
     }
 
     private var access: QuestionCardAccess {

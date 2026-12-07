@@ -168,8 +168,8 @@ struct MessageText: View {
                 }
             }
         }
-        .task(id: taskRefs.map { "\($0.scopeChannelId ?? "")|\($0.channelIdsByName.count)|\(content)" }) {
-            guard let taskRefs, let store = taskRefs.store else { return }
+        .task(id: taskRefs != nil && content.contains("#") ? "\(taskRefs?.scopeChannelId ?? "")|\(taskRefs?.channelIdsByName.count ?? 0)|\(content)" : "") {
+            guard let taskRefs, content.contains("#"), let store = taskRefs.store else { return }
             for ref in MessageTextBuilder.taskRefs(in: content, lookup: taskRefs)
             where store.status(channelId: ref.channelId, number: ref.number) == nil
                 && !store.isMissing(channelId: ref.channelId, number: ref.number) {
@@ -177,7 +177,7 @@ struct MessageText: View {
             }
         }
         .accessibilityActions {
-            if let taskRefs {
+            if let taskRefs, content.contains("#") {
                 ForEach(MessageTextBuilder.taskRefs(in: content, lookup: taskRefs).filter {
                     !taskRefs.isMissing(channelId: $0.channelId, number: $0.number)
                 }, id: \.self) { ref in
@@ -527,7 +527,9 @@ enum MessageMarkup {
         let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
         let parsed = (try? AttributedString(markdown: trimmed, options: options)) ?? AttributedString(trimmed)
         var runs: [Run] = []
-        var prefix = ""
+        // Only the last ~24 characters of preceding text are ever inspected by `segments`
+        // (sigil boundary + 8-char excluded word check). Keeping a short tail makes this O(M) instead of O(M²).
+        var precedingTail = ""
         for run in parsed.runs {
             let text = String(parsed[run.range].characters)
             let intent = run.inlinePresentationIntent ?? []
@@ -537,9 +539,16 @@ enum MessageMarkup {
                 code: code,
                 strong: intent.contains(.stronglyEmphasized),
                 link: run.link,
-                segments: run.link != nil ? [] : MessageTextBuilder.segments(text, preceding: prefix)
+                segments: run.link != nil ? [] : MessageTextBuilder.segments(text, preceding: precedingTail)
             ))
-            prefix += text
+            if text.count >= 24 {
+                precedingTail = String(text.suffix(24))
+            } else {
+                precedingTail += text
+                if precedingTail.count > 24 {
+                    precedingTail = String(precedingTail.suffix(24))
+                }
+            }
         }
         runsCache.setObject(Runs(runs), forKey: key)
         return runs
@@ -569,6 +578,15 @@ extension MessageMarkup {
     }
 
     fileprivate static func inlinePlain(_ content: String) -> String {
+        // Reuse already-parsed runs when cached (avoids a second `AttributedString(markdown:)` parse).
+        if let hit = runsCache.object(forKey: content as NSString),
+           content.first?.isWhitespace != true,
+           content.last?.isWhitespace != true {
+            var out = ""
+            out.reserveCapacity(content.count)
+            for run in hit.runs { out += run.text }
+            return out
+        }
         let parsed = try? AttributedString(markdown: content, options: options)
         return parsed.map { String($0.characters) } ?? content
     }

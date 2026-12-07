@@ -605,7 +605,7 @@ struct ChatView: View {
     }
 
     private var topic: String? {
-        let text = workspace.channelList.channels.first { $0.id == store.channelId }?.description
+        let text = workspace.channelList.channel(id: store.channelId)?.description
         return text.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : PlainText.preview($0) }
     }
 
@@ -615,7 +615,7 @@ struct ChatView: View {
     }
 
     private var peer: Persona? {
-        guard isDirectMessage, let dm = workspace.channelList.directMessages.first(where: { $0.id == store.channelId }) else { return nil }
+        guard isDirectMessage, let dm = workspace.channelList.directMessage(id: store.channelId) else { return nil }
         return workspace.directory.persona(type: dm.peerType == "agent" ? "agent" : "user", id: dm.peerId, name: dm.peerDisplayName ?? dm.peerName, avatarURL: dm.peerAvatarUrl)
     }
 
@@ -649,7 +649,7 @@ struct ChatView: View {
     /// The DM's name in the title: "XIN (you)" for a DM with yourself.
     private var peerTitle: String? {
         guard let peer else { return nil }
-        let dm = workspace.channelList.directMessages.first { $0.id == store.channelId }
+        let dm = workspace.channelList.directMessage(id: store.channelId)
         return dm?.isSelf(currentUserId: store.currentUserId) == true ? L10n.withYouSuffix(peer.name) : peer.name
     }
 
@@ -2095,7 +2095,7 @@ struct ChatView: View {
     private var watchedAgentIds: [String] {
         var ids: [String] = []
         if isDirectMessage,
-           let dm = workspace.channelList.directMessages.first(where: { $0.id == store.channelId }),
+           let dm = workspace.channelList.directMessage(id: store.channelId),
            dm.peerType == "agent", !dm.peerId.isEmpty {
             ids.append(dm.peerId)
         }
@@ -2210,47 +2210,33 @@ struct ChatView: View {
 
     // MARK: Composer (§2.8)
 
+    /// Isolated into its own child view so reading `@Observable composer` properties on every
+    /// keystroke never invalidates `ChatView.body` or rebuilds `lvkItems`.
     private var composerBar: some View {
-        VStack(spacing: 8) {
-            if let query = composer.mentionQuery, !mentionCandidates.isEmpty {
-                MentionPicker(query: query, candidates: mentionCandidates, highlighted: min(composer.highlightedMention, mentionCandidates.count - 1)) { candidate in
-                    composer.pick(candidate)
-                }
-                .transition(.opacity.combined(with: .move(edge: .bottom)))
+        ChatComposerBarView(
+            composer: composer,
+            directory: workspace.directory,
+            currentUserId: store.currentUserId,
+            workingHere: workingHere,
+            holdsBottom: holdsBottom,
+            showsPanel: !isTask || task != nil,
+            mode: task != nil ? .task : isDirectMessage ? .directMessage(peer?.name ?? store.title) : .channel(store.title),
+            focus: $composerFocused,
+            send: send,
+            pickPhotos: { pickingPhotos = true },
+            takePhoto: { takingPhoto = true },
+            pickFiles: { importingFiles = true },
+            isPickingAttachment: pickingPhotos || takingPhoto || importingFiles,
+            retryUpload: { id in
+                composer.retryUpload(id, channelId: store.channelId, api: workspace.api, readOnly: model.preferences.readOnly)
+            },
+            join: composerJoin,
+            openQuote: { if let quote = composer.quote { jumpToQuoted(quote.messageId, from: nil) } },
+            openWorkingHere: {
+                composerFocused = false
+                showsWorkingHere = true
             }
-            if composer.mentionQuery == nil || mentionCandidates.isEmpty, let shown = workingHere.shown,
-               !(shown.summary.isAllTyping && holdsBottom) {
-                HStack(spacing: 0) {
-                    WorkingHereCapsule(display: shown, directory: workspace.directory) {
-                        composerFocused = false
-                        showsWorkingHere = true
-                    }
-                    Spacer(minLength: 0)
-                }
-                .transition(.opacity.combined(with: .offset(y: 8)))
-            }
-            if !isTask || task != nil {
-            ComposerPanel(
-                mode: task != nil ? .task : isDirectMessage ? .directMessage(peer?.name ?? store.title) : .channel(store.title),
-                model: composer,
-                focus: $composerFocused,
-                candidates: mentionCandidates,
-                send: send,
-                pickPhotos: { pickingPhotos = true },
-                takePhoto: { takingPhoto = true },
-                pickFiles: { importingFiles = true },
-                isPickingAttachment: pickingPhotos || takingPhoto || importingFiles,
-                retryUpload: { id in
-                    composer.retryUpload(id, channelId: store.channelId, api: workspace.api, readOnly: model.preferences.readOnly)
-                },
-                join: composerJoin,
-                openQuote: { if let quote = composer.quote { jumpToQuoted(quote.messageId, from: nil) } }
-            )
-            }
-        }
-        .composerBarInsets(focused: composerFocused)
-        .animation(.smooth(duration: 0.2), value: mentionCandidates.isEmpty)
-        .animation(.streamPush, value: workingHereVisible)
+        )
     }
 
     /// Whether the capsule is on screen (drives its appear / leave animation).
@@ -2995,5 +2981,76 @@ struct WindowAttachObserver: UIViewRepresentable {
             if let scrollView = view as? UIScrollView { onScrollView?(scrollView) }
             onAttach?()
         }
+    }
+}
+
+/// Isolated composer bar for `ChatView`: observes `@Observable composer` and `workingHere`
+/// without invalidating the parent chat stream on every keystroke or working-here transition.
+private struct ChatComposerBarView: View {
+    let composer: ComposerModel
+    let directory: DirectoryStore
+    let currentUserId: String
+    let workingHere: WorkingHereThrottle
+    let holdsBottom: Bool
+    let showsPanel: Bool
+    let mode: ComposerPanel.Mode
+    var focus: FocusState<Bool>.Binding
+    let send: () -> Void
+    let pickPhotos: () -> Void
+    let takePhoto: () -> Void
+    let pickFiles: () -> Void
+    let isPickingAttachment: Bool
+    let retryUpload: (UUID) -> Void
+    let join: ComposerJoin?
+    let openQuote: () -> Void
+    let openWorkingHere: () -> Void
+
+    private var mentionCandidates: [MentionCandidate] {
+        guard let query = composer.mentionQuery else { return [] }
+        return directory.mentionMatches(query, excluding: currentUserId)
+    }
+
+    private var workingHereVisible: Bool {
+        guard let shown = workingHere.shown else { return false }
+        return !(shown.summary.isAllTyping && holdsBottom)
+    }
+
+    var body: some View {
+        let candidates = mentionCandidates
+        VStack(spacing: 8) {
+            if let query = composer.mentionQuery, !candidates.isEmpty {
+                MentionPicker(query: query, candidates: candidates, highlighted: min(composer.highlightedMention, candidates.count - 1)) { candidate in
+                    composer.pick(candidate)
+                }
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+            if composer.mentionQuery == nil || candidates.isEmpty, let shown = workingHere.shown,
+               !(shown.summary.isAllTyping && holdsBottom) {
+                HStack(spacing: 0) {
+                    WorkingHereCapsule(display: shown, directory: directory, action: openWorkingHere)
+                    Spacer(minLength: 0)
+                }
+                .transition(.opacity.combined(with: .offset(y: 8)))
+            }
+            if showsPanel {
+                ComposerPanel(
+                    mode: mode,
+                    model: composer,
+                    focus: focus,
+                    candidates: candidates,
+                    send: send,
+                    pickPhotos: pickPhotos,
+                    takePhoto: takePhoto,
+                    pickFiles: pickFiles,
+                    isPickingAttachment: isPickingAttachment,
+                    retryUpload: retryUpload,
+                    join: join,
+                    openQuote: openQuote
+                )
+            }
+        }
+        .composerBarInsets(focused: focus.wrappedValue)
+        .animation(.smooth(duration: 0.2), value: candidates.isEmpty)
+        .animation(.streamPush, value: workingHereVisible)
     }
 }

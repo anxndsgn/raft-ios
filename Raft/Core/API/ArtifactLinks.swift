@@ -183,15 +183,22 @@ enum ArtifactLinks {
         return ArtifactLinkTarget(id: rawId, canonicalId: canonicalId, version: version)
     }
 
+    nonisolated(unsafe) static let urlRegex: NSRegularExpression? = try? NSRegularExpression(
+        pattern: #"https?://[^\s<>\[\]()\\"]+"#,
+        options: []
+    )
+
+    private static let trailingPunctuation: Set<Character> = [".", ",", ";", ":", "!", "?", "'", "\""]
+
     /// Extracts HTTP(S) artifact targets from message markdown/text, deduplicated by `ref.cacheKey` in order.
     static func extractTargets(from text: String, appHosts: Set<String>, limit: Int = 10) -> [ArtifactLinkTarget] {
-        guard limit > 0, !text.isEmpty else { return [] }
-        guard let regex = try? NSRegularExpression(pattern: #"https?://[^\s<>\[\]()\\"]+"#, options: []) else {
-            return []
-        }
+        guard limit > 0, !text.isEmpty, text.contains("://") else { return [] }
+        guard let regex = Self.urlRegex else { return [] }
 
         let nsText = text as NSString
         let matches = regex.matches(in: text, options: [], range: NSRange(location: 0, length: nsText.length))
+        guard !matches.isEmpty else { return [] }
+        let loweredHosts = Set(appHosts.map { $0.lowercased() })
         var results: [ArtifactLinkTarget] = []
         var seen: Set<String> = []
 
@@ -200,7 +207,7 @@ enum ArtifactLinks {
             var candidate = nsText.substring(with: match.range)
             candidate = stripTrailingPunctuation(candidate)
             guard !candidate.isEmpty else { continue }
-            guard let target = parseTarget(candidate, appHosts: appHosts) ?? parseOpenAddress(candidate, appHosts: appHosts) else {
+            guard let target = parseTarget(candidate, appHosts: loweredHosts) ?? parseOpenAddress(candidate, appHosts: loweredHosts) else {
                 continue
             }
             if seen.insert(target.ref.cacheKey).inserted {
@@ -420,6 +427,8 @@ enum ArtifactLinks {
     }
 
     private static func matchesAppHost(host: String, port: Int?, appHosts: Set<String>) -> Bool {
+        if appHosts.contains(host) { return true }
+        if let port, appHosts.contains("\(host):\(port)") { return true }
         let lowered = Set(appHosts.map { $0.lowercased() })
         if lowered.contains(host) { return true }
         if let port, lowered.contains("\(host):\(port)") { return true }
@@ -447,9 +456,8 @@ enum ArtifactLinks {
     }
 
     private static func stripTrailingPunctuation(_ raw: String) -> String {
-        let trailing: Set<Character> = [".", ",", ";", ":", "!", "?", "'", "\""]
         var result = raw
-        while let last = result.last, trailing.contains(last) {
+        while let last = result.last, trailingPunctuation.contains(last) {
             result.removeLast()
         }
         return result

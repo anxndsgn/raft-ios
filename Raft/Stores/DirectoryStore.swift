@@ -18,11 +18,17 @@ struct MentionCandidate: Identifiable, Hashable, Sendable {
 @MainActor
 @Observable
 final class DirectoryStore {
-    private(set) var agents: [String: AgentProfile] = [:]
-    private(set) var members: [String: ServerMember] = [:]
+    private(set) var agents: [String: AgentProfile] = [:] {
+        didSet { cachedMentionCandidates = nil }
+    }
+    private(set) var members: [String: ServerMember] = [:] {
+        didSet { cachedMentionCandidates = nil }
+    }
     /// Live online state per computer (`machine:status` and machine list loads), used when
     /// deriving agent avatar presence dots.
-    private(set) var machineOnline: [String: Bool] = [:]
+    private(set) var machineOnline: [String: Bool] = [:] {
+        didSet { cachedMentionCandidates = nil }
+    }
     private(set) var loaded = false
     /// People's avatars learned beside the member list, by user id: from channel rosters, member
     /// profiles and payloads that carry one. `""` marks a person known to have none. A server
@@ -34,6 +40,8 @@ final class DirectoryStore {
     /// saw: the live event's timestamp, else the agent's `activityUpdatedAt`, else when it was
     /// first seen busy. Cleared when it stops. Orders the channel's working-here list.
     private(set) var busySince: [String: Date] = [:]
+
+    @ObservationIgnored private var cachedMentionCandidates: [MentionCandidate]?
 
     @ObservationIgnored let serverId: String
     @ObservationIgnored private let api: RaftAPI?
@@ -264,7 +272,7 @@ final class DirectoryStore {
                 next[id] = updated
             }
         }
-        agents = next
+        if next != agents { agents = next }
         refreshBusySince()
     }
 
@@ -451,12 +459,15 @@ final class DirectoryStore {
 
     /// Agents first, then people; both by name.
     var mentionCandidates: [MentionCandidate] {
+        _ = (agents.count, members.count, machineOnline.count)
+        if let cached = cachedMentionCandidates { return cached }
+        let base = baseURL
         let agentRows = agents.values
             .filter { ($0.status ?? "") != "deleted" }
             .map { agent in
                 MentionCandidate(
                     id: agent.id, type: "agent", name: agent.visibleName, handle: agent.name,
-                    persona: .agent(id: agent.id, name: agent.visibleName, avatarURL: agent.avatarUrl, presence: presence(for: agent), runtime: agent.runtimeName, relativeTo: baseURL)
+                    persona: .agent(id: agent.id, name: agent.visibleName, avatarURL: agent.avatarUrl, presence: presence(for: agent), runtime: agent.runtimeName, relativeTo: base)
                 )
             }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
@@ -464,25 +475,34 @@ final class DirectoryStore {
             .filter { ($0.membershipStatus ?? "active") == "active" }
             .map { member in
                 let name = [member.displayName, member.name].compactMap { $0 }.first { !$0.isEmpty } ?? member.userId
-                return MentionCandidate(id: member.userId, type: "user", name: name, handle: member.name, persona: .human(id: member.userId, name: name, avatarURL: member.avatarUrl, relativeTo: baseURL))
+                return MentionCandidate(id: member.userId, type: "user", name: name, handle: member.name, persona: .human(id: member.userId, name: name, avatarURL: member.avatarUrl, relativeTo: base))
             }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-        return agentRows + people
+        let built = agentRows + people
+        cachedMentionCandidates = built
+        return built
     }
 
     /// Prefix match on name words and handle, at most `limit`.
     func mentionMatches(_ query: String, excluding userId: String?, limit: Int = 5) -> [MentionCandidate] {
+        guard limit > 0 else { return [] }
         let needle = query.lowercased()
-        return mentionCandidates
-            .filter { $0.id != userId }
-            .filter { candidate in
-                guard !needle.isEmpty else { return true }
-                if candidate.handle.lowercased().hasPrefix(needle) { return true }
-                return candidate.name.lowercased().split(separator: " ").contains { $0.hasPrefix(needle) }
-                    || candidate.name.lowercased().hasPrefix(needle)
+        var matches: [MentionCandidate] = []
+        matches.reserveCapacity(limit)
+        for candidate in mentionCandidates {
+            if candidate.id == userId { continue }
+            if !needle.isEmpty {
+                if !candidate.handle.lowercased().hasPrefix(needle) {
+                    let lowerName = candidate.name.lowercased()
+                    if !lowerName.hasPrefix(needle) && !lowerName.split(separator: " ").contains(where: { $0.hasPrefix(needle) }) {
+                        continue
+                    }
+                }
             }
-            .prefix(limit)
-            .map { $0 }
+            matches.append(candidate)
+            if matches.count == limit { break }
+        }
+        return matches
     }
 
     #if DEBUG

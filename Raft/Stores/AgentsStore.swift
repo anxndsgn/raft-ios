@@ -34,13 +34,21 @@ final class AgentsStore {
     }
 
     private(set) var phase: Phase = .idle
-    private(set) var agents: [String: AgentProfile] = [:]
-    private(set) var machines: [String: AgentMachine] = [:]
+    private(set) var agents: [String: AgentProfile] = [:] {
+        didSet { cachedGroups = nil }
+    }
+    private(set) var machines: [String: AgentMachine] = [:] {
+        didSet { cachedGroups = nil }
+    }
     private(set) var lastLoadedAt: Date?
     /// A refresh after the first load failed (the list stays; the banner says so).
     private(set) var refreshFailed = false
     /// When each busy agent started working, as far as this device saw.
-    private(set) var busySince: [String: Date] = [:]
+    private(set) var busySince: [String: Date] = [:] {
+        didSet { cachedGroups = nil }
+    }
+
+    @ObservationIgnored private var cachedGroups: [AgentGroup]?
     /// The last live signal per agent (an activity event, or the load that showed it busy).
     private(set) var lastSignal: [String: Date] = [:]
     /// What an agent was doing when it went idle, kept 5s so the row does not flicker between
@@ -111,7 +119,11 @@ final class AgentsStore {
     }
 
     var groups: [AgentGroup] {
-        AgentGrouping.groups(agents.values.map(item))
+        _ = (agents.count, machines.count, busySince.count)
+        if let cached = cachedGroups { return cached }
+        let built = AgentGrouping.groups(agents.values.map(item))
+        cachedGroups = built
+        return built
     }
 
     /// No agent to show (removed ones do not count).
@@ -516,11 +528,14 @@ final class AgentsStore {
         }
         if let serverSeq { lastActivitySeq[agentId] = serverSeq }
         let date = now()
-        lastSignal[agentId] = date
+        if !heartbeat || lastSignal[agentId].map({ date.timeIntervalSince($0) >= 15 }) ?? true {
+            lastSignal[agentId] = date
+        }
         guard var agent = agents[agentId] else {
             if !heartbeat { scheduleRefresh() }
             return
         }
+        let before = agent
         let wasBusy = state(of: agent).isBusy
         let previousDetail = wasBusy ? Self.detailText(agent) : nil
         if let activity { agent.activity = activity }
@@ -542,14 +557,14 @@ final class AgentsStore {
         }
         activityGeneration += 1
         liveActivityGeneration[agentId] = activityGeneration
-        agents[agentId] = agent
+        if agent != before { agents[agentId] = agent }
         let busy = state(of: agent).isBusy
         if busy {
             if !wasBusy || busySince[agentId] == nil { busySince[agentId] = timestamp ?? date }
-            lingering[agentId] = nil
+            if lingering[agentId] != nil { lingering[agentId] = nil }
             lingerTasks[agentId]?.cancel()
         } else {
-            busySince[agentId] = nil
+            if busySince[agentId] != nil { busySince[agentId] = nil }
             if wasBusy, let previousDetail {
                 lingering[agentId] = previousDetail
                 lingerTasks[agentId]?.cancel()

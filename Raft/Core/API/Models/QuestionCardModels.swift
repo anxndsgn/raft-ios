@@ -345,10 +345,7 @@ struct QuestionCard: Sendable, Hashable {
     }
 
     static func parseDate(_ text: String) -> Date? {
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = fractional.date(from: text) { return date }
-        return ISO8601DateFormatter().date(from: text)
+        RaftDate.parse(text)
     }
 }
 

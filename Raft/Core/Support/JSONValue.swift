@@ -115,11 +115,11 @@ extension JSONValue {
     /// Compact JSON text. Integral numbers are written without a fraction (`5`, not `5.0`).
     func jsonString() -> String {
         var out = ""
-        write(into: &out)
+        write(into: &out, sortedKeys: true)
         return out
     }
 
-    private func write(into out: inout String) {
+    private func write(into out: inout String, sortedKeys: Bool) {
         switch self {
         case .null:
             out += "null"
@@ -139,16 +139,27 @@ extension JSONValue {
             out += "["
             for (index, value) in values.enumerated() {
                 if index > 0 { out += "," }
-                value.write(into: &out)
+                value.write(into: &out, sortedKeys: sortedKeys)
             }
             out += "]"
         case .object(let object):
             out += "{"
-            for (index, key) in object.keys.sorted().enumerated() {
-                if index > 0 { out += "," }
-                JSONValue.writeString(key, into: &out)
-                out += ":"
-                object[key]!.write(into: &out)
+            if sortedKeys {
+                for (index, key) in object.keys.sorted().enumerated() {
+                    if index > 0 { out += "," }
+                    JSONValue.writeString(key, into: &out)
+                    out += ":"
+                    object[key]!.write(into: &out, sortedKeys: true)
+                }
+            } else {
+                var first = true
+                for (key, value) in object {
+                    if !first { out += "," }
+                    first = false
+                    JSONValue.writeString(key, into: &out)
+                    out += ":"
+                    value.write(into: &out, sortedKeys: false)
+                }
             }
             out += "}"
         }
@@ -181,14 +192,42 @@ extension JSONValue {
         parse(Data(text.utf8))
     }
 
+    /// Parses JSON data using `JSONSerialization` (avoids throwing `Codable` type probes per node).
     static func parse(_ data: Data) -> JSONValue? {
         guard !data.isEmpty else { return nil }
-        return try? JSONDecoder().decode(JSONValue.self, from: data)
+        guard let object = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) else { return nil }
+        return fromFoundation(object)
+    }
+
+    private static func fromFoundation(_ value: Any) -> JSONValue {
+        switch value {
+        case is NSNull:
+            return .null
+        case let string as String:
+            return .string(string)
+        case let number as NSNumber:
+            if CFGetTypeID(number) == CFBooleanGetTypeID() {
+                return .bool(number.boolValue)
+            }
+            return .number(number.doubleValue)
+        case let array as [Any]:
+            var result: [JSONValue] = []
+            result.reserveCapacity(array.count)
+            for item in array { result.append(fromFoundation(item)) }
+            return .array(result)
+        case let dict as [String: Any]:
+            var result: [String: JSONValue] = Dictionary(minimumCapacity: dict.count)
+            for (k, v) in dict { result[k] = fromFoundation(v) }
+            return .object(result)
+        default:
+            return .null
+        }
     }
 
     /// Re-decodes this value into a Codable type (for typed event payloads).
     func decode<T: Decodable>(_ type: T.Type) throws -> T {
-        let data = try JSONEncoder().encode(self)
-        return try RaftJSON.decoder.decode(T.self, from: data)
+        var out = ""
+        write(into: &out, sortedKeys: false)
+        return try RaftJSON.decoder.decode(T.self, from: Data(out.utf8))
     }
 }

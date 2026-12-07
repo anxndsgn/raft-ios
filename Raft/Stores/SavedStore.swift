@@ -83,11 +83,13 @@ final class SavedStore {
             // A failed check keeps what is shown (the error is not the person's to act on).
             guard let saved = try? await api.checkSaved(ids: chunk) else { continue }
             let set = Set(saved)
+            var next = savedIds
             for id in chunk where desired[id] == nil && !inFlight.contains(id) {
                 let isSaved = set.contains(id)
                 confirmed[id] = isSaved
-                if isSaved { savedIds.insert(id) } else { savedIds.remove(id) }
+                if isSaved { next.insert(id) } else { next.remove(id) }
             }
+            if next != savedIds { savedIds = next }
         }
     }
 
@@ -147,10 +149,12 @@ final class SavedStore {
     }
 
     private func noteSaved(_ list: [SavedEntry]) {
+        var next = savedIds
         for entry in list where desired[entry.id] == nil {
             confirmed[entry.id] = true
-            savedIds.insert(entry.id)
+            next.insert(entry.id)
         }
+        if next != savedIds { savedIds = next }
     }
 
     // MARK: Save and remove (13.2)

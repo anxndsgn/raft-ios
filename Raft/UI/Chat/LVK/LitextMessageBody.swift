@@ -104,8 +104,8 @@ struct LitextMessageText: View {
                 }
             }
         }
-        .task(id: taskRefs.map { "\($0.scopeChannelId ?? "")|\($0.channelIdsByName.count)|\(content)" }) {
-            guard let taskRefs, let store = taskRefs.store else { return }
+        .task(id: taskRefs != nil && content.contains("#") ? "\(taskRefs?.scopeChannelId ?? "")|\(taskRefs?.channelIdsByName.count ?? 0)|\(content)" : "") {
+            guard let taskRefs, content.contains("#"), let store = taskRefs.store else { return }
             for ref in MessageTextBuilder.taskRefs(in: content, lookup: taskRefs)
             where store.status(channelId: ref.channelId, number: ref.number) == nil
                 && !store.isMissing(channelId: ref.channelId, number: ref.number) {
@@ -169,7 +169,7 @@ struct LitextBodyLabel: UIViewRepresentable {
         label.topOverflow = overflow.top
         let shown = shown
         let highlighted = shown !== text
-        if !label.attributedText.isEqual(to: shown) {
+        if label.attributedText !== shown && !label.attributedText.isEqual(to: shown) {
             // The passage's highlight fades out (0.8s; at once with Reduce Motion).
             if context.coordinator.highlighted, !highlighted, !UIAccessibility.isReduceMotionEnabled, label.window != nil {
                 UIView.transition(with: label, duration: 0.8, options: [.transitionCrossDissolve, .allowUserInteraction]) {
@@ -198,7 +198,8 @@ struct LitextBodyLabel: UIViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView label: LitextBodyView, context: Context) -> CGSize? {
         guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
-        if !label.attributedText.isEqual(to: shown) { label.attributedText = shown }
+        let target = shown
+        if label.attributedText !== target && !label.attributedText.isEqual(to: target) { label.attributedText = target }
         let size = label.sizeThatFits(CGSize(width: width, height: 0))
         return CGSize(width: width, height: size.height + overflow.top + overflow.bottom)
     }
@@ -438,13 +439,38 @@ extension NSAttributedString.Key {
 /// `NSAttributedString` for Litext. The task chips' status square is not drawn (spike).
 @MainActor
 enum LitextMarkup {
-    /// What a built text depends on when it has no task refs and no Artifact chips (those read
-    /// observed stores while built, so they are always built afresh).
-    struct Key: Hashable {
+    private struct TaskChipKey: Hashable {
+        var channelId: String
+        var number: Int
+        var status: TaskStatus?
+        var missing: Bool
+    }
+
+    private struct FontSet {
+        let body: UIFont
+        let bold: UIFont
+        let medium: UIFont
+        let mono: UIFont
+        let monoBold: UIFont
+        let chipFont: UIFont
+        let channelFont: UIFont
+        let nbspWidth: CGFloat
+    }
+
+    private struct IconKey: Hashable {
+        let symbol: String
+        let pointSize: CGFloat
+    }
+
+    /// What a built text depends on: channel names are only included when `#` appears, and task
+    /// ref statuses / artifact chips are captured in the key so every message caches cleanly.
+    private struct Key: Hashable {
         var content: String
         var mentions: [MessageMention]
         var currentUserId: String?
         var channelNames: Set<String>
+        var taskStates: [TaskChipKey]
+        var artifactChips: ArtifactLinkChips
         var size: CGFloat
         var leading: CGFloat
         var dark: Bool
@@ -463,11 +489,68 @@ enum LitextMarkup {
         return cache
     }()
 
+    private static var fontCache: [CGFloat: FontSet] = [:]
+    private static var artifactIconCache: [IconKey: UIImage] = [:]
+
+    private static func fonts(for size: CGFloat) -> FontSet {
+        if let cached = fontCache[size] { return cached }
+        let body = UIFont.systemFont(ofSize: size)
+        let bold = UIFont.systemFont(ofSize: size, weight: .bold)
+        let medium = UIFont.systemFont(ofSize: size, weight: .medium)
+        let mono = UIFont(name: RaftFont.mono, size: size * 13 / 17) ?? .monospacedSystemFont(ofSize: size * 13 / 17, weight: .regular)
+        let monoBold = UIFont(name: RaftFont.monoBold, size: size * 13 / 17) ?? .monospacedSystemFont(ofSize: size * 13 / 17, weight: .bold)
+        let chipFont = UIFont(name: RaftFont.bold, size: size * 15 / 17) ?? bold
+        let channelFont = UIFont(name: RaftFont.semibold, size: size * 15 / 17) ?? bold
+        let nbspWidth = ("\u{00A0}" as NSString).size(withAttributes: [.font: channelFont]).width
+        let set = FontSet(body: body, bold: bold, medium: medium, mono: mono, monoBold: monoBold, chipFont: chipFont, channelFont: channelFont, nbspWidth: nbspWidth)
+        fontCache[size] = set
+        return set
+    }
+
+    private static func artifactIcon(symbol: String, pointSize: CGFloat, ink: UIColor) -> UIImage? {
+        let key = IconKey(symbol: symbol, pointSize: pointSize)
+        if let cached = artifactIconCache[key] { return cached }
+        let symbolConfig = UIImage.SymbolConfiguration(pointSize: pointSize, weight: .medium)
+        guard let image = UIImage(systemName: symbol, withConfiguration: symbolConfig) else { return nil }
+        let tinted = image.withTintColor(ink.withAlphaComponent(0.68), renderingMode: .alwaysOriginal)
+        let rendered = UIGraphicsImageRenderer(size: image.size).image { _ in tinted.draw(at: .zero) }
+        artifactIconCache[key] = rendered
+        return rendered
+    }
+
     static func clearCache() {
         cache.removeAllObjects()
     }
 
-    /// Built once per text, mentions, size and appearance (build 15: rebuilt on every body).
+    /// Collects the resolved status of any task refs present in `content` (recording SwiftUI
+    /// observation on `taskRefs.store` only when the message actually contains task refs).
+    private static func taskStates(in content: String, taskRefs: TaskRefLookup?) -> [TaskChipKey] {
+        guard let taskRefs, content.contains("#") else { return [] }
+        var states: [TaskChipKey] = []
+        for run in MessageMarkup.runs(content) where !run.code && run.link == nil {
+            for segment in run.segments {
+                switch segment {
+                case .sigil("#", let word) where word.allSatisfy(\.isNumber):
+                    if let scope = taskRefs.scopeChannelId, let num = TaskRefSyntax.number(word) {
+                        let missing = taskRefs.isMissing(channelId: scope, number: num)
+                        let status = missing ? nil : taskRefs.status(channelId: scope, number: num)
+                        states.append(TaskChipKey(channelId: scope, number: num, status: status, missing: missing))
+                    }
+                case .qualifiedTask(let channel, let number):
+                    if let channelId = taskRefs.channelId(named: channel) {
+                        let missing = taskRefs.isMissing(channelId: channelId, number: number)
+                        let status = missing ? nil : taskRefs.status(channelId: channelId, number: number)
+                        states.append(TaskChipKey(channelId: channelId, number: number, status: status, missing: missing))
+                    }
+                default:
+                    break
+                }
+            }
+        }
+        return states
+    }
+
+    /// Built once per text, mentions, size, resolved chips and appearance.
     static func attributed(
         _ content: String,
         mentions: [MessageMention],
@@ -479,13 +562,24 @@ enum LitextMarkup {
         leading: CGFloat,
         dark: Bool
     ) -> NSAttributedString {
-        let cacheable = artifactChips.isEmpty && (taskRefs == nil || !content.contains("#"))
-        guard cacheable else {
-            return build(content, mentions: mentions, currentUserId: currentUserId, channelNames: channelNames, taskRefs: taskRefs, artifactChips: artifactChips, size: size, leading: leading, dark: dark)
-        }
-        let key = KeyBox(Key(content: content, mentions: mentions, currentUserId: currentUserId, channelNames: channelNames, size: size, leading: leading, dark: dark))
+        let hasHash = content.contains("#")
+        let hasAt = content.contains("@")
+        let effectiveMentions = hasAt ? mentions : []
+        let effectiveChannels = hasHash ? channelNames : []
+        let resolvedTasks = hasHash ? taskStates(in: content, taskRefs: taskRefs) : []
+        let key = KeyBox(Key(
+            content: content,
+            mentions: effectiveMentions,
+            currentUserId: hasAt ? currentUserId : nil,
+            channelNames: effectiveChannels,
+            taskStates: resolvedTasks,
+            artifactChips: artifactChips,
+            size: size,
+            leading: leading,
+            dark: dark
+        ))
         if let hit = cache.object(forKey: key) { return hit }
-        let built = build(content, mentions: mentions, currentUserId: currentUserId, channelNames: channelNames, taskRefs: taskRefs, artifactChips: artifactChips, size: size, leading: leading, dark: dark)
+        let built = build(content, mentions: effectiveMentions, currentUserId: currentUserId, channelNames: effectiveChannels, taskRefs: taskRefs, artifactChips: artifactChips, size: size, leading: leading, dark: dark)
         cache.setObject(built, forKey: key)
         return built
     }
@@ -510,13 +604,14 @@ enum LitextMarkup {
         let ink = UIColor(Color.raftInk)
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = leading
-        let body = UIFont.systemFont(ofSize: size)
-        let bold = UIFont.systemFont(ofSize: size, weight: .bold)
-        let medium = UIFont.systemFont(ofSize: size, weight: .medium)
-        let mono = UIFont(name: RaftFont.mono, size: size * 13 / 17) ?? .monospacedSystemFont(ofSize: size * 13 / 17, weight: .regular)
-        let monoBold = UIFont(name: RaftFont.monoBold, size: size * 13 / 17) ?? .monospacedSystemFont(ofSize: size * 13 / 17, weight: .bold)
-        let chipFont = UIFont(name: RaftFont.bold, size: size * 15 / 17) ?? bold
-        let channelFont = UIFont(name: RaftFont.semibold, size: size * 15 / 17) ?? bold
+        let f = fonts(for: size)
+        let body = f.body
+        let bold = f.bold
+        let medium = f.medium
+        let mono = f.mono
+        let monoBold = f.monoBold
+        let chipFont = f.chipFont
+        let channelFont = f.channelFont
         let thin = "\u{202F}"
         let result = NSMutableAttributedString()
         var chips = 0
@@ -531,7 +626,7 @@ enum LitextMarkup {
             defer { chips += 1 }
             return LitextChip(fill: resolved(fill), ring: ring, id: chips)
         }
-        let mentionNames = Dictionary(mentions.map { ($0.name.lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
+        let mentionNames = mentions.isEmpty ? [:] : Dictionary(mentions.map { ($0.name.lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
         func taskChip(_ target: TaskRefTarget) {
             let status = taskRefs?.status(channelId: target.channelId, number: target.number)
             let fill: Color = status?.softFill ?? (dark ? TaskStatus.unknown.softFill : .raftRefChip)
@@ -548,15 +643,11 @@ enum LitextMarkup {
                     let box = LitextChip(fill: resolved(.raftArtifactChip), ring: true, id: chips, halo: dark ? UIColor(Color(hex: 0xFAFAF7, alpha: 0.35)) : nil, pressedFill: resolved(.raftArtifactChipPressed))
                     chips += 1
                     add(thin, channelFont, color: ink, link: link, chip: box)
-                    let symbolConfig = UIImage.SymbolConfiguration(pointSize: channelFont.pointSize, weight: .medium)
-                    if let symbol = UIImage(systemName: artifact.symbol, withConfiguration: symbolConfig) {
-                        let tinted = symbol.withTintColor(ink.withAlphaComponent(0.68), renderingMode: .alwaysOriginal)
-                        let icon = UIGraphicsImageRenderer(size: symbol.size).image { _ in tinted.draw(at: .zero) }
-                        let space = ("\u{00A0}" as NSString).size(withAttributes: [.font: channelFont]).width
+                    if let icon = artifactIcon(symbol: artifact.symbol, pointSize: channelFont.pointSize, ink: ink) {
                         var attributes: [NSAttributedString.Key: Any] = [
                             .font: channelFont, .foregroundColor: ink, .paragraphStyle: paragraph,
                             .link: link, .raftChip: box, .raftChipIcon: icon,
-                            .kern: icon.size.width + 4 - space,
+                            .kern: icon.size.width + 4 - f.nbspWidth,
                         ]
                         attributes[.underlineStyle] = nil
                         result.append(NSAttributedString(string: "\u{00A0}", attributes: attributes))
@@ -610,13 +701,16 @@ enum LitextMarkup {
 @MainActor
 final class ChipLineRenderer: TextLabel.LineRenderer {
     static let shared = ChipLineRenderer()
+    private static let inkCGColor = UIColor(Color.raftInk).cgColor
 
     override func drawBackground(of line: CTLine, at index: Int, in context: CGContext, layout: TextLabel.Layout) {
         guard let runs = CTLineGetGlyphRuns(line) as? [CTRun], !runs.isEmpty else { return }
         let origin = context.textPosition
         var boxes: [(chip: LitextChip, rect: CGRect)] = []
+        var hasIcons = false
         for run in runs {
             let attributes = CTRunGetAttributes(run) as NSDictionary
+            if attributes[NSAttributedString.Key.raftChipIcon] != nil { hasIcons = true }
             guard let chip = attributes[NSAttributedString.Key.raftChip] as? LitextChip else { continue }
             var ascent: CGFloat = 0, descent: CGFloat = 0
             let width = CGFloat(CTRunGetTypographicBounds(run, CFRange(location: 0, length: 0), &ascent, &descent, nil))
@@ -632,34 +726,36 @@ final class ChipLineRenderer: TextLabel.LineRenderer {
         guard !boxes.isEmpty else { return }
         context.saveGState()
         for box in boxes where box.rect.width >= 8 {
-            let path = UIBezierPath(roundedRect: box.rect, cornerRadius: 4).cgPath
+            let path = CGPath(roundedRect: box.rect, cornerWidth: 4, cornerHeight: 4, transform: nil)
             context.addPath(path)
             context.setFillColor(box.chip.currentFill.cgColor)
             context.fillPath()
             if let halo = box.chip.halo {
-                context.addPath(UIBezierPath(roundedRect: box.rect.insetBy(dx: -0.75, dy: -0.75), cornerRadius: 4.75).cgPath)
+                context.addPath(CGPath(roundedRect: box.rect.insetBy(dx: -0.75, dy: -0.75), cornerWidth: 4.75, cornerHeight: 4.75, transform: nil))
                 context.setStrokeColor(halo.cgColor)
                 context.setLineWidth(1.5)
                 context.strokePath()
             }
             if box.chip.ring {
-                context.addPath(UIBezierPath(roundedRect: box.rect.insetBy(dx: 0.75, dy: 0.75), cornerRadius: 3.5).cgPath)
-                context.setStrokeColor(UIColor(Color.raftInk).cgColor)
+                context.addPath(CGPath(roundedRect: box.rect.insetBy(dx: 0.75, dy: 0.75), cornerWidth: 3.5, cornerHeight: 3.5, transform: nil))
+                context.setStrokeColor(Self.inkCGColor)
                 context.setLineWidth(1.5)
                 context.strokePath()
             }
         }
-        for run in runs {
-            let attributes = CTRunGetAttributes(run) as NSDictionary
-            guard let icon = attributes[NSAttributedString.Key.raftChipIcon] as? UIImage, let image = icon.cgImage else { continue }
-            var ascent: CGFloat = 0, descent: CGFloat = 0
-            CTRunGetTypographicBounds(run, CFRange(location: 0, length: 0), &ascent, &descent, nil)
-            var position = CGPoint.zero
-            CTRunGetPositions(run, CFRange(location: 0, length: 1), &position)
-            let capHeight = (attributes[NSAttributedString.Key.font] as? UIFont)?.capHeight ?? (ascent - descent)
-            let centerY = origin.y + capHeight / 2
-            let rect = CGRect(x: origin.x + position.x, y: centerY - icon.size.height / 2, width: icon.size.width, height: icon.size.height)
-            context.draw(image, in: rect)
+        if hasIcons {
+            for run in runs {
+                let attributes = CTRunGetAttributes(run) as NSDictionary
+                guard let icon = attributes[NSAttributedString.Key.raftChipIcon] as? UIImage, let image = icon.cgImage else { continue }
+                var ascent: CGFloat = 0, descent: CGFloat = 0
+                CTRunGetTypographicBounds(run, CFRange(location: 0, length: 0), &ascent, &descent, nil)
+                var position = CGPoint.zero
+                CTRunGetPositions(run, CFRange(location: 0, length: 1), &position)
+                let capHeight = (attributes[NSAttributedString.Key.font] as? UIFont)?.capHeight ?? (ascent - descent)
+                let centerY = origin.y + capHeight / 2
+                let rect = CGRect(x: origin.x + position.x, y: centerY - icon.size.height / 2, width: icon.size.width, height: icon.size.height)
+                context.draw(image, in: rect)
+            }
         }
         context.restoreGState()
         context.textPosition = origin

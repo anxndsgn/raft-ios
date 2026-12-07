@@ -680,6 +680,7 @@ final class ArtifactViewerKeepAlivePool {
 
     nonisolated(unsafe) private var prewarmTask: Task<Void, Never>?
     nonisolated(unsafe) private var memoryWarningObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var backgroundObserver: NSObjectProtocol?
 
     init(
         notificationCenter: NotificationCenter = .default,
@@ -696,11 +697,23 @@ final class ArtifactViewerKeepAlivePool {
                 self?.clearAll()
             }
         }
+        self.backgroundObserver = notificationCenter.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.clearIdleSlots()
+            }
+        }
     }
 
     deinit {
         prewarmTask?.cancel()
         if let observer = memoryWarningObserver {
+            notificationCenter.removeObserver(observer)
+        }
+        if let observer = backgroundObserver {
             notificationCenter.removeObserver(observer)
         }
     }
@@ -853,6 +866,17 @@ final class ArtifactViewerKeepAlivePool {
         for key in deadActiveKeys {
             activeSlots.removeValue(forKey: key)
         }
+    }
+
+    /// Tears down parked and warm WebViews when backgrounded while leaving any visible active slot intact.
+    func clearIdleSlots() {
+        prewarmTask?.cancel()
+        prewarmTask = nil
+        for slot in parkedSlots.values {
+            slot.tearDown()
+        }
+        parkedSlots.removeAll()
+        tearDownWarmSlot()
     }
 
     /// Tears down all parked slots, the idle warm slot, and invalidates active slots.

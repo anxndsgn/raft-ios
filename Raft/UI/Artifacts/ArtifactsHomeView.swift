@@ -444,10 +444,14 @@ struct ArtifactsHomeView: View {
         case .grid:
             gridRows(items, searchQuery: searchQuery)
         case .list:
+            let lastIndex = items.count - 1
             RaftGroupCard {
-                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                    if index > 0 { RowDivider(inset: 102) }
-                    listRow(item, searchQuery: searchQuery)
+                LazyVStack(spacing: 0) {
+                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                        if index > 0 { RowDivider(inset: 102) }
+                        listRow(item, searchQuery: searchQuery)
+                            .environment(\.raftCardRowEdges, RaftCardRowEdges(top: index == 0, bottom: index == lastIndex))
+                    }
                 }
             }
         }

@@ -72,10 +72,14 @@ struct ComputerDetailView: View {
             }
         }
         .task {
-            await store.loadDetail(machineId: machineId)
-            if workspace.agents.phase != .loaded {
-                await workspace.agents.load()
-            }
+            let needAgents = workspace.agents.phase != .loaded
+            async let detailTask: Void = store.loadDetail(machineId: machineId)
+            async let agentsTask: Void = { @MainActor in
+                if needAgents {
+                    await workspace.agents.load()
+                }
+            }()
+            _ = await (detailTask, agentsTask)
         }
         .onDisappear {
             store.clearRuntimeUpgradeResults(machineId: machineId)
@@ -166,8 +170,9 @@ struct ComputerDetailView: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .refreshable {
                 await detachedRefresh {
-                    await store.load()
-                    await store.loadDetail(machineId: machineId)
+                    async let listTask: Void = store.load()
+                    async let detailTask: Void = store.loadDetail(machineId: machineId)
+                    _ = await (listTask, detailTask)
                 }
             }
         }

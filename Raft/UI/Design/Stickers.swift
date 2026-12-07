@@ -328,23 +328,42 @@ struct AvatarImage: View {
 }
 
 /// Decoded avatars in memory (evicted under pressure); one download per URL at a time.
+/// Downsampled to 256px max side with per-URL `@Observable` version slots so invalidating one
+/// avatar never triggers redraws across unrelated avatars.
 @MainActor
-@Observable
 final class AvatarImageCache {
     static let shared = AvatarImageCache()
 
-    @ObservationIgnored private let images = NSCache<NSURL, UIImage>()
-    @ObservationIgnored private var loads: [URL: (version: Int, task: Task<UIImage?, Never>)] = [:]
-    @ObservationIgnored private var bypassURLCache: Set<URL> = []
-    @ObservationIgnored var fetch: @Sendable (URLRequest) async throws -> (Data, URLResponse) = {
+    @MainActor
+    @Observable
+    final class VersionSlot {
+        var version: Int = 0
+    }
+
+    private let images: NSCache<NSURL, UIImage> = {
+        let cache = NSCache<NSURL, UIImage>()
+        cache.countLimit = 400
+        cache.totalCostLimit = 24 * 1024 * 1024
+        return cache
+    }()
+    private var loads: [URL: (version: Int, task: Task<UIImage?, Never>)] = [:]
+    private var bypassURLCache: Set<URL> = []
+    var fetch: @Sendable (URLRequest) async throws -> (Data, URLResponse) = {
         try await URLSession.shared.data(for: $0)
     }
     /// Bumped per URL on `invalidate` so live `AvatarImage` views reload even when the URL string
-    /// stayed the same.
-    private var versions: [URL: Int] = [:]
+    /// stayed the same, without invalidating other URLs.
+    private var versionSlots: [URL: VersionSlot] = [:]
+
+    private func slot(for url: URL) -> VersionSlot {
+        if let existing = versionSlots[url] { return existing }
+        let created = VersionSlot()
+        versionSlots[url] = created
+        return created
+    }
 
     func version(for url: URL) -> Int {
-        versions[url] ?? 0
+        slot(for: url).version
     }
 
     func image(for url: URL) -> UIImage? {
@@ -359,7 +378,7 @@ final class AvatarImageCache {
         loads[url] = nil
         URLCache.shared.removeCachedResponse(for: URLRequest(url: url))
         bypassURLCache.insert(url)
-        versions[url, default: 0] += 1
+        slot(for: url).version += 1
     }
 
     func invalidate(avatarURL: String?, relativeTo baseURL: URL? = nil) {
@@ -373,12 +392,13 @@ final class AvatarImageCache {
         loads.removeAll()
         images.removeAllObjects()
         bypassURLCache.removeAll()
-        versions.removeAll()
+        for slot in versionSlots.values { slot.version += 1 }
+        versionSlots.removeAll()
     }
 
     func load(_ url: URL) async -> UIImage? {
         if let image = image(for: url) { return image }
-        let startVersion = versions[url] ?? 0
+        let startVersion = versionSlots[url]?.version ?? 0
         if let existing = loads[url], existing.version == startVersion {
             return await existing.task.value
         }
@@ -389,14 +409,17 @@ final class AvatarImageCache {
         let task = Task<UIImage?, Never>.detached(priority: .utility) {
             guard let (data, response) = try? await fetch(request) else { return nil }
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return nil }
-            guard let image = UIImage(data: data) else { return nil }
-            return await image.byPreparingForDisplay() ?? image
+            // Avatars are drawn at most 72pt (216px at 3x); downsample off main thread.
+            return await RaftImageCache.decode(data, maxPixel: 256)
         }
         loads[url] = (startVersion, task)
         let image = await task.value
         if loads[url]?.version == startVersion { loads[url] = nil }
-        guard (versions[url] ?? 0) == startVersion else { return nil }
-        if let image { images.setObject(image, forKey: url as NSURL) }
+        guard (versionSlots[url]?.version ?? 0) == startVersion else { return nil }
+        if let image {
+            let cost = Int(image.size.width * image.scale * image.size.height * image.scale * 4)
+            images.setObject(image, forKey: url as NSURL, cost: max(1, cost))
+        }
         return image
     }
 }

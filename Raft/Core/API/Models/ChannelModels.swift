@@ -457,23 +457,31 @@ struct ServerMember: Sendable, Hashable, Decodable, Identifiable {
 extension KeyedDecodingContainer {
     /// A non-empty string id at `key`, else a decoding error (the row is unusable without it).
     func requiredId(_ key: Key) throws -> String {
-        guard let value = lenient(key, as: JSONValue.self) else {
+        guard contains(key) else {
             throw DecodingError.keyNotFound(key, .init(codingPath: codingPath, debugDescription: "required id"))
         }
-        switch value {
-        case .string(let text) where !text.isEmpty: return text
-        case .number: if let int = value.int64Value { return String(int) }
-        default: break
+        if let text = try? decode(String.self, forKey: key) {
+            if !text.isEmpty { return text }
+            throw DecodingError.typeMismatch(String.self, .init(codingPath: codingPath + [key], debugDescription: "required id"))
+        }
+        if let int = try? decode(Int64.self, forKey: key) {
+            return String(int)
+        }
+        if let num = try? decode(Double.self, forKey: key),
+           num.isFinite, num.rounded() == num, abs(num) < 9.2e18 {
+            return String(Int64(num))
         }
         throw DecodingError.typeMismatch(String.self, .init(codingPath: codingPath + [key], debugDescription: "required id"))
     }
 
-    /// A `{ key: T }` map; entries that do not decode are skipped.
+    /// A `{ key: T }` map decoded directly in a single pass; entries that do not decode are skipped.
     func lenientMap<T: Decodable>(_ key: Key, of type: T.Type = T.self) -> [String: T] {
-        guard let raw = lenient(key, as: [String: JSONValue].self) else { return [:] }
-        var result: [String: T] = [:]
-        for (name, value) in raw {
-            if let decoded = try? value.decode(T.self) { result[name] = decoded }
+        guard contains(key), let map = try? nestedContainer(keyedBy: AnyCodingKey.self, forKey: key) else { return [:] }
+        var result: [String: T] = Dictionary(minimumCapacity: map.allKeys.count)
+        for entryKey in map.allKeys {
+            if let decoded = try? map.decode(T.self, forKey: entryKey) {
+                result[entryKey.stringValue] = decoded
+            }
         }
         return result
     }

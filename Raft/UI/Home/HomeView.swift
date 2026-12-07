@@ -25,16 +25,19 @@ struct HomeView: View {
         #if RAFT_PERF
         let _ = PerfMonitor.count("home")
         #endif
+        let currentSections = list.phase == .loaded ? self.sections : HomeSections(pinned: [], unread: [], channels: [], directMessages: [])
+        let currentSignature = Self.signature(of: currentSections)
+        let currentSelfNames = self.selfNames
         // A `List(.plain)` (§19.1.1, replaces decision 13): only List rows get the system's
         // swipe actions. The cards are drawn by each row's background.
         List {
-            content
+            content(sections: currentSections, selfNames: currentSelfNames)
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .environment(\.defaultMinListRowHeight, 1)
         .animation(.easeInOut(duration: 0.2), value: list.phase)
-        .animation(.snappy, value: sectionsSignature)
+        .animation(.snappy, value: currentSignature)
         .background(Color.raftCanvasWarm.ignoresSafeArea())
         .confirmationDialog(
             leaving.map { L10n.f("ios_home_leave_title", "Leave #%1$@?", $0.title) } ?? "",
@@ -149,10 +152,14 @@ struct HomeView: View {
     }
 
     /// Which row sits in which section: rows move between them with `.snappy` (§19.1.2).
-    private var sectionsSignature: [String] {
-        let sections = self.sections
-        return sections.pinned.map { "p" + $0.id } + sections.unread.map { "u" + $0.id }
-            + sections.channels.map { "c" + $0.id } + sections.directMessages.map { "d" + $0.id }
+    private static func signature(of sections: HomeSections) -> [String] {
+        var result: [String] = []
+        result.reserveCapacity(sections.pinned.count + sections.unread.count + sections.channels.count + sections.directMessages.count)
+        for row in sections.pinned { result.append("p" + row.id) }
+        for row in sections.unread { result.append("u" + row.id) }
+        for row in sections.channels { result.append("c" + row.id) }
+        for row in sections.directMessages { result.append("d" + row.id) }
+        return result
     }
 
     /// Most recent activity first (the lists below Unread).
@@ -160,7 +167,7 @@ struct HomeView: View {
 
     // MARK: Content
 
-    @ViewBuilder private var content: some View {
+    @ViewBuilder private func content(sections: HomeSections, selfNames: Set<String>) -> some View {
         if model.isSwitchingAccount && showsSkeleton {
             HomeSkeleton()
                 .homePlainRow()
@@ -177,13 +184,12 @@ struct HomeView: View {
                 }
                 .homePlainRow()
             case .loaded:
-                loaded
+                loaded(sections: sections, selfNames: selfNames)
             }
         }
     }
 
-    @ViewBuilder private var loaded: some View {
-        let sections = self.sections
+    @ViewBuilder private func loaded(sections: HomeSections, selfNames: Set<String>) -> some View {
         chips
             .homePlainRow()
         if !sections.pinned.isEmpty {
@@ -191,7 +197,7 @@ struct HomeView: View {
             SectionHeader(title: L10n.t("ios_home_section_pinned", "Pinned"), count: sections.pinned.count)
                 .accessibilityAddTraits(.isHeader)
                 .homePlainRow()
-            cardRows(sections.pinned, pinned: true, trailingRow: false)
+            cardRows(sections.pinned, pinned: true, trailingRow: false, selfNames: selfNames)
         }
         if !sections.unread.isEmpty {
             SectionHeader(title: L10n.t("activity_filter_unread", "Unread"), count: sections.unread.filter { $0.priority != .quiet }.count) {
@@ -214,7 +220,7 @@ struct HomeView: View {
         // Always shown: Browse channels is its last row, even with no channel joined (06c).
         SectionHeader(title: L10n.t("home_section_channels", "Channels"), count: sections.channels.count)
             .homePlainRow()
-        cardRows(sections.channels, pinned: false, trailingRow: true)
+        cardRows(sections.channels, pinned: false, trailingRow: true, selfNames: selfNames)
         Button {
             pushOnHome(.browseChannels)
         } label: {
@@ -229,16 +235,16 @@ struct HomeView: View {
             NewMessageButton { showsNewMessage = true }
         }
         .homePlainRow()
-        cardRows(sections.directMessages, pinned: false, trailingRow: false)
+        cardRows(sections.directMessages, pinned: false, trailingRow: false, selfNames: selfNames)
         Color.clear.frame(height: 24)
             .homePlainRow()
     }
 
     /// One card's rows: the first carries the card's top corners, the last its bottom ones (unless
     /// a row follows in the same card, `trailingRow`).
-    @ViewBuilder private func cardRows(_ rows: [HomeRow], pinned: Bool, trailingRow: Bool) -> some View {
+    @ViewBuilder private func cardRows(_ rows: [HomeRow], pinned: Bool, trailingRow: Bool, selfNames: Set<String>) -> some View {
         ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-            homeRow(row, pinned: pinned)
+            homeRow(row, pinned: pinned, selfNames: selfNames)
                 .homeCardRow(
                     RaftCardRowEdges(top: index == 0, bottom: index == rows.count - 1 && !trailingRow),
                     divider: index > 0
@@ -246,7 +252,7 @@ struct HomeView: View {
         }
     }
 
-    private func homeRow(_ row: HomeRow, pinned: Bool) -> some View {
+    private func homeRow(_ row: HomeRow, pinned: Bool, selfNames: Set<String>) -> some View {
         let actions = HomeRowActions.make(row: row, isPinned: pinned, channel: list.channel(id: row.id))
         return Button {
             pushOnHome(.conversation(ref(for: row)))
@@ -437,7 +443,7 @@ struct HomeView: View {
     }
 
     private func persona(for row: HomeRow) -> Persona {
-        let dm = list.directMessages.first { $0.id == row.id }
+        let dm = list.directMessage(id: row.id)
         return workspace.directory.persona(type: row.peerType == "agent" ? "agent" : "user", id: dm?.peerId ?? row.id, name: row.title, avatarURL: row.avatarURL)
     }
 
@@ -764,6 +770,7 @@ struct DMRowView: View {
 
     var body: some View {
         let ax = typeSize.isAccessibilitySize
+        let previewText = HomeA11y.dmPreview(row, selfNames: selfNames)
         HStack(alignment: ax ? .top : .center, spacing: 12) {
             AvatarView(persona: persona, size: .row, showsPresence: true, ringColor: .raftCard)
                 .padding(.top, ax ? 2 : 0)
@@ -780,7 +787,7 @@ struct DMRowView: View {
                     }
                 }
                 HStack(spacing: 6) {
-                    Text(verbatim: HomeA11y.dmPreview(row, selfNames: selfNames))
+                    Text(verbatim: previewText)
                         .raftFont(.preview)
                         .foregroundStyle(Color.raftTextTertiary)
                         .lineLimit(ax ? 2 : 1)
@@ -795,7 +802,7 @@ struct DMRowView: View {
         .frame(minHeight: 62)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: HomeA11y.label(row, preview: HomeA11y.dmPreview(row, selfNames: selfNames), presence: persona.presence)))
+        .accessibilityLabel(Text(verbatim: HomeA11y.label(row, preview: previewText, presence: persona.presence)))
         .accessibilityAddTraits(.isButton)
     }
 
@@ -825,6 +832,18 @@ struct UnreadCard: View {
     var fixed: Bool
 
     var body: some View {
+        let renderedPreview = preview?.threadTitle.map { PlainText.preview($0) }
+        let renderedBody = preview?.threadTitle == nil
+            ? PlainText.preview(preview?.text ?? (row.kind == .directMessage ? row.preview : nil))
+            : ""
+        let a11yPreview: String = {
+            if let renderedPreview {
+                return L10n.f("ios_thread_reply_preview", "%1$@ replied in “%2$@”", preview?.sender ?? "", renderedPreview)
+            }
+            let sender = preview?.sender ?? row.previewSender
+            if let sender, !sender.isEmpty, row.kind == .channel { return L10n.senderPrefix(sender) + renderedBody }
+            return renderedBody
+        }()
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center) {
                 if let persona {
@@ -851,7 +870,7 @@ struct UnreadCard: View {
                         .fixedSize()
                 }
             }
-            previewText
+            previewText(threadPreview: renderedPreview, bodyPreview: renderedBody)
                 .lineLimit(3)
                 .padding(.top, 3)
             if fixed { Spacer(minLength: 0) }
@@ -862,37 +881,26 @@ struct UnreadCard: View {
         .raftCardSurface(radius: 16)
         .contentShape(.rect(cornerRadius: 16))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: HomeA11y.label(row, preview: plainPreview)))
+        .accessibilityLabel(Text(verbatim: HomeA11y.label(row, preview: a11yPreview)))
         .accessibilityAddTraits(.isButton)
     }
 
-    private var plainPreview: String {
-        if let threadTitle = preview?.threadTitle {
-            return L10n.f("ios_thread_reply_preview", "%1$@ replied in “%2$@”", preview?.sender ?? "", PlainText.preview(threadTitle))
-        }
-        let text = PlainText.preview(preview?.text ?? (row.kind == .directMessage ? row.preview : nil))
-        let sender = preview?.sender ?? row.previewSender
-        if let sender, !sender.isEmpty, row.kind == .channel { return L10n.senderPrefix(sender) + text }
-        return text
-    }
-
-    @ViewBuilder private var previewText: some View {
-        if let threadTitle = preview?.threadTitle {
+    @ViewBuilder private func previewText(threadPreview: String?, bodyPreview: String) -> some View {
+        if let threadPreview {
             let format = L10n.t("ios_thread_reply_preview", "%1$@ replied in “%2$@”")
             let parts = format.components(separatedBy: "%1$@")
-            let rest = (parts.count > 1 ? parts[1] : "").replacingOccurrences(of: "%2$@", with: PlainText.preview(threadTitle))
+            let rest = (parts.count > 1 ? parts[1] : "").replacingOccurrences(of: "%2$@", with: threadPreview)
             (Text(verbatim: parts.first ?? "")
                 + Text(verbatim: preview?.sender ?? "").font(.custom(RaftFont.semibold, size: 13, relativeTo: .footnote)).foregroundStyle(Color.raftTextPrimary)
                 + Text(verbatim: rest))
                 .raftFont(.footnote)
                 .foregroundStyle(Color.raftTextSecondary)
         } else {
-            let text = PlainText.preview(preview?.text ?? (row.kind == .directMessage ? row.preview : nil))
             let sender = preview?.sender ?? row.previewSender
             let mine = sender.map { selfNames.contains($0) } ?? false
             let prefix: String? = mine ? L10n.t("activity_list_self_sender", "You") : (row.kind == .channel ? sender : nil)
             (prefix.map { Text(verbatim: L10n.senderPrefix($0)).font(.custom(RaftFont.semibold, size: 13, relativeTo: .footnote)).foregroundStyle(Color.raftTextPrimary) } ?? Text(verbatim: ""))
-                + MessageTextBuilder(content: text, mentions: [], currentUserId: currentUserId, channelNames: [], font: .footnote, color: .raftTextSecondary, pills: false).text
+                + Text(verbatim: bodyPreview).raftStyle(.footnote).foregroundStyle(Color.raftTextSecondary)
         }
     }
 }

@@ -90,20 +90,25 @@ enum ArtifactLinkChipResolver {
         return chips(for: text, appHosts: appHosts) { workspace.artifactSummaries.answer(for: $0) }
     }
 
+    private static let trailingPunctuation: Set<Character> = [".", ",", ";", ":", "!", "?", "'", "\""]
+
     static func chips(
         for text: String,
         appHosts: Set<String>,
         answer: (ArtifactSummaryRef) -> ArtifactSummaryAnswer?
     ) -> ArtifactLinkChips {
-        guard let regex = try? NSRegularExpression(pattern: #"https?://[^\s<>\[\]()\\"]+"#) else { return [:] }
+        guard text.contains("://"), let regex = ArtifactLinks.urlRegex else { return [:] }
         let ns = text as NSString
+        let matches = regex.matches(in: text, range: NSRange(location: 0, length: ns.length))
+        guard !matches.isEmpty else { return [:] }
+        let loweredHosts = Set(appHosts.map { $0.lowercased() })
         var result: ArtifactLinkChips = [:]
-        for match in regex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+        for match in matches {
             var candidate = ns.substring(with: match.range)
-            while let last = candidate.last, ".,;:!?'\"".contains(last) { candidate.removeLast() }
+            while let last = candidate.last, trailingPunctuation.contains(last) { candidate.removeLast() }
             guard !candidate.isEmpty, result[candidate] == nil else { continue }
-            guard let target = ArtifactLinks.parseTarget(candidate, appHosts: appHosts)
-                ?? ArtifactLinks.parseOpenAddress(candidate, appHosts: appHosts),
+            guard let target = ArtifactLinks.parseTarget(candidate, appHosts: loweredHosts)
+                ?? ArtifactLinks.parseOpenAddress(candidate, appHosts: loweredHosts),
                 case .ok(let card)? = answer(target.ref) else { continue }
             let title = card.title.trimmingCharacters(in: .whitespacesAndNewlines)
             result[candidate] = ArtifactLinkChip(fullTitle: title.isEmpty ? target.id : title, kind: card.kind)

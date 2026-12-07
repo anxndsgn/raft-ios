@@ -10,7 +10,12 @@ import UIKit
 final class RaftImageCache {
     static let shared = RaftImageCache()
 
-    private let images = NSCache<NSURL, UIImage>()
+    private let images: NSCache<NSURL, UIImage> = {
+        let cache = NSCache<NSURL, UIImage>()
+        cache.countLimit = 300
+        cache.totalCostLimit = 80 * 1024 * 1024
+        return cache
+    }()
     private var loads: [URL: Task<UIImage?, Never>] = [:]
 
     func image(for url: URL) -> UIImage? {
@@ -35,7 +40,10 @@ final class RaftImageCache {
         loads[url] = load
         let image = await load.value
         loads[url] = nil
-        if let image { images.setObject(image, forKey: url as NSURL) }
+        if let image {
+            let cost = Int(image.size.width * image.scale * image.size.height * image.scale * 4)
+            images.setObject(image, forKey: url as NSURL, cost: max(1, cost))
+        }
         return image
     }
 

@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import Observation
 import UIKit
 
@@ -325,10 +326,26 @@ final class ArtifactSummaryStore {
                 for (ref, answer) in fetched {
                     byCacheKey[ref.cacheKey] = answer
                 }
+                let stamp = now()
+                var nextAnswers = answers
+                var settledSeen = false
                 for ref in chunk {
                     let answer = byCacheKey[ref.cacheKey] ?? .unavailable
-                    store(answer: answer, forKey: ref.cacheKey)
+                    if case .ok(let card) = answer, card.settledKeyPresent {
+                        settledSeen = true
+                    }
+                    let key = ref.cacheKey
+                    nextAnswers[key] = answer
+                    cachedAt[key] = stamp
+                    touchLRU(key)
                 }
+                if settledSeen { flags?.noteSettledKeyPresent(true) }
+                while lruOrder.count > Self.maxEntries {
+                    let evicted = lruOrder.removeFirst()
+                    nextAnswers.removeValue(forKey: evicted)
+                    cachedAt.removeValue(forKey: evicted)
+                }
+                if nextAnswers != answers { answers = nextAnswers }
             } catch {
                 if let apiError = error as? APIError, apiError.isArtifactsNotEnabled {
                     flags?.markArtifactsDisabled()
@@ -384,30 +401,49 @@ final class ArtifactSummaryStore {
 // MARK: - ArtifactImageStore
 
 /// In-memory image cache for Artifact screenshots and cover images, with 30s failure suppression.
+/// Uses per-key `@Observable` slots + a cost-bounded `NSCache` + off-main-thread ImageIO downsampling
+/// so loading one card never invalidates sibling cards and large images never stall scrolling.
 @MainActor
-@Observable
 final class ArtifactImageStore {
     enum FailureKind: Sendable, Equatable {
         case gone
         case transientFailure
     }
 
+    @MainActor
+    @Observable
+    final class Slot {
+        var revision: Int = 0
+        var isLoading: Bool = false
+    }
+
     static let failureSuppressionTTL: TimeInterval = 30
     static let maxCachedImages = 200
 
-    private(set) var images: [String: UIImage] = [:]
-    private(set) var loadingKeys: Set<String> = []
+    private let cache: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>()
+        c.countLimit = maxCachedImages
+        c.totalCostLimit = 64 * 1024 * 1024
+        return c
+    }()
+    private var slots: [String: Slot] = [:]
 
-    @ObservationIgnored private let api: RaftAPI
-    @ObservationIgnored private let serverId: String
-    @ObservationIgnored private var failures: [String: (kind: FailureKind, at: Date)] = [:]
-    @ObservationIgnored private var inFlight: [String: Task<UIImage?, Never>] = [:]
-    @ObservationIgnored private var lruOrder: [String] = []
-    @ObservationIgnored var now: () -> Date = { Date() }
+    private let api: RaftAPI
+    private let serverId: String
+    private var failures: [String: (kind: FailureKind, at: Date)] = [:]
+    private var inFlight: [String: Task<UIImage?, Never>] = [:]
+    var now: () -> Date = { Date() }
 
     init(api: RaftAPI, serverId: String) {
         self.api = api
         self.serverId = serverId
+    }
+
+    private func slot(for key: String) -> Slot {
+        if let existing = slots[key] { return existing }
+        let created = Slot()
+        slots[key] = created
+        return created
     }
 
     static func screenshotKey(id: String, fileId: String) -> String {
@@ -419,11 +455,12 @@ final class ArtifactImageStore {
     }
 
     func image(forKey key: String) -> UIImage? {
-        images[key]
+        _ = slot(for: key).revision
+        return cache.object(forKey: key as NSString)
     }
 
     func isLoading(key: String) -> Bool {
-        loadingKeys.contains(key)
+        slot(for: key).isLoading
     }
 
     func failureKind(forKey key: String) -> FailureKind? {
@@ -453,15 +490,17 @@ final class ArtifactImageStore {
     func clear() {
         for task in inFlight.values { task.cancel() }
         inFlight.removeAll()
-        loadingKeys.removeAll()
-        images.removeAll()
+        cache.removeAllObjects()
+        for slot in slots.values {
+            slot.isLoading = false
+            slot.revision &+= 1
+        }
+        slots.removeAll()
         failures.removeAll()
-        lruOrder.removeAll()
     }
 
     private func load(key: String, fetch: @escaping @Sendable () async throws -> Data) async -> UIImage? {
-        if let cached = images[key] {
-            touchLRU(key)
+        if let cached = cache.object(forKey: key as NSString) {
             return cached
         }
         if let failure = failures[key] {
@@ -474,23 +513,31 @@ final class ArtifactImageStore {
             return await existing.value
         }
 
-        loadingKeys.insert(key)
+        let entry = slot(for: key)
+        entry.isLoading = true
         let task = Task<UIImage?, Never> { @MainActor [weak self] in
             defer {
-                self?.loadingKeys.remove(key)
-                self?.inFlight.removeValue(forKey: key)
+                if let self {
+                    self.slots[key]?.isLoading = false
+                    self.inFlight.removeValue(forKey: key)
+                }
             }
             do {
                 let data = try await fetch()
                 guard !Task.isCancelled, let self else { return nil }
-                guard let image = UIImage(data: data) else {
+                // Decode and downsample off the main thread so large screenshots never stall scrolling.
+                let image = await Task.detached(priority: .userInitiated) {
+                    await RaftImageCache.decode(data, maxPixel: 1280)
+                }.value
+                guard !Task.isCancelled else { return nil }
+                guard let image else {
                     self.failures[key] = (.transientFailure, self.now())
                     return nil
                 }
                 self.failures.removeValue(forKey: key)
-                self.images[key] = image
-                self.touchLRU(key)
-                self.trimIfNeeded()
+                let cost = Int(image.size.width * image.scale * image.size.height * image.scale * 4)
+                self.cache.setObject(image, forKey: key as NSString, cost: max(1, cost))
+                self.slot(for: key).revision &+= 1
                 return image
             } catch {
                 guard !Task.isCancelled, let self else { return nil }
@@ -508,18 +555,6 @@ final class ArtifactImageStore {
         }
         inFlight[key] = task
         return await task.value
-    }
-
-    private func touchLRU(_ key: String) {
-        lruOrder.removeAll { $0 == key }
-        lruOrder.append(key)
-    }
-
-    private func trimIfNeeded() {
-        while lruOrder.count > Self.maxCachedImages {
-            let evicted = lruOrder.removeFirst()
-            images.removeValue(forKey: evicted)
-        }
     }
 }
 
@@ -931,7 +966,21 @@ final class ArtifactsHomeStore {
     @ObservationIgnored private var searchTask: Task<Void, Never>?
     @ObservationIgnored private var reloadTask: Task<Void, Never>?
     @ObservationIgnored private var loadGeneration = 0
+    @ObservationIgnored private var authorsGeneration = 0
+    @ObservationIgnored private var conversationsGeneration = 0
+    @ObservationIgnored private var cachedGrouping: (key: GroupingCacheKey, result: ArtifactsHomeGrouping.Result)?
     @ObservationIgnored private var lastLoadedSearch = ""
+
+    private struct GroupingCacheKey: Equatable {
+        var rows: [ArtifactDashboardRow]
+        var viewMode: ArtifactsHomeViewMode
+        var searchText: String
+        var statusFilter: ArtifactsHomeStatusFilter
+        var settledEnabled: Bool
+        var relevantOnly: Bool
+        var sort: ArtifactDashboardSort
+        var day: Date
+    }
     @ObservationIgnored private var isRestoring = false
     @ObservationIgnored private var isBatchUpdating = false
     @ObservationIgnored var now: () -> Date = { Date() }
@@ -979,17 +1028,34 @@ final class ArtifactsHomeStore {
     }
 
     var grouping: ArtifactsHomeGrouping.Result {
-        ArtifactsHomeGrouping.group(
+        let currentNow = now()
+        let day = calendar.startOfDay(for: currentNow)
+        let query = trimmedSearchQuery
+        let settled = flags.isSettledEnabled
+        let key = GroupingCacheKey(
             rows: rows,
             viewMode: viewMode,
-            searchText: trimmedSearchQuery,
+            searchText: query,
             statusFilter: statusFilter,
-            settledEnabled: flags.isSettledEnabled,
+            settledEnabled: settled,
             relevantOnly: relevantOnly,
             sort: sort,
-            now: now(),
+            day: day
+        )
+        if let cached = cachedGrouping, cached.key == key { return cached.result }
+        let built = ArtifactsHomeGrouping.group(
+            rows: rows,
+            viewMode: viewMode,
+            searchText: query,
+            statusFilter: statusFilter,
+            settledEnabled: settled,
+            relevantOnly: relevantOnly,
+            sort: sort,
+            now: currentNow,
             calendar: calendar
         )
+        cachedGrouping = (key, built)
+        return built
     }
 
     // MARK: Actions
@@ -1079,9 +1145,14 @@ final class ArtifactsHomeStore {
     }
 
     func loadAuthors(q: String? = nil) async {
+        authorsGeneration += 1
+        let gen = authorsGeneration
         do {
-            authorOptions = try await api.artifactsDashboardAuthors(serverId: serverId, q: q)
+            let result = try await api.artifactsDashboardAuthors(serverId: serverId, q: q)
+            guard gen == authorsGeneration else { return }
+            authorOptions = result
         } catch {
+            guard gen == authorsGeneration else { return }
             if let apiError = error as? APIError, apiError.isArtifactsNotEnabled {
                 flags.markArtifactsDisabled()
                 phase = .disabled
@@ -1090,9 +1161,14 @@ final class ArtifactsHomeStore {
     }
 
     func loadConversations(q: String? = nil) async {
+        conversationsGeneration += 1
+        let gen = conversationsGeneration
         do {
-            conversationOptions = try await api.artifactsDashboardConversations(serverId: serverId, q: q)
+            let result = try await api.artifactsDashboardConversations(serverId: serverId, q: q)
+            guard gen == conversationsGeneration else { return }
+            conversationOptions = result
         } catch {
+            guard gen == conversationsGeneration else { return }
             if let apiError = error as? APIError, apiError.isArtifactsNotEnabled {
                 flags.markArtifactsDisabled()
                 phase = .disabled

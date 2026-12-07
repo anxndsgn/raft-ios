@@ -839,10 +839,17 @@ struct WorkspaceFilePreviewView: View {
 
     @Environment(Workspace.self) private var workspace
     @State private var imageScale: CGFloat = 1
+    @State private var decodedImage: UIImage?
+    @State private var decodedImageKey: String?
 
     private var advStore: AgentAdvancedStore { workspace.agentAdvanced }
     private var fileState: AgentWorkspaceState<AgentWorkspaceFileContent> {
         advStore.workspaceFiles[agentId]?[path] ?? .idle
+    }
+
+    private var inlineImageTaskKey: String? {
+        guard case .loaded(let file) = fileState, file.isInlineImage, let content = file.content else { return nil }
+        return "\(path):\(content.utf8.count)"
     }
 
     var body: some View {
@@ -857,6 +864,26 @@ struct WorkspaceFilePreviewView: View {
         .raftNavigationTitle(fileName)
         .task {
             await advStore.loadWorkspaceFile(agentId, path: path)
+        }
+        .task(id: inlineImageTaskKey) {
+            guard let key = inlineImageTaskKey,
+                  case .loaded(let file) = fileState,
+                  let base64 = file.content else {
+                decodedImage = nil
+                decodedImageKey = nil
+                return
+            }
+            if decodedImageKey == key, decodedImage != nil { return }
+            let image = await Task.detached(priority: .userInitiated) { () async -> UIImage? in
+                guard let data = Data(base64Encoded: base64, options: .ignoreUnknownCharacters) else { return nil }
+                if let decoded = await RaftImageCache.decode(data, maxPixel: 2048) {
+                    return decoded
+                }
+                return UIImage(data: data)
+            }.value
+            guard !Task.isCancelled else { return }
+            decodedImage = image
+            decodedImageKey = key
         }
         .accessibilityIdentifier("workspace-file-preview-page")
     }
@@ -890,27 +917,30 @@ struct WorkspaceFilePreviewView: View {
         case .loaded(let file):
             metadataBar(file)
 
-            if file.isInlineImage,
-               let base64 = file.content,
-               let data = Data(base64Encoded: base64, options: .ignoreUnknownCharacters),
-               let uiImage = UIImage(data: data) {
+            if file.isInlineImage, file.content != nil {
                 RaftGroupCard {
-                    Image(uiImage: uiImage)
-                        .resizable()
-                        .scaledToFit()
-                        .scaleEffect(imageScale)
-                        .gesture(
-                            MagnifyGesture()
-                                .onChanged { value in
-                                    imageScale = min(max(value.magnification, 1), 4)
-                                }
-                                .onEnded { _ in
-                                    if imageScale < 1.05 { imageScale = 1 }
-                                }
-                        )
-                        .frame(maxWidth: .infinity)
-                        .padding(12)
-                        .background(Color.raftFill.opacity(0.6))
+                    if let uiImage = decodedImage {
+                        Image(uiImage: uiImage)
+                            .resizable()
+                            .scaledToFit()
+                            .scaleEffect(imageScale)
+                            .gesture(
+                                MagnifyGesture()
+                                    .onChanged { value in
+                                        imageScale = min(max(value.magnification, 1), 4)
+                                    }
+                                    .onEnded { _ in
+                                        if imageScale < 1.05 { imageScale = 1 }
+                                    }
+                            )
+                            .frame(maxWidth: .infinity)
+                            .padding(12)
+                            .background(Color.raftFill.opacity(0.6))
+                    } else {
+                        ProgressView()
+                            .frame(maxWidth: .infinity, minHeight: 160)
+                            .padding(12)
+                    }
                 }
             } else if file.isMarkdown, let text = file.content {
                 RaftGroupCard {
@@ -1544,7 +1574,7 @@ struct AgentSubagentDetailView: View {
         return AgentSubagentLineageBuilder.build(from: entries).runs.first(where: { $0.id == runId })
     }
 
-    private var canStop: Bool {
+    private func canStop(run: AgentSubagentRun?) -> Bool {
         guard let agent, let run, !workspace.preferences.readOnly else { return false }
         let perms = AgentAdvancedPermissions.resolve(
             agent: agent,
@@ -1554,38 +1584,30 @@ struct AgentSubagentDetailView: View {
         return AgentSubagentLineageBuilder.canStop(run: run, permissions: perms)
     }
 
-    private var isStopping: Bool {
-        guard let taskId = run?.taskId else { return false }
-        return advStore.isStoppingSubagent(agentId: agentId, taskId: taskId)
-    }
-
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    if let run {
-                        summaryCard(run, now: context.date)
-                        timelineCard(run, now: context.date)
-                    } else {
-                        RaftGroupCard {
-                            AgentCardNote(text: L10n.t("ios_agent_subagents_empty", "No recent sub-agents"))
-                        }
-                    }
+        let currentRun = self.run
+        let isRunning = currentRun?.status.isRunning ?? false
+        let stoppable = canStop(run: currentRun)
+        let stopping = currentRun?.taskId.map { advStore.isStoppingSubagent(agentId: agentId, taskId: $0) } ?? false
+
+        Group {
+            if isRunning {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    detailScroll(run: currentRun, now: context.date)
                 }
-                .padding(.top, 12)
-                .padding(.bottom, 40)
+            } else {
+                detailScroll(run: currentRun, now: Date())
             }
-            .background(Color.raftCanvasWarm.ignoresSafeArea())
         }
         .raftNavigationTitle(L10n.t("ios_agent_activity_subagent_pill", "Sub-agent"), subtitle: agent?.visibleName)
         .toolbar {
-            if canStop, let taskId = run?.taskId {
+            if stoppable, let taskId = currentRun?.taskId {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         stopSubagent(taskId: taskId)
                     } label: {
                         HStack(spacing: 5) {
-                            if isStopping {
+                            if stopping {
                                 ProgressView().controlSize(.mini).tint(Color.raftDanger)
                                 Text(verbatim: L10n.t("ios_agent_subagent_stopping", "Stopping…"))
                             } else {
@@ -1597,7 +1619,7 @@ struct AgentSubagentDetailView: View {
                         .raftFont(.grotesk(RaftFont.semibold, 14, relativeTo: .subheadline))
                         .foregroundStyle(Color.raftDanger)
                     }
-                    .disabled(isStopping)
+                    .disabled(stopping)
                     .accessibilityLabel(Text(verbatim: L10n.t("ios_agent_subagent_stop_a11y", "Stop sub-agent")))
                     .accessibilityHint(Text(verbatim: L10n.t("ios_agent_subagent_stop_hint_a11y", "Stops this sub-agent immediately")))
                     .accessibilityIdentifier("subagent-stop-button")
@@ -1606,6 +1628,24 @@ struct AgentSubagentDetailView: View {
         }
         .sensoryFeedback(.warning, trigger: warningTick)
         .accessibilityIdentifier("agent-subagent-detail-page")
+    }
+
+    private func detailScroll(run: AgentSubagentRun?, now: Date) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if let run {
+                    summaryCard(run, now: now)
+                    timelineCard(run, now: now)
+                } else {
+                    RaftGroupCard {
+                        AgentCardNote(text: L10n.t("ios_agent_subagents_empty", "No recent sub-agents"))
+                    }
+                }
+            }
+            .padding(.top, 12)
+            .padding(.bottom, 40)
+        }
+        .background(Color.raftCanvasWarm.ignoresSafeArea())
     }
 
     private func summaryCard(_ run: AgentSubagentRun, now: Date) -> some View {

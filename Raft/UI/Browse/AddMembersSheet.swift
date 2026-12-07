@@ -29,29 +29,22 @@ struct AddMembersSheet: View {
         AddMemberCandidate.make(members: Array(workspace.directory.members.values), agents: Array(workspace.directory.agents.values), inChannel: inChannel, query: query)
     }
 
-    private var candidatesById: [String: AddMemberCandidate] {
-        let both = all
-        return Dictionary((both.people + both.agents).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-    }
-
-    /// Everyone the server lists is already in the channel.
-    private var everyoneIn: Bool {
-        let both = all
-        let list = both.people + both.agents
-        return !list.isEmpty && list.allSatisfy(\.inChannel)
-    }
-
     var body: some View {
+        let allCandidates = self.all
+        let allList = allCandidates.people + allCandidates.agents
+        let everyoneIn = !allList.isEmpty && allList.allSatisfy(\.inChannel)
+        let byId = selected.isEmpty ? [:] : Dictionary(allList.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let selectedSet = Set(selected)
         NavigationStack {
             ScrollView {
                 VStack(spacing: 0) {
-                    if !selected.isEmpty { chips.padding(.top, 2) }
+                    if !selected.isEmpty { chips(candidatesById: byId).padding(.top, 2) }
                     if everyoneIn {
                         EmptyStateView(title: L10n.t("ios_chmem_all_added", "Everyone’s already in this channel"), top: 56) {
                             AllReadSticker()
                         }
                     } else {
-                        let groups = shown
+                        let groups = query.isEmpty ? allCandidates : shown
                         if groups.people.isEmpty, groups.agents.isEmpty, !query.isEmpty {
                             Text(verbatim: L10n.f("ios_chmem_no_match", "No members match “%1$@”", query.trimmingCharacters(in: .whitespacesAndNewlines)))
                                 .raftFont(.callout)
@@ -62,11 +55,11 @@ struct AddMembersSheet: View {
                         }
                         if !groups.people.isEmpty {
                             SectionHeader(title: L10n.t("ios_chmem_people", "People"), top: 14)
-                            group(groups.people)
+                            group(groups.people, selectedSet: selectedSet)
                         }
                         if !groups.agents.isEmpty {
                             SectionHeader(title: L10n.t("ios_chmem_agents", "Agents"), top: 20)
-                            group(groups.agents)
+                            group(groups.agents, selectedSet: selectedSet)
                         }
                     }
                     Color.clear.frame(height: 120)
@@ -141,7 +134,7 @@ struct AddMembersSheet: View {
 
     // MARK: Pieces
 
-    private var chips: some View {
+    private func chips(candidatesById: [String: AddMemberCandidate]) -> some View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
                 ForEach(selected, id: \.self) { id in
@@ -175,18 +168,21 @@ struct AddMembersSheet: View {
         .scrollIndicators(.hidden)
     }
 
-    private func group(_ list: [AddMemberCandidate]) -> some View {
-        RaftGroupCard {
-            ForEach(Array(list.enumerated()), id: \.element.id) { index, candidate in
-                if index > 0 { RowDivider(inset: 58) }
-                candidateRow(candidate)
+    private func group(_ list: [AddMemberCandidate], selectedSet: Set<String>) -> some View {
+        let lastIndex = list.count - 1
+        return RaftGroupCard {
+            LazyVStack(spacing: 0) {
+                ForEach(Array(list.enumerated()), id: \.element.id) { index, candidate in
+                    if index > 0 { RowDivider(inset: 58) }
+                    candidateRow(candidate, isOn: selectedSet.contains(candidate.id))
+                        .environment(\.raftCardRowEdges, RaftCardRowEdges(top: index == 0, bottom: index == lastIndex))
+                }
             }
         }
     }
 
-    private func candidateRow(_ candidate: AddMemberCandidate) -> some View {
-        let isOn = selected.contains(candidate.id)
-        return Button {
+    private func candidateRow(_ candidate: AddMemberCandidate, isOn: Bool) -> some View {
+        Button {
             toggle(candidate)
         } label: {
             HStack(spacing: 12) {
@@ -238,7 +234,9 @@ struct AddMembersSheet: View {
 
     private func submit() {
         guard !selected.isEmpty, !submitting else { return }
-        let picked = selected.compactMap { candidatesById[$0] }
+        let both = all
+        let byId = Dictionary((both.people + both.agents).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let picked = selected.compactMap { byId[$0] }
         let userIds = picked.filter { $0.kind == .human }.map(\.memberId)
         let agentIds = picked.filter { $0.kind == .agent }.map(\.memberId)
         submitting = true

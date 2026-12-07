@@ -164,16 +164,36 @@ struct RaftAPI: Sendable {
             query.append(URLQueryItem(name: "parentMessageIds", value: parentMessageIds.joined(separator: ",")))
         }
         let response = try await client.send(.get("channels/\(Self.segment(channelId))/threads", query: query))
-        guard let object = JSONValue.parse(response.data)?.objectValue else {
+        struct ThreadSummariesEnvelope: Decodable {
+            let map: [String: ThreadSummary]
+            init(from decoder: Decoder) throws {
+                let container = try decoder.container(keyedBy: AnyCodingKey.self)
+                let threadsKey = AnyCodingKey("threads")
+                if container.contains(threadsKey),
+                   let nested = try? container.nestedContainer(keyedBy: AnyCodingKey.self, forKey: threadsKey) {
+                    var result: [String: ThreadSummary] = Dictionary(minimumCapacity: nested.allKeys.count)
+                    for key in nested.allKeys {
+                        if let summary = try? nested.decode(ThreadSummary.self, forKey: key) {
+                            result[key.stringValue] = summary
+                        }
+                    }
+                    map = result
+                    return
+                }
+                var result: [String: ThreadSummary] = Dictionary(minimumCapacity: container.allKeys.count)
+                for key in container.allKeys {
+                    if let summary = try? container.decode(ThreadSummary.self, forKey: key) {
+                        result[key.stringValue] = summary
+                    }
+                }
+                map = result
+            }
+        }
+        do {
+            return try RaftJSON.decode(ThreadSummariesEnvelope.self, from: response.data).map
+        } catch {
             throw APIError.decoding(path: "channels/{id}/threads", detail: "expected an object", traceId: response.traceId)
         }
-        // Either the record itself or `{ threads: { ... } }`.
-        let record = object["threads"]?.objectValue ?? object
-        var result: [String: ThreadSummary] = [:]
-        for (parentId, value) in record {
-            if let summary = try? value.decode(ThreadSummary.self) { result[parentId] = summary }
-        }
-        return result
     }
 
     func createThread(channelId: String, parentMessageId: String) async throws -> CreateThreadResult {

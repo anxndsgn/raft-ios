@@ -675,21 +675,49 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         }
         let old = items
         items = new
-        let previous = Dictionary(old.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        // A changed row is measured afresh (its drawn height was for what it showed before).
-        if !drawnHeights.isEmpty {
-            for item in new where previous[item.id] != item { drawnHeights[item.id] = nil }
-        }
-        // A question card on screen that changed (answered, ended, sending): drawn at once at its
-        // new size, the rows around it sliding there (`slideRows`).
+        var indexMap: [String: Int] = Dictionary(minimumCapacity: new.count)
+        for (idx, item) in new.enumerated() { indexMap[item.id] = idx }
+        itemIndexById = indexMap
+        nearTopReported = false
+        nearBottomReported = false
+
+        // Fast path when IDs and count are identical (e.g., 10 Hz streaming chunk, reaction edit):
+        // avoids allocating a `previous` dictionary over all N items.
         var slide: (before: [String: CGRect], cards: Set<String>)?
-        if pinnedOnce, window != nil {
-            let shown = shownRowFrames()
-            let cards = Set(new.filter { item in
-                guard let was = previous[item.id], was != item, shown[item.id] != nil else { return false }
-                return item.isQuestionCard || was.isQuestionCard
-            }.map(\.id))
-            if !cards.isEmpty { slide = (shown, cards) }
+        let sameOrder = new.count == old.count && zip(old, new).allSatisfy { $0.id == $1.id }
+        if sameOrder {
+            var changedIds: [String] = []
+            for i in 0..<new.count where old[i] != new[i] {
+                let id = new[i].id
+                drawnHeights[id] = nil
+                changedIds.append(id)
+            }
+            if !changedIds.isEmpty, pinnedOnce, window != nil {
+                let shown = shownRowFrames()
+                var cards = Set<String>()
+                for id in changedIds where shown[id] != nil {
+                    if let idx = indexMap[id], new[idx].isQuestionCard || old[idx].isQuestionCard {
+                        cards.insert(id)
+                    }
+                }
+                if !cards.isEmpty { slide = (shown, cards) }
+            }
+        } else {
+            let previous = Dictionary(old.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            // A changed row is measured afresh (its drawn height was for what it showed before).
+            if !drawnHeights.isEmpty {
+                for item in new where previous[item.id] != item { drawnHeights[item.id] = nil }
+            }
+            // A question card on screen that changed (answered, ended, sending): drawn at once at its
+            // new size, the rows around it sliding there (`slideRows`).
+            if pinnedOnce, window != nil {
+                let shown = shownRowFrames()
+                let cards = Set(new.filter { item in
+                    guard let was = previous[item.id], was != item, shown[item.id] != nil else { return false }
+                    return item.isQuestionCard || was.isQuestionCard
+                }.map(\.id))
+                if !cards.isEmpty { slide = (shown, cards) }
+            }
         }
         let pinned = !pinnedOnce || keepsEnd
         if new.count > old.count, !old.isEmpty, zip(old, new).allSatisfy({ $0 == $1 }) {
@@ -989,6 +1017,9 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
     private var drawnHeights: [String: CGFloat] = [:]
     private var drawnWidth: CGFloat = 0
     private var remeasure: Set<String> = []
+    private var itemIndexById: [String: Int] = [:]
+    private var nearTopReported = false
+    private var nearBottomReported = false
     /// Every row's content height as last drawn at the list's width (`rowDrew`), kept even when
     /// it matched the laid-out height then: `verifyShownRows` compares it again after a fold.
     private var lastDrawn: [String: CGFloat] = [:]
@@ -1002,7 +1033,11 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         // while the row reloads, reported its old height after the new one was measured (build
         // 9 qcard review: a question card going to Expired kept its open height, 59pt of blank
         // under it).
-        guard drawnWidth > 0, abs(size.width - drawnWidth) < 1, list.content.first(where: { $0.id == id }) == item else { return }
+        let currentItem: LVKChatItem? = itemIndexById[id].flatMap { idx in
+            let content = list.content
+            return content.indices.contains(idx) && content[idx].id == id ? content[idx] : content.first(where: { $0.id == id })
+        } ?? list.content.first(where: { $0.id == id })
+        guard drawnWidth > 0, abs(size.width - drawnWidth) < 1, currentItem == item else { return }
         let laid = list.rectForRow(with: id).height
         guard laid > 0, abs(drawn - laid) >= 1, drawnHeights[id] != drawn else { return }
         drawnHeights[id] = drawn
@@ -1742,11 +1777,19 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
             pinnedReported = pinned
             DispatchQueue.main.async { [weak self] in self?.onPinned(pinned) }
         }
-        if hasOlder, list.contentOffset.y - list.minimumContentOffset.y < 600 {
+        let nearTop = hasOlder && list.contentOffset.y - list.minimumContentOffset.y < 600
+        if nearTop && !nearTopReported {
+            nearTopReported = true
             DispatchQueue.main.async { [weak self] in self?.onNearTop() }
+        } else if !nearTop {
+            nearTopReported = false
         }
-        if hasNewer, list.maximumContentOffset.y - list.contentOffset.y < 600 {
+        let nearBottom = hasNewer && list.maximumContentOffset.y - list.contentOffset.y < 600
+        if nearBottom && !nearBottomReported {
+            nearBottomReported = true
             DispatchQueue.main.async { [weak self] in self?.onNearBottom() }
+        } else if !nearBottom {
+            nearBottomReported = false
         }
     }
 

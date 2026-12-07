@@ -204,10 +204,11 @@ struct AgentLogEntry: Sendable, Hashable, Identifiable {
 
     static func stripCodexSpawnPrefix(_ text: String) -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let range = trimmed.range(of: #"^spawnAgent(?::\s*|$)"#, options: .regularExpression) else {
-            return trimmed
-        }
-        return trimmed[range.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasPrefix("spawnAgent") else { return trimmed }
+        let rest = trimmed.dropFirst("spawnAgent".count)
+        if rest.isEmpty { return "" }
+        guard rest.first == ":" else { return trimmed }
+        return rest.dropFirst().trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// The part of a tool's input worth a line: a path, a command, a pattern or a URL.

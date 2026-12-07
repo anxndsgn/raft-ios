@@ -133,7 +133,13 @@ final class ImageViewerModel {
         }
     }
     @ObservationIgnored private var sources: [String: CGRect] = [:]
-    @ObservationIgnored private var thumbnails: [String: UIImage] = [:]
+    @ObservationIgnored private var sourceOrder: [String] = []
+    @ObservationIgnored private let thumbnails: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 100
+        cache.totalCostLimit = 32 * 1024 * 1024
+        return cache
+    }()
     @ObservationIgnored private var fallbackBeginTask: Task<Void, Never>?
     @ObservationIgnored private var originalsTask: Task<Void, Never>?
 
@@ -488,17 +494,25 @@ final class ImageViewerModel {
     // MARK: Sources & Thumbnails
 
     func noteSource(_ frame: CGRect, for id: String) {
+        if sources[id] == nil {
+            sourceOrder.append(id)
+            if sourceOrder.count > 200 {
+                let dropped = sourceOrder.removeFirst()
+                sources.removeValue(forKey: dropped)
+            }
+        }
         sources[id] = frame
     }
 
     func source(for id: String) -> CGRect? { sources[id] }
 
     func noteThumbnail(_ image: UIImage, for id: String) {
-        thumbnails[id] = image
+        let cost = Int(image.size.width * image.scale * image.size.height * image.scale * 4)
+        thumbnails.setObject(image, forKey: id as NSString, cost: max(1, cost))
     }
 
     func thumbnail(for attachment: MessageAttachment) -> UIImage? {
-        if let image = thumbnails[attachment.id] { return image }
+        if let image = thumbnails.object(forKey: attachment.id as NSString) { return image }
         return MessageImageLayout.thumbnailURL(attachment).flatMap { RaftImageCache.shared.image(for: $0) }
     }
 }

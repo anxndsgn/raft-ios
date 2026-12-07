@@ -900,8 +900,9 @@ final class AppModel {
 
     func foreground() async {
         guard !isPreview, let workspace else { return }
-        await workspace.resumeForeground()
-        await workspace.directory.load()
+        async let resume: Void = workspace.resumeForeground()
+        async let directory: Void = workspace.directory.load()
+        _ = await (resume, directory)
     }
 
     // MARK: Actions

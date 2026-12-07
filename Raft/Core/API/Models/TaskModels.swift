@@ -451,9 +451,7 @@ struct TaskQuery: Hashable, Sendable {
         if !creatorValues.isEmpty { items.append(URLQueryItem(name: "creator", value: creatorValues.joined(separator: ","))) }
         if let relation, !relation.isEmpty { items.append(URLQueryItem(name: "relation", value: relation)) }
         if let completedSince {
-            let formatter = ISO8601DateFormatter()
-            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            items.append(URLQueryItem(name: "completed_since", value: formatter.string(from: completedSince)))
+            items.append(URLQueryItem(name: "completed_since", value: RaftJSON.isoFractionalFormatter.string(from: completedSince)))
         }
         if let text = q?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
             items.append(URLQueryItem(name: "q", value: String(text.prefix(Self.maxSearchLength))))

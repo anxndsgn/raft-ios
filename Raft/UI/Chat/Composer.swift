@@ -133,7 +133,7 @@ final class ComposerModel {
                 filename: file.filename,
                 mimeType: file.mimeType,
                 data: file.data,
-                thumbnail: file.mimeType.hasPrefix("image/") ? UIImage(data: file.data)?.preparingThumbnail(of: CGSize(width: 128, height: 128)) : nil,
+                thumbnail: nil,
                 state: .uploading
             )
             attachments.append(draft)
@@ -149,11 +149,16 @@ final class ComposerModel {
         guard previewTasks[id] == nil else { return }
         let scale = Self.displayScale
         previewTasks[id] = Task {
-            let made = await Task.detached(priority: .userInitiated) { LocalSendImages.display(data, scale: scale) }.value
+            let result = await Task.detached(priority: .userInitiated) {
+                let preview = LocalSendImages.display(data, scale: scale)
+                let thumb = await RaftImageCache.decode(data, maxPixel: 256)
+                return (preview, thumb)
+            }.value
             previewTasks[id] = nil
             guard let index = attachments.firstIndex(where: { $0.id == id }) else { return }
-            attachments[index].preview = made?.image
-            attachments[index].pixelSize = made?.pixelSize
+            attachments[index].thumbnail = result.1
+            attachments[index].preview = result.0?.image
+            attachments[index].pixelSize = result.0?.pixelSize
             attachments[index].previewDone = true
         }
     }

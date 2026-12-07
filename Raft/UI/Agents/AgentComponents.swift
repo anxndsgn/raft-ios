@@ -153,12 +153,16 @@ enum AgentFormat {
         return RaftFormat.listTime(date, now: now)
     }
 
-    /// "in 19 minutes" (named, full).
-    static func relative(_ date: Date, now: Date = .now) -> String {
+    nonisolated(unsafe) private static let relativeFormatter: RelativeDateTimeFormatter = {
         let formatter = RelativeDateTimeFormatter()
         formatter.unitsStyle = .full
         formatter.dateTimeStyle = .named
-        return formatter.localizedString(for: date, relativeTo: now)
+        return formatter
+    }()
+
+    /// "in 19 minutes" (named, full).
+    static func relative(_ date: Date, now: Date = .now) -> String {
+        relativeFormatter.localizedString(for: date, relativeTo: now)
     }
 
     /// "Nov 27, 10:00" in the system's style.

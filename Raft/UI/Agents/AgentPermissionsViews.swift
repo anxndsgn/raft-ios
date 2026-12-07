@@ -76,13 +76,16 @@ struct AgentAppAccessView: View {
         .raftNavigationTitle(L10n.t("ios_agent_entry_app_access", "App access"), subtitle: agent?.visibleName)
         .refreshable {
             await detachedRefresh {
-                await advStore.loadAppAccess(agentId, force: true)
-                await advStore.loadAppEvents(agentId, clientId: advStore.appEvents[agentId]?.selectedClientId, reset: true)
+                let selectedClient = advStore.appEvents[agentId]?.selectedClientId
+                async let accessTask: Void = advStore.loadAppAccess(agentId, force: true)
+                async let eventsTask: Void = advStore.loadAppEvents(agentId, clientId: selectedClient, reset: true)
+                _ = await (accessTask, eventsTask)
             }
         }
         .task {
-            await advStore.loadAppAccess(agentId)
-            await advStore.loadAppEvents(agentId, clientId: nil, reset: true)
+            async let accessTask: Void = advStore.loadAppAccess(agentId)
+            async let eventsTask: Void = advStore.loadAppEvents(agentId, clientId: nil, reset: true)
+            _ = await (accessTask, eventsTask)
         }
         .sheet(item: $pendingStepUp) { stepUp in
             AgentStepUpSheet(
@@ -1180,14 +1183,27 @@ struct RevokeAppAccessSheet: View {
         guard !revoking, !grants.isEmpty else { return }
         revoking = true
         warningTick += 1
-        var results: [(AgentAppAccessRow, AgentRevokeGrantOutcome)] = []
-        for grant in grants {
-            do {
-                try await workspace.agentAdvanced.revokeAppGrant(grantId: grant.id, agentId: agentId)
-                results.append((grant, .revoked))
-            } catch {
-                results.append((grant, AgentRevokeGrantOutcome.classify(error: error)))
+        let advStore = workspace.agentAdvanced
+        let targetAgentId = agentId
+        let results: [(AgentAppAccessRow, AgentRevokeGrantOutcome)] = await withTaskGroup(
+            of: (Int, AgentAppAccessRow, AgentRevokeGrantOutcome).self
+        ) { group in
+            for (index, grant) in grants.enumerated() {
+                group.addTask {
+                    do {
+                        try await advStore.revokeAppGrant(grantId: grant.id, agentId: targetAgentId)
+                        return (index, grant, .revoked)
+                    } catch {
+                        return (index, grant, AgentRevokeGrantOutcome.classify(error: error))
+                    }
+                }
             }
+            var collected: [(Int, AgentAppAccessRow, AgentRevokeGrantOutcome)] = []
+            collected.reserveCapacity(grants.count)
+            for await item in group {
+                collected.append(item)
+            }
+            return collected.sorted { $0.0 < $1.0 }.map { ($0.1, $0.2) }
         }
         await workspace.agentAdvanced.loadAppAccess(agentId, force: true)
         batchState.applyPass(results: results)

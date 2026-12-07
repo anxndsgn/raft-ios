@@ -87,7 +87,9 @@ struct TaskListResult: Equatable, Sendable {
 @Observable
 final class TaskStore {
     /// Every task seen, by id.
-    private(set) var items: [String: TaskItem] = [:]
+    private(set) var items: [String: TaskItem] = [:] {
+        didSet { invalidateTaskGroupCaches() }
+    }
     /// `"channelId#n"` → task id.
     private(set) var idsByRef: [String: String] = [:]
     /// Refs answered 404 (not found).
@@ -97,9 +99,25 @@ final class TaskStore {
     /// Source message id → the tasks made from it (§19.4 chips under the message).
     private(set) var idsBySourceMessage: [String: [String]] = [:]
 
-    private(set) var mine = TaskListResult()
-    private(set) var all = TaskListResult()
+    private(set) var mine = TaskListResult() {
+        didSet { cachedMineGroups = nil; cachedMineBoard = nil }
+    }
+    private(set) var all = TaskListResult() {
+        didSet { cachedAllGroups = nil; cachedAllBoard = nil }
+    }
     private(set) var channel: [String: TaskListResult] = [:]
+
+    @ObservationIgnored private var cachedMineGroups: (sort: TaskSort, groups: [TaskGroup])?
+    @ObservationIgnored private var cachedAllGroups: (sort: TaskSort, groups: [TaskGroup])?
+    @ObservationIgnored private var cachedMineBoard: (sort: TaskSort, statuses: Set<TaskStatus>, cols: [TaskBoardColumn])?
+    @ObservationIgnored private var cachedAllBoard: (sort: TaskSort, statuses: Set<TaskStatus>, cols: [TaskBoardColumn])?
+
+    private func invalidateTaskGroupCaches() {
+        cachedMineGroups = nil
+        cachedAllGroups = nil
+        cachedMineBoard = nil
+        cachedAllBoard = nil
+    }
     /// Open tasks per channel as last read (`openCount(channelId:)`), kept up to date by
     /// realtime changes: the chat's More menu reads it without a request (§15.13).
     private(set) var openCounts: [String: Int] = [:]
@@ -307,7 +325,7 @@ final class TaskStore {
         let assignedTasks = Self.unique(lists[0])
         let assignedSet = Set(assignedTasks.map(\.id))
         let startedTasks = Self.unique(lists[1...].flatMap { $0 }).filter { !assignedSet.contains($0.id) }
-        for task in assignedTasks + startedTasks { store(task) }
+        storeBatch(assignedTasks + startedTasks)
         mine = TaskListResult(
             phase: .loaded,
             ids: assignedTasks.map(\.id) + startedTasks.map(\.id),
@@ -362,7 +380,7 @@ final class TaskStore {
             totals = TaskGrouping.groupedTotals(counts.byStatus)
         }
         let tasks = Array(Self.unique(collected).prefix(Self.allCap))
-        for task in tasks { store(task) }
+        storeBatch(tasks)
         all = TaskListResult(phase: .loaded, ids: tasks.map(\.id), query: query, loadedAt: now(), statusTotals: totals)
     }
 
@@ -376,7 +394,7 @@ final class TaskStore {
         do {
             let tasks = Self.unique(try await api.channelTasks(channelId: channelId))
             guard generation == generations[key] else { return }
-            for task in tasks { store(task) }
+            storeBatch(tasks)
             channel[channelId] = TaskListResult(phase: .loaded, ids: tasks.map(\.id), query: TaskQuery(channelIds: [channelId]), loadedAt: now())
         } catch {
             guard generation == generations[key] else { return }
@@ -427,12 +445,19 @@ final class TaskStore {
         await detachedRefresh { await self.loadChannel(channelId) }
     }
 
-    /// After a reconnect: reload what is loaded, with the same queries.
+    /// After a reconnect: reload what is loaded in parallel, with the same queries.
     func refreshLoaded() async {
-        if mine.isLoaded { await loadMine(query: mine.query ?? TaskQuery()) }
-        if all.isLoaded { await loadAll(query: all.query ?? TaskQuery()) }
-        for (channelId, result) in channel where result.isLoaded {
-            await loadChannel(channelId)
+        let shouldMine = mine.isLoaded
+        let mineQuery = mine.query ?? TaskQuery()
+        let shouldAll = all.isLoaded
+        let allQuery = all.query ?? TaskQuery()
+        let loadedChannels = channel.compactMap { $0.value.isLoaded ? $0.key : nil }
+        await withTaskGroup(of: Void.self) { group in
+            if shouldMine { group.addTask { await self.loadMine(query: mineQuery) } }
+            if shouldAll { group.addTask { await self.loadAll(query: allQuery) } }
+            for channelId in loadedChannels {
+                group.addTask { await self.loadChannel(channelId) }
+            }
         }
     }
 
@@ -657,7 +682,12 @@ final class TaskStore {
 
     /// Regular channels the person can create tasks in (the New task sheet's picker).
     var writableChannels: [Channel] {
-        channelList.channels.filter { $0.isBrowsable && canWrite(channelId: $0.id) }
+        channelList.channels.filter { channel in
+            guard channel.isBrowsable, !channel.isArchived else { return false }
+            let kind = channel.type.lowercased()
+            if kind == "dm" || channel.loungeAgentId != nil || channel.isAllChannel { return true }
+            return channel.joined
+        }
     }
 
     /// Some channel or DM takes a new task (the Tasks tab's plus button).
@@ -707,6 +737,49 @@ final class TaskStore {
         if task.status.isOpen, let known = openCounts[task.channelId] {
             openCounts[task.channelId] = known + 1
         }
+    }
+
+    /// Inserts a batch of tasks with at most one Observation mutation per collection.
+    private func storeBatch(_ list: [TaskItem]) {
+        guard !list.isEmpty else { return }
+        var nextItems = items
+        var nextRefs = idsByRef
+        var nextMissing = missingRefs
+        var nextDeleted = deletedIds
+        var nextSources = idsBySourceMessage
+        for raw in list {
+            var task = raw
+            let held = nextItems[task.id]
+            if task.description == nil, task.hasDescription, let desc = held?.description, !desc.isEmpty {
+                task.description = desc
+            }
+            if task.conversationChannelId == nil, let conv = held?.conversationChannelId {
+                task.conversationChannelId = conv
+            }
+            if task.sourceSenderId == nil, let held, held.sourceSenderId != nil,
+               task.sourceMessageId == nil || task.sourceMessageId == held.sourceMessageId {
+                task.sourceSenderId = held.sourceSenderId
+                task.sourceSenderType = task.sourceSenderType ?? held.sourceSenderType
+            }
+            let heldSource = held?.sourceMessageId
+            if task.sourceMessageId == nil, let heldSource { task.sourceMessageId = heldSource }
+            if heldSource != task.sourceMessageId, let heldSource {
+                nextSources[heldSource]?.removeAll { $0 == task.id }
+                if nextSources[heldSource]?.isEmpty == true { nextSources[heldSource] = nil }
+            }
+            if let source = task.sourceMessageId, !source.isEmpty, nextSources[source]?.contains(task.id) != true {
+                nextSources[source, default: []].append(task.id)
+            }
+            nextItems[task.id] = task
+            nextRefs[task.refKey] = task.id
+            nextMissing.remove(task.refKey)
+            nextDeleted.remove(task.id)
+        }
+        if nextItems != items { items = nextItems }
+        if nextRefs != idsByRef { idsByRef = nextRefs }
+        if nextMissing != missingRefs { missingRefs = nextMissing }
+        if nextDeleted != deletedIds { deletedIds = nextDeleted }
+        if nextSources != idsBySourceMessage { idsBySourceMessage = nextSources }
     }
 
     private func store(_ task: TaskItem) {
@@ -812,15 +885,25 @@ final class TaskStore {
 
     /// Mine's groups: "Assigned to you" then "Started by you" (empty ones dropped).
     func mineGroups() -> [TaskGroup] {
+        let sort = prefs.sort
+        _ = (items.count, mine.ids.count, mine.assignedIds.count)
+        if let cached = cachedMineGroups, cached.sort == sort { return cached.groups }
         let assignedSet = Set(mine.assignedIds)
         let assigned = tasks(mine.assignedIds)
         let started = tasks(mine.ids.filter { !assignedSet.contains($0) })
-        return TaskGrouping.mineGroups(assigned: assigned, started: started, sort: prefs.sort)
+        let groups = TaskGrouping.mineGroups(assigned: assigned, started: started, sort: sort)
+        cachedMineGroups = (sort, groups)
+        return groups
     }
 
     /// All's groups, by status in menu order (empty ones dropped).
     func allGroups() -> [TaskGroup] {
-        TaskGrouping.statusGroups(tasks(all.ids), sort: prefs.sort)
+        let sort = prefs.sort
+        _ = (items.count, all.ids.count)
+        if let cached = cachedAllGroups, cached.sort == sort { return cached.groups }
+        let groups = TaskGrouping.statusGroups(tasks(all.ids), sort: sort)
+        cachedAllGroups = (sort, groups)
+        return groups
     }
 
     /// A channel's groups, filtered by `search` (`#12`, `12` or title words) and the filter
@@ -840,9 +923,19 @@ final class TaskStore {
     /// All is capped.
     func boardColumns(_ scope: TaskScope) -> [TaskBoardColumn] {
         let result = scope == .mine ? mine : all
+        let sort = prefs.sort
         let statuses = result.query?.statuses ?? prefs.statuses
-        let groups = TaskGrouping.boardColumns(tasks(result.ids), statuses: statuses, sort: prefs.sort)
-        return TaskGrouping.shownColumns(TaskGrouping.boardCounts(groups, totals: result.statusTotals), statusFiltered: !statuses.isEmpty)
+        _ = (items.count, result.ids.count)
+        if scope == .mine, let cached = cachedMineBoard, cached.sort == sort, cached.statuses == statuses {
+            return cached.cols
+        }
+        if scope == .all, let cached = cachedAllBoard, cached.sort == sort, cached.statuses == statuses {
+            return cached.cols
+        }
+        let groups = TaskGrouping.boardColumns(tasks(result.ids), statuses: statuses, sort: sort)
+        let cols = TaskGrouping.shownColumns(TaskGrouping.boardCounts(groups, totals: result.statusTotals), statusFiltered: !statuses.isEmpty)
+        if scope == .mine { cachedMineBoard = (sort, statuses, cols) } else { cachedAllBoard = (sort, statuses, cols) }
+        return cols
     }
 
     /// A channel's board (41 as a board): its tasks passing `search` and `filters`.
@@ -958,16 +1051,28 @@ enum TaskGrouping {
     }
 
     static func statusRank(_ status: TaskStatus) -> Int {
-        TaskStatus.menuOrder.firstIndex(of: status.groupKey) ?? TaskStatus.menuOrder.count
+        switch status.groupKey {
+        case .inProgress: 0
+        case .todo: 1
+        case .backlog: 2
+        case .done: 3
+        case .closed: 4
+        case .inReview: 0
+        case .unknown: 5
+        }
     }
 
     /// "Assigned to you" (status order, then `sort`) and "Started by you" (`sort`); empty dropped.
     static func mineGroups(assigned: [TaskItem], started: [TaskItem], sort: TaskSort) -> [TaskGroup] {
-        let assignedSorted = self.sort(assigned, by: sort).enumerated().sorted { lhs, rhs in
-            let l = statusRank(lhs.element.status)
-            let r = statusRank(rhs.element.status)
-            return l != r ? l < r : lhs.offset < rhs.offset
-        }.map(\.element)
+        let assignedSorted = assigned.sorted { lhs, rhs in
+            let lr = statusRank(lhs.status)
+            let rr = statusRank(rhs.status)
+            if lr != rr { return lr < rr }
+            let l = (sort == .created ? lhs.createdAt : lhs.activityDate) ?? .distantPast
+            let r = (sort == .created ? rhs.createdAt : rhs.activityDate) ?? .distantPast
+            if l != r { return sort == .activityAsc ? l < r : l > r }
+            return lhs.number > rhs.number
+        }
         var groups: [TaskGroup] = []
         if !assignedSorted.isEmpty { groups.append(TaskGroup(id: "assigned", status: nil, tasks: assignedSorted)) }
         if !started.isEmpty { groups.append(TaskGroup(id: "started", status: nil, tasks: self.sort(started, by: sort))) }
@@ -978,10 +1083,16 @@ enum TaskGrouping {
     /// empty groups dropped.
     static func statusGroups(_ tasks: [TaskItem], sort: TaskSort) -> [TaskGroup] {
         let sorted = self.sort(tasks, by: sort)
+        var buckets: [TaskStatus: [TaskItem]] = Dictionary(minimumCapacity: 6)
+        for task in sorted {
+            buckets[task.status.groupKey, default: []].append(task)
+        }
         var groups: [TaskGroup] = []
+        groups.reserveCapacity(buckets.count)
         for status in TaskStatus.menuOrder + [.unknown] {
-            let members = sorted.filter { $0.status.groupKey == status }
-            if !members.isEmpty { groups.append(TaskGroup(id: status.wire, status: status, tasks: members)) }
+            if let members = buckets[status], !members.isEmpty {
+                groups.append(TaskGroup(id: status.wire, status: status, tasks: members))
+            }
         }
         return groups
     }
@@ -991,10 +1102,14 @@ enum TaskGrouping {
     /// progress. Tasks of an unknown status have no column.
     static func boardColumns(_ tasks: [TaskItem], statuses: Set<TaskStatus>, sort: TaskSort) -> [TaskGroup] {
         let sorted = self.sort(tasks, by: sort)
+        var buckets: [TaskStatus: [TaskItem]] = Dictionary(minimumCapacity: 6)
+        for task in sorted {
+            buckets[task.status.groupKey, default: []].append(task)
+        }
         let picked = Set(statuses.map(\.groupKey))
         let shown = picked.isEmpty ? TaskStatus.menuOrder : TaskStatus.menuOrder.filter(picked.contains)
         return shown.map { status in
-            TaskGroup(id: status.wire, status: status, tasks: sorted.filter { $0.status.groupKey == status })
+            TaskGroup(id: status.wire, status: status, tasks: buckets[status] ?? [])
         }
     }
 

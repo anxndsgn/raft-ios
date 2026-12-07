@@ -91,25 +91,45 @@ final class AttachmentStore {
     func prefetchURLs(for ids: [String]) async -> [String: URL] {
         var result: [String: URL] = [:]
         var missing: [String] = []
+        var missingSet = Set<String>()
+        let now = Date()
         for id in ids {
-            if let cached = urls[id], Date().timeIntervalSince(cached.fetchedAt) < 300 {
+            if let cached = urls[id], now.timeIntervalSince(cached.fetchedAt) < 300 {
                 result[id] = cached.url
-            } else if !missing.contains(id) {
+            } else if missingSet.insert(id).inserted {
                 missing.append(id)
             }
         }
         guard let api, !missing.isEmpty else { return result }
         for start in stride(from: 0, to: missing.count, by: 50) {
             let chunk = Array(missing[start..<min(start + 50, missing.count)])
-            guard let batch = try? await api.attachmentURLs(ids: chunk) else { continue }
-            for item in batch {
-                guard let id = item.id, chunk.contains(id) else { continue }
-                urls[id] = (item.url, Date())
-                result[id] = item.url
+            let chunkSet = Set(chunk)
+            if let batch = try? await api.attachmentURLs(ids: chunk) {
+                let fetchedAt = Date()
+                for item in batch {
+                    guard let id = item.id, chunkSet.contains(id) else { continue }
+                    urls[id] = (item.url, fetchedAt)
+                    result[id] = item.url
+                }
             }
         }
-        for id in missing where result[id] == nil {
-            if let url = try? await url(for: id) { result[id] = url }
+        let stillMissing = missing.filter { result[$0] == nil }
+        if !stillMissing.isEmpty {
+            await withTaskGroup(of: (String, URL?).self) { group in
+                for id in stillMissing {
+                    group.addTask {
+                        let signed = try? await api.attachmentURL(id: id)
+                        return (id, signed?.url)
+                    }
+                }
+                let fetchedAt = Date()
+                for await (id, signedURL) in group {
+                    if let signedURL {
+                        urls[id] = (signedURL, fetchedAt)
+                        result[id] = signedURL
+                    }
+                }
+            }
         }
         return result
     }
