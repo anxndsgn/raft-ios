@@ -615,8 +615,8 @@ struct TopTitleBlock<Title: View>: View {
             // The padding grows the block from its origin (or shrinks it there), so this never
             // feeds back.
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY.rounded() } action: { next in
-                if origin != nil, transitionProbe.isTransitioning { return }
-                origin = next
+                transitionProbe.onOriginChanged = { origin = $0 }
+                transitionProbe.receiveBarOrigin(next) { origin = $0 }
             }
             .background(alignment: .top) {
                 BarInsetsReader(transitionProbe: transitionProbe) { insets = $0 }
@@ -663,6 +663,48 @@ extension UIView {
     }
 }
 
+/// Tracks a top `.safeAreaBar(edge: .top)` origin (`minY` in global coordinates) without accepting
+/// pre-attach negative coordinates or permanently dropping valid updates that arrive mid-transition.
+struct BarOriginState: Equatable {
+    private(set) var origin: CGFloat?
+    private(set) var pending: CGFloat?
+
+    /// Returns whether a global `minY` is a plausible top-bar origin.
+    /// During the initial pre-attach layout pass of a pushed SwiftUI view, `.frame(in: .global).minY`
+    /// can report `-windowHeight / 2` (e.g. `-478` on iPhone 18 Pro Max).
+    static func isValidOrigin(_ y: CGFloat, windowHeight: CGFloat? = nil) -> Bool {
+        guard y.isFinite, y >= 0 else { return false }
+        if let windowHeight, windowHeight > 0, y >= windowHeight { return false }
+        return true
+    }
+
+    /// Processes a new `minY` measurement from `onGeometryChange`.
+    /// Returns `true` when `origin` changed and SwiftUI state should update.
+    @discardableResult
+    mutating func receive(_ next: CGFloat, isTransitioning: Bool, windowHeight: CGFloat? = nil) -> Bool {
+        guard Self.isValidOrigin(next, windowHeight: windowHeight) else { return false }
+        if origin != nil, isTransitioning {
+            pending = next
+            return false
+        }
+        pending = nil
+        guard origin != next else { return false }
+        origin = next
+        return true
+    }
+
+    /// Flushes any valid origin update deferred while a navigation transition was in flight.
+    /// Returns `true` when `origin` changed and SwiftUI state should update.
+    @discardableResult
+    mutating func flushPending(isTransitioning: Bool, windowHeight: CGFloat? = nil) -> Bool {
+        guard !isTransitioning, let next = pending else { return false }
+        pending = nil
+        guard Self.isValidOrigin(next, windowHeight: windowHeight), origin != next else { return false }
+        origin = next
+        return true
+    }
+}
+
 /// Lightweight non-observable UIKit probe used to synchronously check whether the enclosing page
 /// is mid-navigation transition or horizontally displaced off-screen (e.g. interactive swipe-back).
 @MainActor
@@ -670,6 +712,13 @@ final class NavigationTransitionProbe {
     weak var view: UIView?
     private weak var observedCoordinator: AnyObject?
     var onTransitionEnd: (() -> Void)?
+    private var originState = BarOriginState()
+    var onOriginChanged: ((CGFloat) -> Void)?
+
+    var windowHeight: CGFloat? {
+        guard let height = view?.window?.bounds.height, height > 0 else { return nil }
+        return height
+    }
 
     var isTransitioning: Bool {
         guard let view else { return false }
@@ -686,6 +735,23 @@ final class NavigationTransitionProbe {
         return false
     }
 
+    /// Filters and applies a `.frame(in: .global).minY` update for a top `.safeAreaBar`.
+    /// Valid updates that arrive during an active transition after initial placement are buffered
+    /// off-state (zero SwiftUI invalidations) and flushed once the transition settles.
+    func receiveBarOrigin(_ next: CGFloat, apply: (CGFloat) -> Void) {
+        if originState.receive(next, isTransitioning: isTransitioning, windowHeight: windowHeight),
+           let settled = originState.origin {
+            apply(settled)
+        }
+    }
+
+    func flushPendingOriginIfSettled() {
+        if originState.flushPending(isTransitioning: isTransitioning, windowHeight: windowHeight),
+           let settled = originState.origin {
+            onOriginChanged?(settled)
+        }
+    }
+
     private func observeTransition(_ coordinator: UIViewControllerTransitionCoordinator) {
         guard observedCoordinator !== coordinator else { return }
         observedCoordinator = coordinator
@@ -693,6 +759,7 @@ final class NavigationTransitionProbe {
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.observedCoordinator = nil
+                self.flushPendingOriginIfSettled()
                 self.onTransitionEnd?()
             }
         }
@@ -725,17 +792,35 @@ final class TopTitleSlot {
     @ObservationIgnored private var rawTitleFrame: CGRect?
     @ObservationIgnored private var rawOverlayOrigin: CGPoint?
     @ObservationIgnored private var rawCapturedDuringTransition = false
+    @ObservationIgnored private var pendingTitleFrame: CGRect?
+    @ObservationIgnored private var pendingOverlayOrigin: CGPoint?
     @ObservationIgnored let transitionProbe = NavigationTransitionProbe()
     @ObservationIgnored var transitionOverride: (() -> Bool)?
 
     init() {
         transitionProbe.onTransitionEnd = { [weak self] in
-            self?.resetTransitionRawFramesIfNeeded()
+            self?.handleTransitionEnd()
         }
     }
 
     private var isTransitioning: Bool {
         transitionOverride?() ?? transitionProbe.isTransitioning
+    }
+
+    private static func isValidTitleFrame(_ frame: CGRect) -> Bool {
+        frame.minX.isFinite && frame.minY.isFinite
+            && frame.width.isFinite && frame.height.isFinite
+            && frame.width > 0 && frame.height > 0
+            && frame.minY >= 0
+    }
+
+    private static func isValidOverlayOrigin(_ origin: CGPoint) -> Bool {
+        origin.x.isFinite && origin.y.isFinite && origin.y >= 0
+    }
+
+    private func handleTransitionEnd() {
+        flushPendingAfterTransition()
+        resetTransitionRawFramesIfNeeded()
     }
 
     private func resetTransitionRawFramesIfNeeded() {
@@ -745,19 +830,44 @@ final class TopTitleSlot {
         rawCapturedDuringTransition = false
     }
 
+    func flushPendingAfterTransition() {
+        guard !isTransitioning else { return }
+        guard pendingTitleFrame != nil || pendingOverlayOrigin != nil else { return }
+        if let title = pendingTitleFrame {
+            rawTitleFrame = title
+            pendingTitleFrame = nil
+        }
+        if let origin = pendingOverlayOrigin {
+            rawOverlayOrigin = origin
+            pendingOverlayOrigin = nil
+        }
+        rawCapturedDuringTransition = false
+        recomputeLocalFrame()
+    }
+
     func updateTitleFrame(_ frame: CGRect) {
+        guard Self.isValidTitleFrame(frame) else { return }
         let transitioning = isTransitioning
-        if localFrame != nil, transitioning { return }
+        if localFrame != nil, transitioning {
+            pendingTitleFrame = frame
+            return
+        }
         if !transitioning { resetTransitionRawFramesIfNeeded() }
+        pendingTitleFrame = nil
         rawTitleFrame = frame
         if transitioning { rawCapturedDuringTransition = true }
         recomputeLocalFrame()
     }
 
     func updateOverlayOrigin(_ origin: CGPoint) {
+        guard Self.isValidOverlayOrigin(origin) else { return }
         let transitioning = isTransitioning
-        if localFrame != nil, transitioning { return }
+        if localFrame != nil, transitioning {
+            pendingOverlayOrigin = origin
+            return
+        }
         if !transitioning { resetTransitionRawFramesIfNeeded() }
+        pendingOverlayOrigin = nil
         rawOverlayOrigin = origin
         if transitioning { rawCapturedDuringTransition = true }
         recomputeLocalFrame()
@@ -765,13 +875,14 @@ final class TopTitleSlot {
 
     func recomputeLocalFrame() {
         guard let titleFrame = rawTitleFrame, let overlayOrigin = rawOverlayOrigin,
-              titleFrame.width > 0, titleFrame.height > 0 else { return }
+              Self.isValidTitleFrame(titleFrame), Self.isValidOverlayOrigin(overlayOrigin) else { return }
         let next = CGRect(
             x: ((titleFrame.minX - overlayOrigin.x) * 2).rounded() / 2,
             y: ((titleFrame.minY - overlayOrigin.y) * 2).rounded() / 2,
             width: (titleFrame.width * 2).rounded() / 2,
             height: (titleFrame.height * 2).rounded() / 2
         )
+        guard next.minX >= 0, next.minY >= 0 else { return }
         guard next != localFrame else { return }
         localFrame = next
     }

@@ -108,8 +108,8 @@ struct DMHeaderBar: View {
         .padding(.top, top)
         // The padding grows the block from its origin, so this never feeds back.
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY.rounded() } action: { next in
-            if origin != nil, transitionProbe.isTransitioning { return }
-            origin = next
+            transitionProbe.onOriginChanged = { origin = $0 }
+            transitionProbe.receiveBarOrigin(next) { origin = $0 }
         }
         .background(alignment: .top) {
             // The block's origin and its avatar band, full width: where the insets are measured.
@@ -648,6 +648,7 @@ enum BarInsetsCalculator {
     /// navigation transition or horizontal off-screen displacement after initial layout).
     static func measure(_ input: Input) -> BarInsets? {
         guard input.bounds.width > 0 else { return nil }
+        guard input.inWindow.minY.isFinite, input.inWindow.minY >= -1 else { return nil }
         let displaced = isHorizontallyDisplaced(inWindow: input.inWindow, windowBounds: input.windowBounds)
 
         if input.previous != nil, input.isInTransition || displaced {
@@ -680,7 +681,7 @@ enum BarInsetsCalculator {
             windowTop: input.windowSafeArea.top,
             navigationBarTop: input.navigationBarFrame.map { $0.minY.rounded() },
             navigationBarBottom: input.navigationBarFrame.map { $0.maxY.rounded() },
-            originY: input.inWindow.minY.rounded()
+            originY: max(0, input.inWindow.minY.rounded())
         )
     }
 }
@@ -694,17 +695,20 @@ struct BarInsetsReader: UIViewRepresentable {
         view.isUserInteractionEnabled = false
         view.backgroundColor = .clear
         view.report = report
+        view.transitionProbe = transitionProbe
         transitionProbe?.view = view
         return view
     }
 
     func updateUIView(_ view: ReaderView, context: Context) {
         view.report = report
+        view.transitionProbe = transitionProbe
         transitionProbe?.view = view
     }
 
     final class ReaderView: UIView {
         var report: ((BarInsets) -> Void)?
+        weak var transitionProbe: NavigationTransitionProbe?
         private var last: BarInsets?
         private weak var observedCoordinator: AnyObject?
         private lazy var guide = layoutGuide(for: .safeArea(cornerAdaptation: .horizontal))
@@ -773,7 +777,12 @@ struct BarInsetsReader: UIViewRepresentable {
                 isInTransition: coordinator != nil,
                 previous: last
             )
-            guard let value = BarInsetsCalculator.measure(input), value != last else { return }
+            guard let value = BarInsetsCalculator.measure(input) else { return }
+            if !input.isInTransition,
+               !BarInsetsCalculator.isHorizontallyDisplaced(inWindow: input.inWindow, windowBounds: input.windowBounds) {
+                transitionProbe?.flushPendingOriginIfSettled()
+            }
+            guard value != last else { return }
             last = value
             report?(value)
         }

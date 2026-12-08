@@ -373,4 +373,146 @@ struct AgentDMSwipeBackTests {
         #expect(midPushInvalidations.count == 0)
         #expect(slot.localFrame == CGRect(x: 96, y: 24, width: 142, height: 80))
     }
+
+    // MARK: - BarOriginState & Pre-Attach Push Regression (iPhone 18 Pro Max)
+
+    @Test func barOriginRejectsNegativePreAttachDuringPushAndAcceptsRealOrigin() {
+        var state = BarOriginState()
+        let windowHeight: CGFloat = 956
+
+        // Frame 1 of push on iPhone 18 Pro Max: SwiftUI reports -windowHeight / 2 (-478) before
+        // the view settles into the window coordinate space. Must NOT poison `origin`.
+        let acceptedPreAttach = state.receive(-478, isTransitioning: true, windowHeight: windowHeight)
+        #expect(!acceptedPreAttach)
+        #expect(state.origin == nil)
+        #expect(state.pending == nil)
+
+        // Frame 2 (21ms later, still mid-push): SwiftUI reports real safe-area bar minY (116).
+        // Because `origin` is still nil, it is accepted immediately during the push.
+        let acceptedReal = state.receive(116, isTransitioning: true, windowHeight: windowHeight)
+        #expect(acceptedReal)
+        #expect(state.origin == 116)
+        #expect(state.pending == nil)
+
+        // Resulting top padding under horizontal navBarTop=62 is -54 (avatar at y=68), never +540.
+        #expect(62 - (state.origin ?? 20) == -54)
+    }
+
+    @Test func barOriginBuffersMidTransitionChangeAndFlushesOnSettle() {
+        var state = BarOriginState()
+
+        // First valid value during push:
+        let first = state.receive(62, isTransitioning: true, windowHeight: 956)
+        #expect(first)
+        #expect(state.origin == 62)
+
+        // Second valid value arrives while still transitioning (e.g. nav bar settles to 116):
+        // buffered without mutating `origin` during the transition.
+        let deferred = state.receive(116, isTransitioning: true, windowHeight: 956)
+        #expect(!deferred)
+        #expect(state.origin == 62)
+        #expect(state.pending == 116)
+
+        // Flushing while still transitioning does nothing:
+        let flushedWhileActive = state.flushPending(isTransitioning: true, windowHeight: 956)
+        #expect(!flushedWhileActive)
+        #expect(state.origin == 62)
+
+        // Once the transition finishes, pending value is applied so origin is never stuck stale:
+        let flushedAtRest = state.flushPending(isTransitioning: false, windowHeight: 956)
+        #expect(flushedAtRest)
+        #expect(state.origin == 116)
+        #expect(state.pending == nil)
+    }
+
+    @Test func barOriginSuppressesSwipeBackAndAvoidsRedrawOnCancel() {
+        var state = BarOriginState()
+        let initial = state.receive(116, isTransitioning: false, windowHeight: 956)
+        #expect(initial)
+
+        // Mid swipe-back jitter does not mutate `origin`:
+        let mid1 = state.receive(82, isTransitioning: true, windowHeight: 956)
+        let mid2 = state.receive(116, isTransitioning: true, windowHeight: 956)
+        #expect(!mid1)
+        #expect(!mid2)
+        #expect(state.origin == 116)
+
+        // Cancelled swipe-back settles back to 116 -> flush returns false (0 redraws):
+        let flushed = state.flushPending(isTransitioning: false, windowHeight: 956)
+        #expect(!flushed)
+        #expect(state.origin == 116)
+    }
+
+    @Test func barOriginValidatesRangeAndAllowsZeroForLandscape() {
+        var state = BarOriginState()
+        let r1 = state.receive(-.infinity, isTransitioning: false, windowHeight: 956)
+        let r2 = state.receive(.infinity, isTransitioning: false, windowHeight: 956)
+        let r3 = state.receive(.nan, isTransitioning: false, windowHeight: 956)
+        let r4 = state.receive(-1, isTransitioning: false, windowHeight: 956)
+        let r5 = state.receive(956, isTransitioning: false, windowHeight: 956)
+        #expect(!r1 && !r2 && !r3 && !r4 && !r5)
+        #expect(state.origin == nil)
+
+        // 0 is valid (e.g. landscape / no top safe area):
+        let zeroAccepted = state.receive(0, isTransitioning: false, windowHeight: 440)
+        #expect(zeroAccepted)
+        #expect(state.origin == 0)
+
+        // Duo folded scroll changes minY from 82 -> 24 when at rest:
+        let atTop = state.receive(82, isTransitioning: false, windowHeight: 700)
+        #expect(atTop)
+        #expect(state.origin == 82)
+        let scrolled = state.receive(24, isTransitioning: false, windowHeight: 700)
+        #expect(scrolled)
+        #expect(state.origin == 24)
+    }
+
+    @Test func barInsetsRejectsNegativePreAttachVerticalOrigin() {
+        let window = CGRect(x: 0, y: 0, width: 440, height: 956)
+        let bounds = CGRect(x: 0, y: 0, width: 440, height: 50)
+        let measured = BarInsetsCalculator.measure(.init(
+            bounds: bounds,
+            guideFrame: bounds,
+            inWindow: CGRect(x: 440, y: -478, width: 440, height: 50),
+            windowBounds: window,
+            windowSafeArea: UIEdgeInsets(top: 62, left: 0, bottom: 34, right: 0),
+            isRTL: false,
+            navigationBarFrame: CGRect(x: 0, y: 62, width: 440, height: 54),
+            isInTransition: true,
+            previous: nil
+        ))
+        #expect(measured == nil)
+    }
+
+    @Test func topTitleSlotRejectsNegativePreAttachAndFlushesDeferredPushUpdate() {
+        let slot = TopTitleSlot()
+        var transitioning = true
+        slot.transitionOverride = { transitioning }
+
+        // Pre-attach bogus negative y frames must be ignored completely:
+        slot.updateOverlayOrigin(CGPoint(x: 402, y: -350))
+        slot.updateTitleFrame(CGRect(x: 498, y: -350, width: 142, height: 80))
+        #expect(slot.localFrame == nil)
+
+        // Real frames arrive during push (initially before lift at y=82):
+        slot.updateOverlayOrigin(CGPoint(x: 402, y: 0))
+        slot.updateTitleFrame(CGRect(x: 498, y: 82, width: 142, height: 80))
+        #expect(slot.localFrame == CGRect(x: 96, y: 82, width: 142, height: 80))
+
+        // Mid-push, TopTitleBlock lifts to y=24: deferred without mid-transition redraw:
+        let midPushInvalidations = SendableCounter()
+        withObservationTracking {
+            _ = slot.localFrame
+        } onChange: {
+            midPushInvalidations.increment()
+        }
+        slot.updateTitleFrame(CGRect(x: 498, y: 24, width: 142, height: 80))
+        #expect(midPushInvalidations.count == 0)
+        #expect(slot.localFrame == CGRect(x: 96, y: 82, width: 142, height: 80))
+
+        // When transition settles, deferred frame flushes cleanly to y=24:
+        transitioning = false
+        slot.flushPendingAfterTransition()
+        #expect(slot.localFrame == CGRect(x: 96, y: 24, width: 142, height: 80))
+    }
 }
