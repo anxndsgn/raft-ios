@@ -68,6 +68,7 @@ struct DMHeaderBar: View {
     /// went stale when the bar's top inset changed in a scroll (Duo folded: 82 → 24) and the
     /// block was pushed up off the screen.
     @State private var origin: CGFloat?
+    @State private var transitionProbe = NavigationTransitionProbe()
 
     /// Moves the block to where the avatar's top belongs, from where SwiftUI put it. Under a
     /// horizontal navigation bar it goes up into the bar's row (avatar top = the bar's top, the
@@ -106,10 +107,13 @@ struct DMHeaderBar: View {
         .frame(maxWidth: .infinity, minHeight: Self.height, alignment: .top)
         .padding(.top, top)
         // The padding grows the block from its origin, so this never feeds back.
-        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY.rounded() } action: { origin = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY.rounded() } action: { next in
+            if origin != nil, transitionProbe.isTransitioning { return }
+            origin = next
+        }
         .background(alignment: .top) {
             // The block's origin and its avatar band, full width: where the insets are measured.
-            BarInsetsReader { insets = $0 }
+            BarInsetsReader(transitionProbe: transitionProbe) { insets = $0 }
                 .frame(height: max(Self.avatarTop + 44 + top, 1))
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -192,7 +196,7 @@ struct DMHeaderBar: View {
                 capsule(interactive: true)
             }
             .buttonStyle(PressDimButtonStyle())
-            .onWindowFrameChange(enabled: reportCapsuleFrame, trigger: frameTrigger) {
+            .onWindowFrameChange(enabled: reportCapsuleFrame && isExpanded, trigger: frameTrigger) {
                 onCapsuleFrame?($0)
             }
             .accessibilityElement(children: .ignore)
@@ -204,9 +208,6 @@ struct DMHeaderBar: View {
             .modifier(OptionalDMCapsuleFocus(focus: accessibilityFocus, target: .capsule))
         } else {
             capsule(interactive: false)
-                .onWindowFrameChange(enabled: reportCapsuleFrame, trigger: frameTrigger) {
-                    onCapsuleFrame?($0)
-                }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Text(verbatim: agentCapsuleAccessibilityLabel))
                 .accessibilityAddTraits(.isHeader)
@@ -598,28 +599,119 @@ struct BarInsets: Equatable {
     var originY: CGFloat = 20
 }
 
+enum BarInsetsCalculator {
+    struct Input {
+        let bounds: CGRect
+        let guideFrame: CGRect
+        let inWindow: CGRect
+        let windowBounds: CGRect
+        let windowSafeArea: UIEdgeInsets
+        let isRTL: Bool
+        let navigationBarFrame: CGRect?
+        let isInTransition: Bool
+        let previous: BarInsets?
+    }
+
+    /// True when the view extends horizontally outside the window (e.g. during an interactive
+    /// swipe-back or navigation slide).
+    static func isHorizontallyDisplaced(
+        inWindow: CGRect,
+        windowBounds: CGRect,
+        tolerance: CGFloat = 1
+    ) -> Bool {
+        inWindow.minX < windowBounds.minX - tolerance
+            || inWindow.maxX > windowBounds.maxX + tolerance
+    }
+
+    /// Computes horizontal side insets from the corner guide and the window's side safe areas
+    /// without misinterpreting off-screen horizontal displacement as safe-area padding.
+    static func sideInsets(
+        bounds: CGRect,
+        guideFrame: CGRect,
+        inWindow: CGRect,
+        windowBounds: CGRect,
+        windowSafeArea: UIEdgeInsets
+    ) -> (left: CGFloat, right: CGFloat) {
+        let guideLeft = guideFrame.width > 0 ? max(0, guideFrame.minX - bounds.minX) : 0
+        let guideRight = guideFrame.width > 0 ? max(0, bounds.maxX - guideFrame.maxX) : 0
+
+        let distFromWindowLeft = max(0, inWindow.minX - windowBounds.minX)
+        let distFromWindowRight = max(0, windowBounds.maxX - inWindow.maxX)
+
+        let safeLeft = max(0, windowSafeArea.left - distFromWindowLeft)
+        let safeRight = max(0, windowSafeArea.right - distFromWindowRight)
+
+        return (max(guideLeft, safeLeft), max(guideRight, safeRight))
+    }
+
+    /// Returns updated `BarInsets`, or `nil` when measurement should be skipped (e.g. during a
+    /// navigation transition or horizontal off-screen displacement after initial layout).
+    static func measure(_ input: Input) -> BarInsets? {
+        guard input.bounds.width > 0 else { return nil }
+        let displaced = isHorizontallyDisplaced(inWindow: input.inWindow, windowBounds: input.windowBounds)
+
+        if input.previous != nil, input.isInTransition || displaced {
+            return nil
+        }
+
+        let left: CGFloat
+        let right: CGFloat
+        if displaced {
+            let guideLeft = input.guideFrame.width > 0 ? max(0, input.guideFrame.minX - input.bounds.minX) : 0
+            let guideRight = input.guideFrame.width > 0 ? max(0, input.bounds.maxX - input.guideFrame.maxX) : 0
+            let fullWidth = abs(input.bounds.width - input.windowBounds.width) <= 1
+            left = max(guideLeft, fullWidth ? input.windowSafeArea.left : 0)
+            right = max(guideRight, fullWidth ? input.windowSafeArea.right : 0)
+        } else {
+            let sides = sideInsets(
+                bounds: input.bounds,
+                guideFrame: input.guideFrame,
+                inWindow: input.inWindow,
+                windowBounds: input.windowBounds,
+                windowSafeArea: input.windowSafeArea
+            )
+            left = sides.left
+            right = sides.right
+        }
+
+        return BarInsets(
+            leading: (input.isRTL ? right : left).rounded(),
+            trailing: (input.isRTL ? left : right).rounded(),
+            windowTop: input.windowSafeArea.top,
+            navigationBarTop: input.navigationBarFrame.map { $0.minY.rounded() },
+            navigationBarBottom: input.navigationBarFrame.map { $0.maxY.rounded() },
+            originY: input.inWindow.minY.rounded()
+        )
+    }
+}
+
 struct BarInsetsReader: UIViewRepresentable {
+    var transitionProbe: NavigationTransitionProbe? = nil
     let report: (BarInsets) -> Void
 
     func makeUIView(context: Context) -> ReaderView {
         let view = ReaderView()
         view.isUserInteractionEnabled = false
         view.backgroundColor = .clear
+        view.report = report
+        transitionProbe?.view = view
         return view
     }
 
     func updateUIView(_ view: ReaderView, context: Context) {
         view.report = report
-        view.setNeedsLayout()
+        transitionProbe?.view = view
     }
 
     final class ReaderView: UIView {
         var report: ((BarInsets) -> Void)?
         private var last: BarInsets?
+        private weak var observedCoordinator: AnyObject?
         private lazy var guide = layoutGuide(for: .safeArea(cornerAdaptation: .horizontal))
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
+            guard window != nil else { return }
             setNeedsLayout()
         }
 
@@ -649,27 +741,39 @@ struct BarInsetsReader: UIViewRepresentable {
             return nil
         }
 
+        private func observeTransition(_ coordinator: UIViewControllerTransitionCoordinator) {
+            guard observedCoordinator !== coordinator else { return }
+            observedCoordinator = coordinator
+            coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    self.observedCoordinator = nil
+                    self.measure()
+                }
+            }
+        }
+
         private func measure() {
             guard let window, bounds.width > 0 else { return }
+            let coordinator = activeTransitionCoordinator
+            if let coordinator {
+                observeTransition(coordinator)
+            }
             // SwiftUI gives a hosted UIView no safe area of its own, so the guide here only
             // carries the corner adaptation; the window's safe area (Duo folded: the status
             // column on the right) is added from the window, for the part this view overlaps.
-            let frame = guide.layoutFrame
-            let inWindow = convert(bounds, to: window)
-            let safe = window.safeAreaInsets
-            let left = max(frame.minX - bounds.minX, safe.left - inWindow.minX, 0)
-            let right = max(bounds.maxX - frame.maxX, safe.right - (window.bounds.maxX - inWindow.maxX), 0)
-            let rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
-            let bar = navigationBarFrame(in: window)
-            let value = BarInsets(
-                leading: (rtl ? right : left).rounded(),
-                trailing: (rtl ? left : right).rounded(),
-                windowTop: window.safeAreaInsets.top,
-                navigationBarTop: bar.map { $0.minY.rounded() },
-                navigationBarBottom: bar.map { $0.maxY.rounded() },
-                originY: inWindow.minY.rounded()
+            let input = BarInsetsCalculator.Input(
+                bounds: bounds,
+                guideFrame: guide.layoutFrame,
+                inWindow: convert(bounds, to: window),
+                windowBounds: window.bounds,
+                windowSafeArea: window.safeAreaInsets,
+                isRTL: effectiveUserInterfaceLayoutDirection == .rightToLeft,
+                navigationBarFrame: navigationBarFrame(in: window),
+                isInTransition: coordinator != nil,
+                previous: last
             )
-            guard value != last else { return }
+            guard let value = BarInsetsCalculator.measure(input), value != last else { return }
             last = value
             report?(value)
         }

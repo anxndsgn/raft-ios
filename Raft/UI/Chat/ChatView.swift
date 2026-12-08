@@ -504,7 +504,7 @@ struct ChatView: View {
     @AccessibilityFocusState private var focusedEntry: String?
     /// DM top capsule live activity session (Agent DMs only, strictly in-memory).
     @State private var dmActivity: DMActivityTracker?
-    @State private var dmCapsuleFrame: CGRect = .zero
+    @State private var dmActivityAnchor = DMActivityAnchor()
     @State private var dmActivityListenerId: UUID?
     @AccessibilityFocusState private var dmCapsuleFocus: DMCapsuleFocus?
     @State private var pickingPhotos = false
@@ -683,7 +683,7 @@ struct ChatView: View {
         if let peer = dmHeaderPeer, peer.kind == .agent, let dmActivity {
             DMActivityCardOverlay(
                 tracker: dmActivity,
-                capsuleFrame: dmCapsuleFrame,
+                anchor: dmActivityAnchor,
                 onDismiss: { dmActivity.collapse() },
                 onOpenAgentDetail: {
                     dmActivity.collapse()
@@ -790,7 +790,7 @@ struct ChatView: View {
                                 agentDetail: dmAgentDetail(peer),
                                 pressed: dmHeaderPressed,
                                 activity: peer.kind == .agent ? dmActivity : nil,
-                                onCapsuleFrame: { dmCapsuleFrame = $0 },
+                                onCapsuleFrame: { dmActivityAnchor.updateCapsuleFrame($0) },
                                 accessibilityFocus: $dmCapsuleFocus
                             )
                         }
@@ -814,7 +814,7 @@ struct ChatView: View {
                         agentDetail: dmAgentDetail(peer),
                         pressed: dmHeaderPressed,
                         activity: peer.kind == .agent ? dmActivity : nil,
-                        onCapsuleFrame: { dmCapsuleFrame = $0 },
+                        onCapsuleFrame: { dmActivityAnchor.updateCapsuleFrame($0) },
                         accessibilityFocus: $dmCapsuleFocus,
                         asOverlay: true,
                         reportsCapsuleFrame: true

@@ -6,6 +6,24 @@ enum DMCapsuleFocus: Hashable {
     case cardHeader
 }
 
+/// Isolated observable box holding the DM capsule's `UIWindow` frame so updating it never
+/// invalidates `ChatView.body` or the message list; only `DMActivityCardOverlay` reads it while
+/// expanded.
+@MainActor @Observable
+final class DMActivityAnchor {
+    private(set) var capsuleFrame: CGRect = .zero
+
+    func updateCapsuleFrame(_ frame: CGRect) {
+        guard frame != capsuleFrame else { return }
+        capsuleFrame = frame
+    }
+
+    func invalidate() {
+        guard capsuleFrame != .zero else { return }
+        capsuleFrame = .zero
+    }
+}
+
 /// Measures a SwiftUI view's frame in true `UIWindow` coordinates (`convert(bounds, to: window)`).
 ///
 /// On iOS 26/27, `.safeAreaBar(edge: .top)` hosts its content in a separate container whose
@@ -18,24 +36,58 @@ struct WindowFrameReader: ViewModifier {
     let measureTrigger: AnyHashable
     let onChange: (CGRect) -> Void
 
-    @State private var swiftUIFrame: CGRect = .zero
+    static func rounded(_ raw: CGRect) -> CGRect {
+        CGRect(
+            x: (raw.origin.x * 2).rounded() / 2,
+            y: (raw.origin.y * 2).rounded() / 2,
+            width: (raw.size.width * 2).rounded() / 2,
+            height: (raw.size.height * 2).rounded() / 2
+        )
+    }
+
+    /// Returns a normalized window frame if measurement is valid and settled, or `nil` when empty,
+    /// mid-navigation transition, or horizontally displaced off-screen (e.g. interactive swipe-back).
+    static func measuredFrame(
+        raw: CGRect,
+        windowBounds: CGRect,
+        isInTransition: Bool
+    ) -> CGRect? {
+        guard !isInTransition, raw.width > 0, raw.height > 0 else { return nil }
+        guard !BarInsetsCalculator.isHorizontallyDisplaced(inWindow: raw, windowBounds: windowBounds) else {
+            return nil
+        }
+        return rounded(raw)
+    }
 
     func body(content: Content) -> some View {
-        if enabled {
-            content
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { swiftUIFrame = $0 }
-                .background {
-                    WindowFrameReaderView(
-                        swiftUIFrame: swiftUIFrame,
-                        measureTrigger: measureTrigger,
-                        onChange: onChange
-                    )
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-                }
-        } else {
-            content
+        // Keep `content` outside the `if enabled` branch so toggling measurement on/off preserves
+        // `content`'s structural identity and animations (chevron rotation, dot pulse, card spring).
+        content.background {
+            if enabled {
+                WindowFrameReaderBridge(
+                    measureTrigger: measureTrigger,
+                    onChange: onChange
+                )
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
         }
+    }
+}
+
+private struct WindowFrameReaderBridge: View {
+    let measureTrigger: AnyHashable
+    let onChange: (CGRect) -> Void
+
+    @State private var swiftUIFrame: CGRect = .zero
+
+    var body: some View {
+        WindowFrameReaderView(
+            swiftUIFrame: swiftUIFrame,
+            measureTrigger: measureTrigger,
+            onChange: onChange
+        )
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { swiftUIFrame = $0 }
     }
 }
 
@@ -70,12 +122,12 @@ private struct WindowFrameReaderView: UIViewRepresentable {
     final class ReaderView: UIView {
         var onChange: ((CGRect) -> Void)?
         private var lastReported: CGRect = .zero
+        private weak var observedCoordinator: AnyObject?
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
             guard window != nil else { return }
             scheduleMeasure()
-            observeTransitionIfNeeded()
         }
 
         override func safeAreaInsetsDidChange() {
@@ -94,31 +146,30 @@ private struct WindowFrameReaderView: UIViewRepresentable {
             DispatchQueue.main.async { [weak self] in self?.measure() }
         }
 
-        private func observeTransitionIfNeeded() {
-            var responder: UIResponder? = self
-            while let r = responder {
-                if let vc = r as? UIViewController {
-                    if let coordinator = vc.transitionCoordinator ?? vc.navigationController?.transitionCoordinator {
-                        coordinator.animate(alongsideTransition: nil) { [weak self] _ in
-                            self?.scheduleMeasure()
-                        }
-                        break
-                    }
+        private func observeTransition(_ coordinator: UIViewControllerTransitionCoordinator) {
+            guard observedCoordinator !== coordinator else { return }
+            observedCoordinator = coordinator
+            coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    self.observedCoordinator = nil
+                    self.scheduleMeasure()
                 }
-                responder = r.next
             }
         }
 
         private func measure() {
             guard let window, bounds.width > 0, bounds.height > 0 else { return }
+            if let coordinator = activeTransitionCoordinator {
+                observeTransition(coordinator)
+                return
+            }
             let raw = convert(bounds, to: window)
-            guard raw.width > 0, raw.height > 0 else { return }
-            let rounded = CGRect(
-                x: (raw.origin.x * 2).rounded() / 2,
-                y: (raw.origin.y * 2).rounded() / 2,
-                width: (raw.size.width * 2).rounded() / 2,
-                height: (raw.size.height * 2).rounded() / 2
-            )
+            guard let rounded = WindowFrameReader.measuredFrame(
+                raw: raw,
+                windowBounds: window.bounds,
+                isInTransition: false
+            ) else { return }
             guard rounded != lastReported else { return }
             lastReported = rounded
             let callback = onChange
@@ -131,11 +182,11 @@ private struct WindowFrameReaderView: UIViewRepresentable {
 
 /// Full-page overlay that hosts the transparent dismiss layer (strictly below the top bar so
 /// back and trailing toolbar buttons are never blocked) and the floating Liquid Glass recent-steps
-/// card anchored 6pt below `capsuleFrame`.
+/// card anchored 6pt below the capsule.
 struct DMActivityCardOverlay: View {
     let tracker: DMActivityTracker
-    /// Capsule frame in `UIWindow` coordinates.
-    let capsuleFrame: CGRect
+    /// Isolated capsule frame anchor in `UIWindow` coordinates; only read while expanded.
+    let anchor: DMActivityAnchor
     let onDismiss: () -> Void
     let onOpenAgentDetail: () -> Void
     var focus: AccessibilityFocusState<DMCapsuleFocus?>.Binding
@@ -144,6 +195,7 @@ struct DMActivityCardOverlay: View {
     /// Overlay ZStack frame in `UIWindow` coordinates so `(0, 0)` of `.offset(x:, y:)` aligns
     /// exactly with `overlayFrame.origin`.
     @State private var overlayFrame: CGRect = .zero
+    @State private var allowFallback = false
 
     private var isPresented: Bool {
         tracker.isExpanded && tracker.canExpand
@@ -151,28 +203,33 @@ struct DMActivityCardOverlay: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let safeWidth = max(0, proxy.size.width - proxy.safeAreaInsets.leading - proxy.safeAreaInsets.trailing)
-            let cardWidth = min(282, max(200, safeWidth - 32))
-            let topAnchorY: CGFloat = {
-                if capsuleFrame.height > 0, overlayFrame.height > 0 {
-                    return max(0, capsuleFrame.maxY - overlayFrame.minY)
-                }
-                return proxy.safeAreaInsets.top + DMHeaderBar.avatarTop + 44 - DMHeaderBar.capsuleOverlap + 44
-            }()
-            let centerX: CGFloat = {
-                if capsuleFrame.width > 0, overlayFrame.width > 0 {
-                    let raw = capsuleFrame.midX - overlayFrame.minX
-                    let minCenter = proxy.safeAreaInsets.leading + 16 + cardWidth / 2
-                    let maxCenter = proxy.size.width - proxy.safeAreaInsets.trailing - 16 - cardWidth / 2
-                    if minCenter <= maxCenter {
-                        return min(max(raw, minCenter), maxCenter)
-                    }
-                }
-                return proxy.size.width / 2
-            }()
+            // Only observe `anchor.capsuleFrame` while presented so collapsed state never tracks it.
+            let capsuleFrame = isPresented ? anchor.capsuleFrame : .zero
+            let hasMeasured = capsuleFrame.height > 0 && overlayFrame.height > 0
+            let showsCard = isPresented && (hasMeasured || allowFallback)
 
             ZStack(alignment: .topLeading) {
-                if isPresented {
+                if showsCard {
+                    let safeWidth = max(0, proxy.size.width - proxy.safeAreaInsets.leading - proxy.safeAreaInsets.trailing)
+                    let cardWidth = min(282, max(200, safeWidth - 32))
+                    let topAnchorY: CGFloat = {
+                        if capsuleFrame.height > 0, overlayFrame.height > 0 {
+                            return max(0, capsuleFrame.maxY - overlayFrame.minY)
+                        }
+                        return proxy.safeAreaInsets.top + DMHeaderBar.avatarTop + 44 - DMHeaderBar.capsuleOverlap + 44
+                    }()
+                    let centerX: CGFloat = {
+                        if capsuleFrame.width > 0, overlayFrame.width > 0 {
+                            let raw = capsuleFrame.midX - overlayFrame.minX
+                            let minCenter = proxy.safeAreaInsets.leading + 16 + cardWidth / 2
+                            let maxCenter = proxy.size.width - proxy.safeAreaInsets.trailing - 16 - cardWidth / 2
+                            if minCenter <= maxCenter {
+                                return min(max(raw, minCenter), maxCenter)
+                            }
+                        }
+                        return proxy.size.width / 2
+                    }()
+
                     // Transparent dismiss backdrop starting strictly below `topAnchorY` (the
                     // capsule's bottom edge) so top-left Back, top-right ⋯/ⓘ, the 44pt avatar,
                     // and the capsule itself stay completely unobstructed (§3).
@@ -198,11 +255,29 @@ struct DMActivityCardOverlay: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .onWindowFrameChange(trigger: isPresented) { overlayFrame = $0 }
-            .animation(cardAnimation, value: isPresented)
+            .onWindowFrameChange(enabled: isPresented, trigger: isPresented) { overlayFrame = $0 }
+            .onChange(of: proxy.size) { _, _ in
+                if !isPresented {
+                    anchor.invalidate()
+                    overlayFrame = .zero
+                }
+            }
+            .animation(cardAnimation, value: showsCard)
         }
         .ignoresSafeArea()
         .allowsHitTesting(isPresented)
+        .task(id: isPresented) {
+            guard isPresented else {
+                allowFallback = false
+                return
+            }
+            // WindowFrameReader measures within the same frame (<1ms); keep a short fallback so
+            // windowless hosts can still render the card.
+            try? await Task.sleep(for: .milliseconds(50))
+            if !Task.isCancelled {
+                allowFallback = true
+            }
+        }
         .onChange(of: isPresented) { wasPresented, nowPresented in
             if nowPresented && !wasPresented {
                 DispatchQueue.main.async {

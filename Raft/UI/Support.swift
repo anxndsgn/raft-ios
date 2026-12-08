@@ -597,6 +597,7 @@ struct TopTitleBlock<Title: View>: View {
         return min(max(insets.windowTop, anchor - height), anchor) - origin
     }
     @State private var origin: CGFloat?
+    @State private var transitionProbe = NavigationTransitionProbe()
 
     /// Set by the page's `topTitleOverlay`: the title is drawn there, over the page, and this
     /// block only holds its place.
@@ -613,9 +614,12 @@ struct TopTitleBlock<Title: View>: View {
             .padding(.top, lift)
             // The padding grows the block from its origin (or shrinks it there), so this never
             // feeds back.
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY.rounded() } action: { origin = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY.rounded() } action: { next in
+                if origin != nil, transitionProbe.isTransitioning { return }
+                origin = next
+            }
             .background(alignment: .top) {
-                BarInsetsReader { insets = $0 }
+                BarInsetsReader(transitionProbe: transitionProbe) { insets = $0 }
                     .frame(height: 1)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -635,17 +639,142 @@ struct TopTitleBlock<Title: View>: View {
             title()
                 .hidden()
                 .accessibilityHidden(true)
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { slot.frame = $0 }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { slot.updateTitleFrame($0) }
         } else {
             title()
         }
     }
 }
 
-/// Where `TopTitleBlock` holds the title's place, in the window.
+extension UIView {
+    /// Returns the active transition coordinator of the nearest enclosing view controller or
+    /// navigation controller, if a navigation/modal transition is currently in flight.
+    var activeTransitionCoordinator: UIViewControllerTransitionCoordinator? {
+        var responder: UIResponder? = self
+        while let current = responder {
+            if let vc = current as? UIViewController {
+                if let coordinator = vc.transitionCoordinator ?? vc.navigationController?.transitionCoordinator {
+                    return coordinator
+                }
+            }
+            responder = current.next
+        }
+        return nil
+    }
+}
+
+/// Lightweight non-observable UIKit probe used to synchronously check whether the enclosing page
+/// is mid-navigation transition or horizontally displaced off-screen (e.g. interactive swipe-back).
+@MainActor
+final class NavigationTransitionProbe {
+    weak var view: UIView?
+    private weak var observedCoordinator: AnyObject?
+    var onTransitionEnd: (() -> Void)?
+
+    var isTransitioning: Bool {
+        guard let view else { return false }
+        if let coordinator = view.activeTransitionCoordinator {
+            observeTransition(coordinator)
+            return true
+        }
+        if let window = view.window, view.bounds.width > 0 {
+            let inWindow = view.convert(view.bounds, to: window)
+            if BarInsetsCalculator.isHorizontallyDisplaced(inWindow: inWindow, windowBounds: window.bounds) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private func observeTransition(_ coordinator: UIViewControllerTransitionCoordinator) {
+        guard observedCoordinator !== coordinator else { return }
+        observedCoordinator = coordinator
+        coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.observedCoordinator = nil
+                self.onTransitionEnd?()
+            }
+        }
+    }
+}
+
+private struct NavigationTransitionProbeView: UIViewRepresentable {
+    let probe: NavigationTransitionProbe
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        view.backgroundColor = .clear
+        probe.view = view
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        probe.view = view
+    }
+}
+
+/// Where `TopTitleBlock` holds the title's place, in local overlay coordinates.
+///
+/// Storing the local offset instead of the raw `.global` frame and suppressing updates during
+/// navigation transitions keeps `TopTitleOverlay` from redrawing on every swipe-back frame.
 @MainActor @Observable
 final class TopTitleSlot {
-    var frame: CGRect?
+    private(set) var localFrame: CGRect?
+    @ObservationIgnored private var rawTitleFrame: CGRect?
+    @ObservationIgnored private var rawOverlayOrigin: CGPoint?
+    @ObservationIgnored private var rawCapturedDuringTransition = false
+    @ObservationIgnored let transitionProbe = NavigationTransitionProbe()
+    @ObservationIgnored var transitionOverride: (() -> Bool)?
+
+    init() {
+        transitionProbe.onTransitionEnd = { [weak self] in
+            self?.resetTransitionRawFramesIfNeeded()
+        }
+    }
+
+    private var isTransitioning: Bool {
+        transitionOverride?() ?? transitionProbe.isTransitioning
+    }
+
+    private func resetTransitionRawFramesIfNeeded() {
+        guard rawCapturedDuringTransition else { return }
+        rawTitleFrame = nil
+        rawOverlayOrigin = nil
+        rawCapturedDuringTransition = false
+    }
+
+    func updateTitleFrame(_ frame: CGRect) {
+        let transitioning = isTransitioning
+        if localFrame != nil, transitioning { return }
+        if !transitioning { resetTransitionRawFramesIfNeeded() }
+        rawTitleFrame = frame
+        if transitioning { rawCapturedDuringTransition = true }
+        recomputeLocalFrame()
+    }
+
+    func updateOverlayOrigin(_ origin: CGPoint) {
+        let transitioning = isTransitioning
+        if localFrame != nil, transitioning { return }
+        if !transitioning { resetTransitionRawFramesIfNeeded() }
+        rawOverlayOrigin = origin
+        if transitioning { rawCapturedDuringTransition = true }
+        recomputeLocalFrame()
+    }
+
+    func recomputeLocalFrame() {
+        guard let titleFrame = rawTitleFrame, let overlayOrigin = rawOverlayOrigin,
+              titleFrame.width > 0, titleFrame.height > 0 else { return }
+        let next = CGRect(
+            x: ((titleFrame.minX - overlayOrigin.x) * 2).rounded() / 2,
+            y: ((titleFrame.minY - overlayOrigin.y) * 2).rounded() / 2,
+            width: (titleFrame.width * 2).rounded() / 2,
+            height: (titleFrame.height * 2).rounded() / 2
+        )
+        guard next != localFrame else { return }
+        localFrame = next
+    }
 }
 
 extension View {
@@ -667,18 +796,40 @@ private struct TopTitleOverlay<Title: View>: ViewModifier {
     func body(content: Content) -> some View {
         content
             .environment(slot)
-            .overlay(alignment: .topLeading) {
-                if shown, let frame = slot.frame {
-                    GeometryReader { proxy in
-                        let origin = proxy.frame(in: .global).origin
-                        title()
-                            .frame(width: frame.width, height: frame.height)
-                            .offset(x: frame.minX - origin.x, y: frame.minY - origin.y)
-                    }
-                    .ignoresSafeArea()
-                    .accessibilitySortPriority(1)
+            .background {
+                if shown {
+                    NavigationTransitionProbeView(probe: slot.transitionProbe)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
             }
+            .overlay(alignment: .topLeading) {
+                if shown {
+                    TopTitleOverlayLayer(slot: slot, title: title)
+                        .ignoresSafeArea()
+                        .accessibilitySortPriority(1)
+                }
+            }
+    }
+}
+
+private struct TopTitleOverlayLayer<Title: View>: View {
+    let slot: TopTitleSlot
+    let title: () -> Title
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Color.clear
+                .allowsHitTesting(false)
+                .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { origin in
+                    slot.updateOverlayOrigin(origin)
+                }
+            if let frame = slot.localFrame {
+                title()
+                    .frame(width: frame.width, height: frame.height)
+                    .offset(x: frame.minX, y: frame.minY)
+            }
+        }
     }
 }
 
