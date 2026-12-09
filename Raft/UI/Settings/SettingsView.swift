@@ -3,6 +3,30 @@ import UserNotifications
 
 // MARK: 19 / 20 Settings
 
+/// External web pages opened from Settings in an in-app Safari sheet, along with whether
+/// dismissing that sheet should refresh the user's two-step verification status.
+enum SettingsWebDestination: Equatable {
+    case accountSettings(URL)
+    case twoStepVerification(URL)
+    case sourceCode
+
+    static let sourceCodeURL = URL(string: "https://github.com/anxndsgn/raft-ios")!
+
+    var url: URL {
+        switch self {
+        case .accountSettings(let url), .twoStepVerification(let url): url
+        case .sourceCode: Self.sourceCodeURL
+        }
+    }
+
+    var refreshesTwoStepOnDismiss: Bool {
+        switch self {
+        case .accountSettings, .twoStepVerification: true
+        case .sourceCode: false
+        }
+    }
+}
+
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
@@ -12,6 +36,8 @@ struct SettingsView: View {
     @State private var systemDenied = false
     @State private var twoStepEnabled: Bool?
     @State private var webPage: URL?
+    @State private var refreshesTwoStepOnWebDismiss = false
+    @State private var twoStepRefreshTick = 0
     @State private var showsSwitcher = false
     @State private var sendingFeedback = false
     @State private var copyTick = 0
@@ -61,9 +87,14 @@ struct SettingsView: View {
             await refreshNotificationStatus()
             await model.workspace?.agentAdvanced.loadArchivedAgents()
         }
-        .task(id: webPage == nil) {
-            guard webPage == nil else { return }
+        .task(id: twoStepRefreshTick) {
             await loadTwoStep()
+        }
+        .onChange(of: webPage) { oldValue, newValue in
+            if oldValue != nil, newValue == nil, refreshesTwoStepOnWebDismiss {
+                refreshesTwoStepOnWebDismiss = false
+                twoStepRefreshTick += 1
+            }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await refreshNotificationStatus() } }
@@ -87,7 +118,7 @@ struct SettingsView: View {
     private var profileCard: some View {
         let user = model.session.user
         return Button {
-            webPage = model.webURL("settings/account")
+            openWeb(.accountSettings(model.webURL("settings/account")))
         } label: {
             HStack(spacing: 14) {
                 AvatarView(persona: me, size: .lg)
@@ -289,7 +320,7 @@ struct SettingsView: View {
                 .accessibilityIdentifier("settings-language")
                 RowDivider(inset: 50)
                 Button {
-                    webPage = twoStepURL
+                    openWeb(.twoStepVerification(twoStepURL))
                 } label: {
                     SettingsRowLabel(
                         systemImage: "checkmark.shield",
@@ -353,6 +384,11 @@ struct SettingsView: View {
         var components = URLComponents(url: base, resolvingAgainstBaseURL: false)
         components?.fragment = "two-step"
         return components?.url ?? base
+    }
+
+    private func openWeb(_ destination: SettingsWebDestination) {
+        refreshesTwoStepOnWebDismiss = destination.refreshesTwoStepOnDismiss
+        webPage = destination.url
     }
 
     private func loadTwoStep() async {
@@ -427,6 +463,22 @@ struct SettingsView: View {
                 }
                 .buttonStyle(RowButtonStyle())
                 .accessibilityIdentifier("settings-feedback")
+                RowDivider(inset: 50)
+                Button {
+                    openWeb(.sourceCode)
+                } label: {
+                    SettingsRowLabel(
+                        systemImage: "chevron.left.forwardslash.chevron.right",
+                        title: L10n.t("ios_settings_source_code", "Source code"),
+                        value: "GitHub",
+                        trailingSymbol: "arrow.up.right"
+                    )
+                }
+                .buttonStyle(RowButtonStyle())
+                .accessibilityElement(children: .combine)
+                .accessibilityHint(Text(L10n.t("ios_settings_source_code_hint_a11y", "Opens the Rafto repository in a browser")))
+                .accessibilityAddTraits(.isLink)
+                .accessibilityIdentifier("settings-source-code")
             }
         }
         .sheet(isPresented: $sendingFeedback) { FeedbackView() }

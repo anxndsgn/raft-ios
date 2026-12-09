@@ -23067,6 +23067,42 @@
         }
       }
     },
+    "ios_settings_source_code" : {
+      "comment" : "Settings › About › Source code row title",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Source code"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "源代码"
+          }
+        }
+      }
+    },
+    "ios_settings_source_code_hint_a11y" : {
+      "comment" : "Settings › About › Source code row VoiceOver hint",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the Rafto repository in a browser"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在浏览器中打开 Rafto 仓库"
+          }
+        }
+      }
+    },
     "ios_settings_tab_bar" : {
       "comment" : "gen-strings: Raft/UI/Settings/SettingsView.swift:233, Raft/UI/Settings/TabBarSettingsView.swift:33",
       "extractionState" : "manual",

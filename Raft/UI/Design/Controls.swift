@@ -268,6 +268,7 @@ struct SettingsRowLabel: View {
     var value: String?
     var valueMono = false
     var chevron = true
+    var trailingSymbol = "chevron.right"
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -287,7 +288,7 @@ struct SettingsRowLabel: View {
                 if let value { valueText(value).lineLimit(1) }
             }
             if chevron {
-                Image(systemName: "chevron.right")
+                Image(systemName: trailingSymbol)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Color.raftTextDisabled)
                     .padding(.leading, value == nil || ax ? 0 : -8)
