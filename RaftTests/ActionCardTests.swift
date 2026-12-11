@@ -16,7 +16,7 @@ private func metadata(state: String = "prepared", action: String, extra: String 
 }
 
 private let agentAction = #"{"type":"agent:create","name":"  spark-coder ","description":"Reviews PRs","requiredComputer":"m-1","suggestedRuntime":"claude","suggestedEnvVars":{"HTTP_PROXY":"http://p","claude_config_dir":"/x","":"skip"},"draftHint":"Because","unknownKey":1}"#
-private let channelAction = #"{"type":"channel:create","name":"#ios-reviews","visibility":"private","initialHumans":["u-2","u-2"," "],"initialAgents":["a-1"]}"#
+private let channelAction = ##"{"type":"channel:create","name":"#ios-reviews","visibility":"private","initialHumans":["u-2","u-2"," "],"initialAgents":["a-1"]}"##
 private let membersAction = #"{"type":"channel:add_member","channel":"c-9","humans":["u-2","u-3"],"agents":["a-1"]}"#
 
 private func card(_ meta: JSONValue) -> ActionCard { ActionCard(metadata: meta)! }
