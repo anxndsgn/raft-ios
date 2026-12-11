@@ -811,7 +811,8 @@ struct ActionCardProperties: View {
     }
 }
 
-/// A person or agent on the card: 24 high, avatar 18 and the name; gray when not found here.
+/// A person or agent on the card: 24 high, avatar a fixed 20 (not scaled, initials 9pt) and the
+/// name; gray when not found here.
 struct ActionCardMemberChip: View {
     let chip: ActionCardNames.Chip
 
@@ -821,11 +822,11 @@ struct ActionCardMemberChip: View {
         let shape = Capsule()
         HStack(spacing: 5) {
             if let persona = chip.persona {
-                AvatarView(persona: persona, size: .xs, maxSide: 18)
+                AvatarView(persona: persona, size: .xs, fixedSide: 20)
             } else {
                 Circle()
                     .fill(Color.raftTextDisabled.opacity(0.4))
-                    .frame(width: 18, height: 18)
+                    .frame(width: 20, height: 20)
                     .overlay {
                         Image(systemName: "questionmark")
                             .font(.system(size: 10, weight: .bold))

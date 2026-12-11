@@ -216,13 +216,18 @@ struct AvatarView: View {
     var ringColor: Color = .raftCanvas
     /// A cap on the scaled side (Activity's 35 avatars stop at 44 like the list tiles).
     var maxSide: CGFloat?
+    /// A side that does not scale with Dynamic Type (action-card chips, Colo AX3 review): the
+    /// initials are then a fixed 9pt, and left out (the plain tile) when they don't fit.
+    var fixedSide: CGFloat?
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
 
+    private var side: CGFloat { fixedSide ?? size.scaledSide(scale, max: maxSide) }
+
     /// Side / unscaled side: glyphs and the presence light follow it.
-    private var factor: CGFloat { size.scaledSide(scale, max: maxSide) / size.side }
+    private var factor: CGFloat { side / size.side }
 
     var body: some View {
-        let side = size.scaledSide(scale, max: maxSide)
+        let side = self.side
         let shape = RoundedRectangle(cornerRadius: size.cornerRadius, style: .continuous)
         content(side: side)
             .inkFramed(side: side, radius: size.cornerRadius)
@@ -267,12 +272,30 @@ struct AvatarView: View {
             } else {
                 ZStack {
                     Color.raftLavender
-                    Text(verbatim: persona.initials)
+                    if fixedSide != nil {
+                        fixedInitials
+                    } else {
+                        Text(verbatim: persona.initials)
                         .font(.custom(RaftFont.bold, size: size.initialsSize * factor))
                         .tracking(-0.02 * size.initialsSize)
                         .foregroundStyle(Color.raftInk)
+                    }
                 }
             }
+        }
+    }
+
+    /// Fixed-size initials: never scaled, never truncated; nothing when they don't fit the tile.
+    private var fixedInitials: some View {
+        ViewThatFits(in: .horizontal) {
+            Text(verbatim: persona.initials)
+                .font(.custom(RaftFont.bold, fixedSize: 9))
+                .tracking(-0.18)
+                .foregroundStyle(Color.raftInk)
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 1)
+            Color.clear
         }
     }
 
