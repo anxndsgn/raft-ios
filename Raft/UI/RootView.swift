@@ -41,7 +41,7 @@ struct RootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.25), value: stage)
-        .modifier(RaftToastOverlay())
+        .modifier(RaftToastOverlay(reportsTop: true))
         .sheet(item: $model.accountSheet, onDismiss: {
             model.flushPendingAccountLimitAlert()
         }) { mode in

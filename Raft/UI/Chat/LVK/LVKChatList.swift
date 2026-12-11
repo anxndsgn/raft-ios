@@ -461,6 +461,7 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
             if let toastTop, let window {
                 let bottom = convert(CGPoint(x: 0, y: bounds.maxY), to: window).y
                 target = max(0, bottom - toastTop + Self.toastGap - Self.bottomGap)
+                StreamLog.note(String(format: "lvk toast top %.1f, list bottom %.1f: lift %.1f", toastTop, bottom, target))
             }
             guard abs(target - toastLift) >= 0.5 || liftLink != nil else { return }
             let holds = pinnedOnce && keepsEnd && !list.isScrollOffsetOwnedByUser && window != nil

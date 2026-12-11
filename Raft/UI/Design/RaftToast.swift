@@ -196,6 +196,13 @@ struct RaftToast: View {
 
 /// Where the toast sits and how it moves in.
 struct RaftToastOverlay: ViewModifier {
+    /// Whether this overlay's toast is the one the chat list keeps its end clear of
+    /// (`RaftToastItem.keepsListClear`): the root's, over the chat. A sheet's own overlay draws
+    /// the same toast at its own place (above AddMembersSheet's button bar, 62pt higher) and,
+    /// writing last as the sheet went, left the list lifted that much too far until the toast
+    /// left (an action card done from its sheet).
+    var reportsTop = false
+
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -206,6 +213,7 @@ struct RaftToastOverlay: ViewModifier {
                     // Padding 32 a side: at most screen − 64 wide.
                     RaftToast(item: toast) { model.dismissToast(id: toast.id) }
                         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { top in
+                            guard reportsTop else { return }
                             model.toastTop = toast.keepsListClear && model.toast?.id == toast.id ? top : nil
                         }
                         .padding(.horizontal, 32)
