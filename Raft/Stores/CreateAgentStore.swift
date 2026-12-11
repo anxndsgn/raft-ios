@@ -182,7 +182,21 @@ final class CreateAgentStore {
     var requiredComputerProblem: RequiredComputerProblem? {
         guard let id = lockedMachineId, !isInitialLoading else { return nil }
         guard let machine = agentsStore.machines[id] else { return .missing }
-        return machine.isOnline ? nil : .offline
+        guard machine.isOnline else { return .offline }
+        return Self.requiredComputerNeedsUpdate(catalog: runtimeCatalog, suggestedRuntime: card?.suggestedRuntime) ? .needsUpdate : nil
+    }
+
+    /// The required computer's daemon is too old for this Agent: the card's runtime reports
+    /// `update_required` there, or no runtime can be picked and some report `update_required`
+    /// (runtime-options `capabilityStatus`; the machines list carries no minimum version).
+    nonisolated static func requiredComputerNeedsUpdate(catalog: RuntimeSelectionCatalog?, suggestedRuntime: String?) -> Bool {
+        guard let options = catalog?.options, !options.isEmpty else { return false }
+        let updating: (RuntimeSelectionOption) -> Bool = { $0.capabilityStatus?.lowercased() == "update_required" }
+        if let wanted = suggestedRuntime?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+           let option = options.first(where: { $0.runtimeId.lowercased() == wanted }), updating(option) {
+            return true
+        }
+        return !options.contains(where: \.canSelectInThisContext) && options.contains(where: updating)
     }
 
     var showsSuggestedComputerChip: Bool {
@@ -1004,10 +1018,11 @@ final class CreateAgentStore {
     }
 }
 
-/// Why a card's required computer can't take its Agent now (acard §5.2). "Needs an update" is not
-/// told apart: the machines list carries no daemon version.
+/// Why a card's required computer can't take its Agent now (acard §5.2).
 enum RequiredComputerProblem: Sendable, Equatable {
     case offline
+    /// Online, but its daemon must be updated before it can run this Agent.
+    case needsUpdate
     case missing
 }
 

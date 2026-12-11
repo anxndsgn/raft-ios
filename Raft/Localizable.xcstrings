@@ -5761,24 +5761,6 @@
         }
       }
     },
-    "ios_acard_submitting_a11y" : {
-      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:313",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Submitting"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在提交"
-          }
-        }
-      }
-    },
     "ios_acard_suggested_badge" : {
       "comment" : "gen-strings: Raft/UI/Browse/AddMembersSheet.swift:417, Raft/UI/Browse/AddMembersSheet.swift:443",
       "extractionState" : "manual",
@@ -9969,6 +9951,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "这个 Agent 必须在 %1$@ 上运行，但该电脑当前离线。请先让它上线。"
+          }
+        }
+      }
+    },
+    "ios_agent_create_req_computer_update" : {
+      "comment" : "gen-strings: Raft/UI/Agents/CreateAgentSheet.swift",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ needs an update before it can run this Agent."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 需要先更新，才能运行这个 Agent。"
           }
         }
       }

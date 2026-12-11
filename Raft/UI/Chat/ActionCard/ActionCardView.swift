@@ -310,7 +310,9 @@ private struct ActionCardContent: View {
         }
         .buttonStyle(ActionCardButtonStyle(height: 44))
         .disabled(!enabled)
-        .accessibilityLabel(Text(verbatim: busy ? L10n.t("ios_acard_submitting_a11y", "Submitting") : buttonTitle))
+        .accessibilityLabel(Text(verbatim: buttonTitle))
+        // Submitting: the spinner reads as "In progress" (an existing string; copy v2.1 has none).
+        .accessibilityValue(busy ? Text(verbatim: L10n.t("ios_dm_activity_status_running", "In progress")) : Text(verbatim: ""))
         .accessibilityHint(Text(verbatim: buttonHint))
         .accessibilityIdentifier("action-card-button-\(message.id)")
     }

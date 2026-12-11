@@ -371,6 +371,8 @@ struct CreateAgentSheet: View {
         switch problem {
         case .offline:
             return L10n.f("ios_agent_create_req_computer_offline", "%1$@ is required for this Agent, but it’s offline. Bring it online to continue.", name)
+        case .needsUpdate:
+            return L10n.f("ios_agent_create_req_computer_update", "%1$@ needs an update before it can run this Agent.", name)
         case .missing:
             return L10n.f("ios_agent_create_req_computer_missing", "%1$@ is required for this Agent, but it isn’t available on this server.", name)
         }
@@ -1309,7 +1311,7 @@ private struct SuggestedEnvRowView: View {
             .buttonStyle(.plain)
             .padding(.top, -3)
             .accessibilityLabel(Text(verbatim: L10n.f("ios_agent_create_env_toggle_a11y", "Include %1$@", row.key)))
-            .accessibilityAddTraits(row.included ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAddTraits(row.included ? [.isToggle, .isSelected] : .isToggle)
             .accessibilityHint(row.sensitive ? Text(verbatim: L10n.t("ios_agent_create_env_sensitive_hint_a11y", "Off by default because it changes config paths")) : Text(verbatim: ""))
             .accessibilityIdentifier("create-agent-env-toggle-\(row.key)")
             VStack(alignment: .leading, spacing: 6) {
@@ -1366,8 +1368,9 @@ private struct SuggestedEnvRowView: View {
         Text(verbatim: row.key)
             .font(.custom(RaftFont.monoBold, size: 13, relativeTo: .footnote))
             .foregroundStyle(row.included ? Color.raftTextPrimary : Color.raftTextSecondary)
-            .lineLimit(1)
-            .truncationMode(.middle)
+            .lineLimit(2)
+            .truncationMode(.tail)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder
