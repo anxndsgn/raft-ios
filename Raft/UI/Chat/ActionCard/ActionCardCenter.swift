@@ -425,7 +425,9 @@ final class ActionCardCenter {
         let action = webURL(for: message).map { url in
             RaftToastItem.Action(title: L10n.t("ios_open_web", "Open on the web")) { [weak self] in self?.openWeb(url) }
         }
-        return .failure(text, action: action, duration: .seconds(5))
+        var toast = RaftToastItem.failure(text, action: action, duration: .seconds(5))
+        toast.stacksAction = true
+        return toast
     }
 
     // MARK: Helpers

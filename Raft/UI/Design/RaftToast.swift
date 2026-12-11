@@ -24,6 +24,9 @@ struct RaftToastItem: Identifiable, Equatable {
     /// A chat list held on its end lifts its last rows above this toast while it shows (the
     /// question card's "Answer sent": over the card just answered, it covered "You answered").
     var keepsListClear = false
+    /// Text up to three lines with the action on its own line under it, left-aligned (the action
+    /// cards' "Open on the web" toasts, acard §9: their sentence is too long to share a line).
+    var stacksAction = false
 
     init(text: String, subtitle: String? = nil, kind: Kind = .plain, action: Action? = nil, duration: Duration? = nil) {
         id = UUID()
@@ -89,7 +92,54 @@ struct RaftToast: View {
         }
     }
 
+    @ViewBuilder
     private var capsule: some View {
+        if item.stacksAction, let action = item.action {
+            stacked(action)
+        } else {
+            inline
+        }
+    }
+
+    /// acard §9: icon beside up to three lines of text, the action on a line of its own under
+    /// them; padding 12/16, corner 22.
+    private func stacked(_ action: RaftToastItem.Action) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            if let icon {
+                Image(systemName: icon.name)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(icon.color)
+                    .accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(verbatim: item.text)
+                    .raftFont(.grotesk(RaftFont.medium, 14, relativeTo: .subheadline))
+                    .foregroundStyle(Color.raftTextPrimary)
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button {
+                    action.perform()
+                    onDismiss()
+                } label: {
+                    Text(verbatim: action.title)
+                        .raftFont(.grotesk(RaftFont.bold, 14, relativeTo: .subheadline))
+                        .underline(true, color: .raftTextPrimary)
+                        .foregroundStyle(Color.raftTextPrimary)
+                        .frame(minHeight: 32, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityFocused($focused)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .raftGlass(AnyShape(RoundedRectangle(cornerRadius: 22, style: .continuous)))
+        .accessibilityElement(children: .contain)
+    }
+
+    private var inline: some View {
         HStack(spacing: 12) {
             if let icon {
                 Image(systemName: icon.name)
