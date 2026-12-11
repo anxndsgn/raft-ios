@@ -102,8 +102,8 @@ enum ActionCardPreviewGallery {
     /// The talk before a card: Maya asks Ruby.
     private static var intro: [[String: Any]] {
         [
-            message("x-1", user: "u-leo", name: "Leo Park", minutes: 40, t("Code freeze for 2.4 is at noon. Reviews for the iOS repo are piling up.", "2.4 中午封版，iOS 仓库的评审在堆积。")),
-            message("x-2", user: me, name: "Maya Chen", minutes: 12, t("@Ruby can you set things up so reviews stop waiting on us?", "@Ruby 能不能安排一下，别让评审一直等我们？")),
+            message("x-1", user: "u-leo", name: "Leo Park", minutes: 95, t("Code freeze for 2.4 is at noon. Reviews for the iOS repo are piling up.", "2.4 中午封版，iOS 仓库的评审在堆积。")),
+            message("x-2", user: me, name: "Maya Chen", minutes: 70, t("@Ruby can you set things up so reviews stop waiting on us?", "@Ruby 能不能安排一下，别让评审一直等我们？")),
         ]
     }
 
@@ -143,12 +143,12 @@ enum ActionCardPreviewGallery {
 
     private static var doneCards: [[String: Any]] {
         [
-            agentCard("x-done-agent", minutes: 50, state: "executed", extra: done(by: me, minutes: 48, result: ["kind": "agent", "id": "a-ruby", "name": "ruby"])),
+            agentCard("x-done-agent", minutes: 50, state: "executed", extra: done(by: me, minutes: 48, result: ["kind": "agent", "id": "a-spark", "name": "spark-coder"])),
             channelCard("x-done-channel", minutes: 40, state: "executed", name: "release", extra: done(by: me, minutes: 38, result: ["kind": "channel", "id": "c-release", "name": "release"])),
             memberCard("x-done-members", minutes: 30, state: "executed", extra: done(by: me, minutes: 28, result: [
                 "kind": "channel-members", "channelId": "c-design", "channelName": "design", "addedHumanIds": ["u-rae", "u-noor"], "addedAgentIds": ["a-cindy"],
             ])),
-            memberCard("x-done-already", minutes: 20, state: "executed", humans: ["u-leo"], agents: [], extra: done(by: me, minutes: 18, result: [
+            memberCard("x-done-already", minutes: 20, state: "executed", humans: ["u-leo", "u-maya"], agents: ["a-ruby"], extra: done(by: me, minutes: 18, result: [
                 "kind": "channel-members", "channelId": "c-design", "channelName": "design", "addedHumanIds": [], "addedAgentIds": [],
             ])),
             channelCard("x-done-other", minutes: 10, state: "executed", name: "ios-reviews", extra: done(by: "u-leo", name: "Leo Park", minutes: 8, result: ["kind": "channel", "id": "c-reviews", "name": "ios-reviews"])),
