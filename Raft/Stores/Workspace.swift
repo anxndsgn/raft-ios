@@ -768,6 +768,14 @@ final class Workspace {
         return nil
     }
 
+    /// The thread whose replies are `threadChannelId`: its parent's channel and message.
+    func threadParent(ofReplies threadChannelId: String) -> (channelId: String, messageId: String)? {
+        for store in threads.values where store.threadChannelId == threadChannelId {
+            return (store.parentChannelId, store.parentMessageId)
+        }
+        return nil
+    }
+
     /// A card's new `actionMetadata` (a question card's execute answer) on every held copy of the
     /// message: open conversations, thread replies and thread parents.
     func applyActionMetadata(messageId: String, metadata: JSONValue) {

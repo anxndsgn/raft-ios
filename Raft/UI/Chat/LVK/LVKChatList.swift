@@ -44,9 +44,9 @@ struct LVKChatItem: Identifiable, Hashable {
         return false
     }
 
-    /// A question card's row: a change of its card is drawn at once and the rows around it slide
-    /// (`LVKChatContainer.slideRows`).
-    var isQuestionCard: Bool { row?.message?.questionCard != nil }
+    /// A card's row (a question card, or another action card): a change of its card is drawn at
+    /// once and the rows around it slide (`LVKChatContainer.slideRows`).
+    var isQuestionCard: Bool { ActionCardMerge.carriesCard(row?.message?.actionMetadata) }
 
     /// Whether a long press opens the row's actions menu.
     var isMessage: Bool {

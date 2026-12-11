@@ -465,7 +465,7 @@ final class ConversationStore {
             return
         }
         deferredUpdates[message.id] = nil
-        var updated = message.keepingQuestionCard(of: messages[index])
+        var updated = message.keepingCard(of: messages[index])
         if updated.channelId == nil { updated.channelId = messages[index].channelId }
         if updated.seq == nil { updated.seq = messages[index].seq }
         if updated.resolvedQuotes == nil, updated.content == messages[index].content {
@@ -753,12 +753,12 @@ final class ConversationStore {
 
     // MARK: Helpers
 
-    /// A page read again: a card held here that is newer than the page's copy stays
-    /// (`QuestionCard.keepsHeld`).
+    /// A page read again: a card held here that wins over the page's copy stays
+    /// (`Message.keepingCard`: a question card's rule, or an action card's).
     private func keepingCards(_ incoming: [Message]) -> [Message] {
         guard messages.contains(where: { $0.actionMetadata != nil }) else { return incoming }
         let held = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
-        return incoming.map { $0.keepingQuestionCard(of: held[$0.id]) }
+        return incoming.map { $0.keepingCard(of: held[$0.id]) }
     }
 
     private func merge(_ incoming: [Message]) {
@@ -768,7 +768,7 @@ final class ConversationStore {
            only.channelId == nil || only.channelId == channelId {
             if let existingIdx = indexOfMessage(id: only.id) {
                 let held = messages[existingIdx]
-                var updated = only.keepingQuestionCard(of: held)
+                var updated = only.keepingCard(of: held)
                 if updated.resolvedQuotes == nil, held.content == updated.content {
                     updated.resolvedQuotes = held.resolvedQuotes
                 }
@@ -789,7 +789,7 @@ final class ConversationStore {
         }
         var byId = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
         for message in incoming where message.channelId == nil || message.channelId == channelId {
-            var message = message.keepingQuestionCard(of: byId[message.id])
+            var message = message.keepingCard(of: byId[message.id])
             // A socket copy (no quote targets) after the page's or the send's: the targets stay.
             if message.resolvedQuotes == nil, let held = byId[message.id], held.content == message.content {
                 message.resolvedQuotes = held.resolvedQuotes

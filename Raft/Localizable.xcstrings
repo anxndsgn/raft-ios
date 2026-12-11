@@ -4517,6 +4517,1304 @@
         }
       }
     },
+    "ios_acard_a11y_addmem" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:479",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ prepared an action to add %#@members@ to #%3$@, %4$@"
+          },
+          "substitutions" : {
+            "members" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg member"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg members"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 准备了向 #%3$@ 添加 %2$lld 位成员的操作，%4$@"
+          }
+        }
+      }
+    },
+    "ios_acard_a11y_agent" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:472",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ prepared an action to create Agent %2$@, %3$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 准备了创建 Agent %2$@ 的操作，%3$@"
+          }
+        }
+      }
+    },
+    "ios_acard_a11y_chcreate_private" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:475",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ prepared an action to create private channel #%2$@, %3$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 准备了创建私有频道 #%2$@ 的操作，%3$@"
+          }
+        }
+      }
+    },
+    "ios_acard_a11y_chcreate_public" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:476",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ prepared an action to create public channel #%2$@, %3$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 准备了创建公开频道 #%2$@ 的操作，%3$@"
+          }
+        }
+      }
+    },
+    "ios_acard_a11y_done_announced" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardCenter.swift:314",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Action completed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "卡片操作已完成"
+          }
+        }
+      }
+    },
+    "ios_acard_a11y_reconfirmed_announced" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardCenter.swift:150",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Card confirmed. Ready to run."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已重新确认，可以继续执行。"
+          }
+        }
+      }
+    },
+    "ios_acard_addmem_already_in" : {
+      "comment" : "gen-strings: Raft/UI/Browse/AddMembersSheet.swift:322, Raft/UI/Chat/ActionCard/ActionCardView.swift:564",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Everyone was already in #%1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有人原本就已在 #%1$@ 中"
+          }
+        }
+      }
+    },
+    "ios_acard_addmem_cta_hint_a11y" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:336",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the prefilled Add members sheet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开预填的添加成员列表"
+          }
+        }
+      }
+    },
+    "ios_acard_addmem_select_hint" : {
+      "comment" : "gen-strings: Raft/UI/Browse/AddMembersSheet.swift:140",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select at least one person or Agent to add."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请至少选择一位成员或 Agent。"
+          }
+        }
+      }
+    },
+    "ios_acard_addmem_suggested_already_in" : {
+      "comment" : "gen-strings: Raft/UI/Browse/AddMembersSheet.swift:78",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The suggested members are already in #%1$@. Select others to add."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "建议添加的成员都已在 #%1$@ 中，可另选其他成员。"
+          }
+        }
+      }
+    },
+    "ios_acard_addmem_title" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:178",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add %#@members@ to #%2$@"
+          },
+          "substitutions" : {
+            "members" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg member"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg members"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "向 #%2$@ 添加 %1$lld 位成员"
+          }
+        }
+      }
+    },
+    "ios_acard_addmem_title_fallback" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:176",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add members"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "添加成员"
+          }
+        }
+      }
+    },
+    "ios_acard_agent_cta" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:323",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create Agent"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "创建 Agent"
+          }
+        }
+      }
+    },
+    "ios_acard_agent_cta_hint_a11y" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:334",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the prefilled Create Agent form"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开预填的创建 Agent 表单"
+          }
+        }
+      }
+    },
+    "ios_acard_agent_env_count" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:381",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 variable"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld variables"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld 个变量"
+          }
+        }
+      }
+    },
+    "ios_acard_agent_env_label" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:381",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Environment variables"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "环境变量"
+          }
+        }
+      }
+    },
+    "ios_acard_agent_hosting" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:369",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hosting"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "托管方式"
+          }
+        }
+      }
+    },
+    "ios_acard_agent_no_desc" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:364",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No description"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无简介"
+          }
+        }
+      }
+    },
+    "ios_acard_agent_required_computer" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:372",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Required computer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "指定电脑"
+          }
+        }
+      }
+    },
+    "ios_acard_agent_suggested_computer" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:374",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suggested computer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "建议电脑"
+          }
+        }
+      }
+    },
+    "ios_acard_agent_suggested_runtime" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:377",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suggested runtime"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "建议运行时"
+          }
+        }
+      }
+    },
+    "ios_acard_agent_title" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:168",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create Agent %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "创建 Agent %1$@"
+          }
+        }
+      }
+    },
+    "ios_acard_agent_title_unnamed" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:167",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create Agent"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "创建 Agent"
+          }
+        }
+      }
+    },
+    "ios_acard_blocked_create_agent" : {
+      "comment" : "gen-strings: Raft/Core/API/Models/ActionCardModels.swift:284, Raft/UI/Chat/ActionCard/ActionCardCenter.swift:218, Raft/UI/Chat/ActionCard/ActionCardCenter.swift:295",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You don’t have permission to create Agents."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你没有创建 Agent 的权限。"
+          }
+        }
+      }
+    },
+    "ios_acard_blocked_joint_copy" : {
+      "comment" : "gen-strings: Raft/Core/API/Models/ActionCardModels.swift:280",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actions can only be run on the server where they were created."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "卡片上的操作只能在发起它的服务器上执行。"
+          }
+        }
+      }
+    },
+    "ios_acard_blocked_own_request" : {
+      "comment" : "gen-strings: Raft/Core/API/Models/ActionCardModels.swift:285, Raft/UI/Chat/ActionCard/ActionCardCenter.swift:215, Raft/UI/Chat/ActionCard/ActionCardCenter.swift:292",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can’t run an action card you prepared yourself."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不能执行自己发起的动作卡片。"
+          }
+        }
+      }
+    },
+    "ios_acard_chcreate_agents" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:394",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Initial Agents"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "初始 Agent"
+          }
+        }
+      }
+    },
+    "ios_acard_chcreate_cta" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:324",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create channel"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "创建频道"
+          }
+        }
+      }
+    },
+    "ios_acard_chcreate_cta_hint_a11y" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:335",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the prefilled Create channel form"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开预填的创建频道表单"
+          }
+        }
+      }
+    },
+    "ios_acard_chcreate_members" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:391",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Initial members"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "初始成员"
+          }
+        }
+      }
+    },
+    "ios_acard_chcreate_title_private" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:172",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create private channel #%1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "创建私有频道 #%1$@"
+          }
+        }
+      }
+    },
+    "ios_acard_chcreate_title_public" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:173",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create public channel #%1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "创建公开频道 #%1$@"
+          }
+        }
+      }
+    },
+    "ios_acard_chcreate_title_unnamed" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:170",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create channel"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "创建频道"
+          }
+        }
+      }
+    },
+    "ios_acard_closed_note" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardCenter.swift:344, Raft/UI/Chat/ActionCard/ActionCardView.swift:210",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This card is closed and can’t be run."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这张卡片已关闭，无法执行。"
+          }
+        }
+      }
+    },
+    "ios_acard_done_by" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:519",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Completed by %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由 %1$@ 完成"
+          }
+        }
+      }
+    },
+    "ios_acard_done_by_you" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:518",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Completed by you"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由你完成"
+          }
+        }
+      }
+    },
+    "ios_acard_err_add_members_forbidden" : {
+      "comment" : "gen-strings: Raft/UI/Browse/AddMembersSheet.swift:342",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You don’t have permission to add members to #%1$@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你没有向 #%1$@ 添加成员的权限。"
+          }
+        }
+      }
+    },
+    "ios_acard_err_add_members_forbidden_generic" : {
+      "comment" : "gen-strings: Raft/UI/Browse/AddMembersSheet.swift:341",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You don’t have permission to add members to this channel."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你没有向这个频道添加成员的权限。"
+          }
+        }
+      }
+    },
+    "ios_acard_err_already_done" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardCenter.swift:338",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This card was already completed."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这张卡片已经完成。"
+          }
+        }
+      }
+    },
+    "ios_acard_err_computer_mismatch" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardCenter.swift:289",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This card requires %1$@. Choose that computer and try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这张卡片指定必须在 %1$@ 上运行，请改回该电脑后重试。"
+          }
+        }
+      }
+    },
+    "ios_acard_err_converting" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardCenter.swift:198, Raft/UI/Chat/ActionCard/ActionCardCenter.swift:277",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This channel is being updated. Try again in a moment."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "频道正在转换中，请稍后再试。"
+          }
+        }
+      }
+    },
+    "ios_acard_err_expired" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardCenter.swift:158, Raft/UI/Chat/ActionCard/ActionCardCenter.swift:212, Raft/UI/Chat/ActionCard/ActionCardCenter.swift:305",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This card has expired."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这张卡片已过期。"
+          }
+        }
+      }
+    },
+    "ios_acard_err_frozen" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardCenter.swift:339",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This card is frozen and can’t be run."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这张卡片已冻结，无法执行。"
+          }
+        }
+      }
+    },
+    "ios_acard_err_history_limited" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardCenter.swift:226, Raft/UI/Chat/ActionCard/ActionCardCenter.swift:302",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This card is outside your server’s history limit and can’t be updated."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这张卡片超出了当前服务器的历史消息范围，无法更新。"
+          }
+        }
+      }
+    },
+    "ios_acard_err_reconfirm" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardCenter.swift:204, Raft/UI/Chat/ActionCard/ActionCardCenter.swift:282, Raft/UI/Chat/ActionCard/ActionCardCenter.swift:342",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This card needs to be confirmed again first."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这张卡片需要先再次确认。"
+          }
+        }
+      }
+    },
+    "ios_acard_err_stale" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardCenter.swift:208, Raft/UI/Chat/ActionCard/ActionCardCenter.swift:286, Raft/UI/Chat/ActionCard/ActionCardCenter.swift:309",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This card was updated. Review it and try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "卡片状态已更新，请确认后重试。"
+          }
+        }
+      }
+    },
+    "ios_acard_err_unsupported_after_create" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardCenter.swift:298",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done, but this server doesn’t support updating the card from the app. Check it on the web."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "操作已提交，但当前服务器版本不支持在 App 内更新卡片状态，请在网页上查看。"
+          }
+        }
+      }
+    },
+    "ios_acard_err_unsupported_server" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardCenter.swift:224",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This server doesn’t support running this card in the app. Open it on the web."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前服务器版本不支持在 App 内完成此操作，请在网页上操作。"
+          }
+        }
+      }
+    },
+    "ios_acard_expired_generic" : {
+      "comment" : "gen-strings: Raft/Core/API/Models/ActionCardModels.swift:362",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This card has expired. Ask the Agent to prepare a new card."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这张卡片已过期。请让 Agent 重新发起卡片。"
+          }
+        }
+      }
+    },
+    "ios_acard_expired_on" : {
+      "comment" : "gen-strings: Raft/Core/API/Models/ActionCardModels.swift:368",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expired on %1$@. Ask the Agent to prepare a new card."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已于 %1$@ 过期。请让 Agent 重新发起卡片。"
+          }
+        }
+      }
+    },
+    "ios_acard_frozen_note" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:275",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This card is frozen and can’t be run."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这张卡片已冻结，无法执行。"
+          }
+        }
+      }
+    },
+    "ios_acard_open_agent" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:599",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 %1$@"
+          }
+        }
+      }
+    },
+    "ios_acard_open_agent_a11y" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:601",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Agent %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 Agent %1$@"
+          }
+        }
+      }
+    },
+    "ios_acard_open_agent_hint_a11y" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:602",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens this Agent’s chat"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开这个 Agent 的私聊"
+          }
+        }
+      }
+    },
+    "ios_acard_open_channel" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:619",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open #%1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 #%1$@"
+          }
+        }
+      }
+    },
+    "ios_acard_open_channel_a11y" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:621",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open #%1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 #%1$@"
+          }
+        }
+      }
+    },
+    "ios_acard_open_channel_hint_a11y" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:622",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens this channel"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开这个频道"
+          }
+        }
+      }
+    },
+    "ios_acard_reconfirm" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:320",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirm again"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再次确认"
+          }
+        }
+      }
+    },
+    "ios_acard_reconfirm_failed" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardCenter.swift:160",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t confirm this card. Try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法确认这张卡片，请重试。"
+          }
+        }
+      }
+    },
+    "ios_acard_reconfirm_hint_a11y" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:332",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirms this card so it can be run"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新确认此卡片以便执行"
+          }
+        }
+      }
+    },
+    "ios_acard_reconfirm_note" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:271",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The conversation changed after this card was prepared. Confirm again before running it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这张卡片准备好后对话有了变化，执行前需再次确认。"
+          }
+        }
+      }
+    },
+    "ios_acard_reconfirming" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:320",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirming…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "确认中…"
+          }
+        }
+      }
+    },
+    "ios_acard_status_closed" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:210, Raft/UI/Chat/ActionCard/ActionCardView.swift:463",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Closed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已关闭"
+          }
+        }
+      }
+    },
+    "ios_acard_status_done" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:461, Raft/UI/Chat/ActionCard/ActionCardView.swift:528, Raft/UI/Chat/ActionCard/ActionCardView.swift:554",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已完成"
+          }
+        }
+      }
+    },
+    "ios_acard_status_ready_a11y" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:466",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ready"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "待处理"
+          }
+        }
+      }
+    },
+    "ios_acard_status_reconfirm" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:269, Raft/UI/Chat/ActionCard/ActionCardView.swift:465",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirmation needed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需再次确认"
+          }
+        }
+      }
+    },
+    "ios_acard_submitting_a11y" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:313",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Submitting"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在提交"
+          }
+        }
+      }
+    },
+    "ios_acard_suggested_badge" : {
+      "comment" : "gen-strings: Raft/UI/Browse/AddMembersSheet.swift:417, Raft/UI/Browse/AddMembersSheet.swift:443",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suggested"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "建议"
+          }
+        }
+      }
+    },
+    "ios_acard_unknown_member" : {
+      "comment" : "gen-strings: Raft/UI/Chat/ActionCard/ActionCardView.swift:146, Raft/UI/Chat/ActionCard/ActionCardView.swift:156",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unknown member"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未知成员"
+          }
+        }
+      }
+    },
     "ios_accounts_action_sign_in_again" : {
       "comment" : "multi-account",
       "extractionState" : "manual",
@@ -8009,6 +9307,24 @@
         }
       }
     },
+    "ios_agent_create_computer_locked" : {
+      "comment" : "gen-strings: Raft/UI/Agents/CreateAgentSheet.swift:392",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Required by card"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "卡片指定"
+          }
+        }
+      }
+    },
     "ios_agent_create_created_toast" : {
       "comment" : "gen-strings: Raft/UI/Agents/CreateAgentSheet.swift:1015",
       "extractionState" : "manual",
@@ -8095,6 +9411,78 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "变量名"
+          }
+        }
+      }
+    },
+    "ios_agent_create_env_sensitive_badge" : {
+      "comment" : "gen-strings: Raft/UI/Agents/CreateAgentSheet.swift:1376",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sensitive"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "敏感"
+          }
+        }
+      }
+    },
+    "ios_agent_create_env_sensitive_hint_a11y" : {
+      "comment" : "gen-strings: Raft/UI/Agents/CreateAgentSheet.swift:1313",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Off by default because it changes config paths"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "涉及配置目录，默认不勾选"
+          }
+        }
+      }
+    },
+    "ios_agent_create_env_sensitive_warning" : {
+      "comment" : "gen-strings: Raft/UI/Agents/CreateAgentSheet.swift:1340",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changes where this Agent stores its config and credentials. Off by default — turn on only if you trust this path."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会更改这个 Agent 存放配置和凭据的目录。默认不勾选，请仅在信任该路径时开启。"
+          }
+        }
+      }
+    },
+    "ios_agent_create_env_toggle_a11y" : {
+      "comment" : "gen-strings: Raft/UI/Agents/CreateAgentSheet.swift:1311",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Include %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "包含 %1$@"
           }
         }
       }
@@ -8549,6 +9937,42 @@
         }
       }
     },
+    "ios_agent_create_req_computer_missing" : {
+      "comment" : "gen-strings: Raft/UI/Agents/CreateAgentSheet.swift:375",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ is required for this Agent, but it isn’t available on this server."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个 Agent 必须在 %1$@ 上运行，但该电脑当前不可用。"
+          }
+        }
+      }
+    },
+    "ios_agent_create_req_computer_offline" : {
+      "comment" : "gen-strings: Raft/UI/Agents/CreateAgentSheet.swift:373",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ is required for this Agent, but it’s offline. Bring it online to continue."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个 Agent 必须在 %1$@ 上运行，但该电脑当前离线。请先让它上线。"
+          }
+        }
+      }
+    },
     "ios_agent_create_required" : {
       "comment" : "gen-strings: Raft/UI/Agents/CreateAgentSheet.swift:749, Raft/UI/Agents/CreateAgentSheet.swift:793",
       "extractionState" : "manual",
@@ -8599,6 +10023,24 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在网页上创建此运行时"
+          }
+        }
+      }
+    },
+    "ios_agent_create_runtime_unsupported" : {
+      "comment" : "gen-strings: Raft/UI/Agents/CreateAgentSheet.swift:533",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ isn’t supported on this computer. Choose another runtime."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台电脑不支持 %1$@，请选择其他运行时。"
           }
         }
       }
@@ -8671,6 +10113,42 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "创建后请在 %1$@ 上登录"
+          }
+        }
+      }
+    },
+    "ios_agent_create_suggested_by_agent" : {
+      "comment" : "gen-strings: Raft/UI/Agents/CreateAgentSheet.swift:443, Raft/UI/Agents/CreateAgentSheet.swift:479, Raft/UI/Agents/CreateAgentSheet.swift:501",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suggested by Agent"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由 Agent 建议"
+          }
+        }
+      }
+    },
+    "ios_agent_create_suggested_env_title" : {
+      "comment" : "gen-strings: Raft/UI/Agents/CreateAgentSheet.swift:1198",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suggested environment variables"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "建议的环境变量"
           }
         }
       }
@@ -15235,6 +16713,378 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "任务，%1$d 个未完成"
+          }
+        }
+      }
+    },
+    "ios_chcreate_created_toast" : {
+      "comment" : "gen-strings: Raft/UI/Browse/CreateChannelSheet.swift:357",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Created #%1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已创建 #%1$@"
+          }
+        }
+      }
+    },
+    "ios_chcreate_creating" : {
+      "comment" : "gen-strings: Raft/UI/Browse/CreateChannelSheet.swift:67",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Creating…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "创建中…"
+          }
+        }
+      }
+    },
+    "ios_chcreate_desc_placeholder" : {
+      "comment" : "gen-strings: Raft/UI/Browse/CreateChannelSheet.swift:169",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Description (optional)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "描述（可选）"
+          }
+        }
+      }
+    },
+    "ios_chcreate_err_guest_member" : {
+      "comment" : "gen-strings: Raft/UI/Browse/CreateChannelSheet.swift:399",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guests can’t be added to new channels."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不能将访客加入新建频道。"
+          }
+        }
+      }
+    },
+    "ios_chcreate_failed" : {
+      "comment" : "gen-strings: Raft/UI/Browse/CreateChannelSheet.swift:377, Raft/UI/Browse/CreateChannelSheet.swift:412, Raft/UI/Browse/CreateChannelSheet.swift:416",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t create channel. Try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法创建频道，请重试。"
+          }
+        }
+      }
+    },
+    "ios_chcreate_forbidden" : {
+      "comment" : "gen-strings: Raft/UI/Browse/CreateChannelSheet.swift:403",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You don’t have permission to create this channel."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你没有创建这个频道的权限。"
+          }
+        }
+      }
+    },
+    "ios_chcreate_forbidden_private" : {
+      "comment" : "gen-strings: Raft/UI/Browse/CreateChannelSheet.swift:395",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You don’t have permission to create private channels."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你没有创建私有频道的权限。"
+          }
+        }
+      }
+    },
+    "ios_chcreate_forbidden_public" : {
+      "comment" : "gen-strings: Raft/UI/Browse/CreateChannelSheet.swift:396",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You don’t have permission to create public channels."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你没有创建公开频道的权限。"
+          }
+        }
+      }
+    },
+    "ios_chcreate_members_count" : {
+      "comment" : "gen-strings: Raft/UI/Browse/CreateChannelSheet.swift:279",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 selected"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld selected"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已选 %1$lld 位"
+          }
+        }
+      }
+    },
+    "ios_chcreate_members_none" : {
+      "comment" : "gen-strings: Raft/UI/Browse/CreateChannelSheet.swift:278",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "None"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无"
+          }
+        }
+      }
+    },
+    "ios_chcreate_members_section" : {
+      "comment" : "gen-strings: Raft/UI/Browse/CreateChannelSheet.swift:244, Raft/UI/Browse/CreateChannelSheet.swift:268, Raft/UI/Browse/CreateChannelSheet.swift:526",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Initial members"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "初始成员"
+          }
+        }
+      }
+    },
+    "ios_chcreate_name_hint" : {
+      "comment" : "gen-strings: Raft/UI/Browse/CreateChannelSheet.swift:147",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Up to 32 characters — letters, numbers, - or _"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最多 32 个字符，可用中英文、数字、- 或 _"
+          }
+        }
+      }
+    },
+    "ios_chcreate_name_pattern" : {
+      "comment" : "gen-strings: Raft/Core/API/Models/ActionCardModels.swift:397",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start with a letter, then use letters, numbers, - or _"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "须以中英文开头，只能包含中英文、数字、- 或 _"
+          }
+        }
+      }
+    },
+    "ios_chcreate_name_reserved" : {
+      "comment" : "gen-strings: Raft/Core/API/Models/ActionCardModels.swift:398",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“all” is reserved. Choose another name."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“all” 是保留名称，请换一个。"
+          }
+        }
+      }
+    },
+    "ios_chcreate_title" : {
+      "comment" : "gen-strings: Raft/UI/Browse/CreateChannelSheet.swift:80",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create channel"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "创建频道"
+          }
+        }
+      }
+    },
+    "ios_chcreate_visibility" : {
+      "comment" : "gen-strings: Raft/UI/Browse/CreateChannelSheet.swift:201",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visibility"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可见性"
+          }
+        }
+      }
+    },
+    "ios_chcreate_visibility_private" : {
+      "comment" : "gen-strings: Raft/UI/Browse/CreateChannelSheet.swift:206",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Private"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "私有"
+          }
+        }
+      }
+    },
+    "ios_chcreate_visibility_private_desc" : {
+      "comment" : "gen-strings: Raft/UI/Browse/CreateChannelSheet.swift:206",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only invited members can see and join."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只有受邀成员可以查看和加入。"
+          }
+        }
+      }
+    },
+    "ios_chcreate_visibility_public" : {
+      "comment" : "gen-strings: Raft/UI/Browse/CreateChannelSheet.swift:204",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Public"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "公开"
+          }
+        }
+      }
+    },
+    "ios_chcreate_visibility_public_desc" : {
+      "comment" : "gen-strings: Raft/UI/Browse/CreateChannelSheet.swift:204",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anyone on this server can find and join."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器内所有人都可以查找并加入。"
           }
         }
       }

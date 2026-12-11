@@ -365,7 +365,7 @@ struct MessageRowView: View {
                     .padding(.bottom, controlShown && followsBody ? -6 : 0)
                 if row.state != .deleted,
                    row.showsBody,
-                   !(row.message?.questionCard.map(QuestionCardView.draws) ?? false) {
+                   row.message?.drawsCard != true {
                     MessageArtifactCardsStack(
                         messageText: row.text,
                         hostConversationId: artifactHostConversationId
@@ -597,7 +597,7 @@ struct MessageRowView: View {
     private var collapse: MessageCollapseContext? {
         guard collapsesLong, litextBody, let store = workspace?.collapse,
               row.state == .sent, row.showsBody, !row.id.hasPrefix("p:"),
-              row.message?.questionCard.map(QuestionCardView.draws) != true else { return nil }
+              row.message?.drawsCard != true else { return nil }
         let key = collapseKey
         let folded = !store.isExpanded(key)
         let lift = rowLift
@@ -651,6 +651,11 @@ struct MessageRowView: View {
             // the card does not know keeps the text (§10).
             if let message = row.message, let card = message.questionCard, QuestionCardView.draws(card) {
                 QuestionCardView(message: message, card: card, context: context)
+                    .padding(.top, 4)
+                    .padding(.bottom, 2)
+            } else if let message = row.message, let card = message.actionCard, card.drawsAsCard {
+                // An agent's action card (acard design D1): the card stands in for the text too.
+                ActionCardView(message: message, card: card, context: context)
                     .padding(.top, 4)
                     .padding(.bottom, 2)
             } else if row.showsBody, litextBody {

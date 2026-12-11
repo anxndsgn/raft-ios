@@ -225,6 +225,8 @@ private struct Fixtures {
             )
             model.tab = .computers
             model.computersPath = [.computer(machine.id)]
+        case _ where screen.hasPrefix("acard"):
+            ActionCardPreviewGallery.install(screen, model: model, workspace: workspace)
         case _ where TaskPreviewGalleryWP4.screens.contains(screen):
             TaskPreviewGalleryWP4.install(screen, model: model, workspace: workspace)
         default:

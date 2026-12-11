@@ -42,7 +42,8 @@ final class CreateAgentStore {
     // MARK: Identity (§23.3)
     var name: String = "" {
         didSet {
-            if name != oldValue { nameError = nil }
+            // A card's name is checked as it is typed (acard §5.2); otherwise on Create.
+            if name != oldValue { nameError = card == nil ? nil : Self.liveNameError(name) }
         }
     }
     var descriptionText: String = "" {
@@ -74,6 +75,8 @@ final class CreateAgentStore {
     private(set) var isLoadingRuntimeOptions = false
     private(set) var isLoadingForm = false
     private(set) var isSubmitting = false
+    /// The last create request's refusal (an action card's sheet maps the card's own, §9).
+    @ObservationIgnored private(set) var lastSubmitError: Error?
 
     // MARK: Errors & Capacity (§23.3.1, §23.8)
     private(set) var nameError: String?
@@ -82,6 +85,20 @@ final class CreateAgentStore {
     private(set) var capacityLimit: ServerCapacityLimit?
     var advancedExpanded = false
     var scrollToFieldId: String?
+
+    // MARK: Action card prefill (acard §5.2)
+    /// The `agent:create` card this sheet was opened from.
+    let card: AgentCreateCardAction?
+    /// The card's suggested variables, ticked or not (shown for a computer target).
+    var suggestedEnvRows: [SuggestedEnvRow] = []
+    /// The card's computer was picked for it (the "Suggested by Agent" chip).
+    private(set) var computerFromCard = false
+    /// The card's runtime was picked for it (the chip), until the user picks one.
+    private(set) var runtimeFromCard = false
+    /// The card's runtime, not selectable on this computer: the runtime is left empty.
+    private(set) var unsupportedCardRuntime: String?
+    /// The user picked a runtime: the card's no longer applies.
+    @ObservationIgnored private var runtimeChosenByUser = false
 
     @ObservationIgnored private let api: RaftAPI
     @ObservationIgnored private let agentsStore: AgentsStore
@@ -93,7 +110,8 @@ final class CreateAgentStore {
 
     init(
         workspace: Workspace,
-        createPrefs: CreateAgentPreferences = CreateAgentPreferences()
+        createPrefs: CreateAgentPreferences = CreateAgentPreferences(),
+        card: AgentCreateCardAction? = nil
     ) {
         self.workspace = workspace
         self.api = workspace.api
@@ -101,6 +119,21 @@ final class CreateAgentStore {
         self.preferences = workspace.preferences
         self.createPrefs = createPrefs
         self.avatarKey = AgentIdentityGenerator.randomAvatarKey()
+        self.card = card
+        if let card {
+            // The name trimmed and checked at once; the description cut to the server's limit
+            // (acard §5.2, §15 Q7).
+            let trimmed = card.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            name = trimmed
+            nameError = Self.liveNameError(trimmed)
+            descriptionText = String((card.description ?? "").prefix(AgentNameValidator.descriptionMaxLength))
+            suggestedEnvRows = card.isCloud ? [] : SuggestedEnvVarRules.rows(card.suggestedEnvVars)
+        }
+    }
+
+    /// The inline error of a name as it stands (a card's sheet).
+    nonisolated static func liveNameError(_ name: String) -> String? {
+        AgentNameValidator.validate(name)?.localizedMessage
     }
 
     // MARK: Derived machine lists
@@ -136,8 +169,39 @@ final class CreateAgentStore {
     }
 
     var hasNoOnlineComputersBanner: Bool {
-        !isInitialLoading && onlineMachines.isEmpty && !target.isCloud
+        !isInitialLoading && onlineMachines.isEmpty && !target.isCloud && lockedMachineId == nil
     }
+
+    /// The card's required computer: picked and locked, no Hosted by Raft (acard §5.2).
+    var lockedMachineId: String? {
+        guard let card, !card.isCloud else { return nil }
+        return card.requiredComputer
+    }
+
+    /// Why the required computer can't take the Agent now (the banner; Create is off).
+    var requiredComputerProblem: RequiredComputerProblem? {
+        guard let id = lockedMachineId, !isInitialLoading else { return nil }
+        guard let machine = agentsStore.machines[id] else { return .missing }
+        return machine.isOnline ? nil : .offline
+    }
+
+    var showsSuggestedComputerChip: Bool {
+        computerFromCard && target.machineId != nil && target.machineId == card?.suggestedComputer
+    }
+
+    var showsSuggestedRuntimeChip: Bool {
+        runtimeFromCard && selectedRuntimeId != nil && selectedRuntimeId == card?.suggestedRuntime
+    }
+
+    /// The card's suggested variables: a block in Advanced while the Agent runs on a computer.
+    var showsSuggestedEnv: Bool {
+        guard let card, !card.isCloud, !card.suggestedEnvVars.isEmpty else { return false }
+        return target.machineId != nil
+    }
+
+    /// The runtime form's field the suggested variables go into (`formValues.envVars`, §15 Q6).
+    static let envFieldKey = "envVars"
+
 
     var isFormSupported: Bool {
         guard let def = formDefinition else { return true }
@@ -165,7 +229,15 @@ final class CreateAgentStore {
     }
 
     var showsAdvancedSection: Bool {
-        !target.isCloud && !isInitialLoading && !isLoadingForm && !advancedFieldKeys.isEmpty
+        guard !target.isCloud, !isInitialLoading, !isLoadingForm else { return false }
+        return !shownAdvancedFieldKeys.isEmpty || showsSuggestedEnv
+    }
+
+    /// The Advanced fields drawn: a card's suggestions take the env field's place (its
+    /// hand-written rows go under them).
+    var shownAdvancedFieldKeys: [String] {
+        guard showsSuggestedEnv else { return advancedFieldKeys }
+        return advancedFieldKeys.filter { $0 != Self.envFieldKey }
     }
 
     var isDescriptionTooLong: Bool {
@@ -177,6 +249,10 @@ final class CreateAgentStore {
         guard capacityLimit == nil else { return false }
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         guard !isDescriptionTooLong else { return false }
+        if card != nil, nameError != nil { return false }
+        if let locked = lockedMachineId {
+            guard target.machineId == locked, requiredComputerProblem == nil else { return false }
+        }
 
         switch target {
         case .none:
@@ -216,20 +292,29 @@ final class CreateAgentStore {
         let gen = loadGeneration
 
         async let machinesRefresh: Void = agentsStore.refreshMachines()
-        async let providerStatus: AgentRuntimeProviderStatus? = try? await api.agentRuntimeProvider(kind: "antiproton")
+        async let providerStatus: AgentRuntimeProviderStatus? = fetchProvider()
 
         _ = await machinesRefresh
         let provider = await providerStatus
         guard gen == loadGeneration else { return }
 
         cloudAvailable = provider?.available == true
-        let initialTarget = Self.chooseInitialTarget(
+        let fallback = Self.chooseInitialTarget(
             onlineMachines: onlineMachines,
             currentUserId: workspace.currentUserId,
             rememberedMachineId: createPrefs.lastMachineId(serverId: workspace.serverId, accountId: workspace.accountId),
             cloudAvailable: cloudAvailable
         )
+        let initialTarget: CreateAgentTarget
+        if let card {
+            let picked = Self.chooseCardTarget(card: card, onlineMachines: onlineMachines, cloudAvailable: cloudAvailable, fallback: fallback)
+            initialTarget = picked.target
+            computerFromCard = picked.fromCard && card.requiredComputer == nil && !card.isCloud
+        } else {
+            initialTarget = fallback
+        }
         target = initialTarget
+        if showsSuggestedEnv { advancedExpanded = true }
         isInitialLoading = false
 
         switch initialTarget {
@@ -243,8 +328,9 @@ final class CreateAgentStore {
     }
 
     func selectTarget(_ next: CreateAgentTarget) {
-        guard next != target else { return }
+        guard next != target, lockedMachineId == nil else { return }
         target = next
+        computerFromCard = false
         fieldErrors = [:]
         formDefinition = nil
         optionSources = [:]
@@ -252,7 +338,7 @@ final class CreateAgentStore {
         mapRows = [:]
         runtimeCatalog = nil
         selectedRuntimeId = nil
-        advancedExpanded = false
+        advancedExpanded = showsSuggestedEnv
 
         loadGeneration += 1
         let gen = loadGeneration
@@ -271,12 +357,15 @@ final class CreateAgentStore {
     func selectRuntime(_ runtimeId: String) {
         guard runtimeId != selectedRuntimeId else { return }
         selectedRuntimeId = runtimeId
+        runtimeChosenByUser = true
+        runtimeFromCard = false
+        unsupportedCardRuntime = nil
         fieldErrors = [:]
         formDefinition = nil
         optionSources = [:]
         formValues = [:]
         mapRows = [:]
-        advancedExpanded = false
+        advancedExpanded = showsSuggestedEnv
 
         guard let machineId = target.machineId else { return }
         formGeneration += 1
@@ -387,7 +476,9 @@ final class CreateAgentStore {
 
     // MARK: Submission (§23.8)
 
-    func submit() async -> CreateAgentSubmitOutcome {
+    /// `cardContext`: sent from an action card (acard §5.2), tied to it on the server.
+    func submit(cardContext: ActionCardWriteContext? = nil) async -> CreateAgentSubmitOutcome {
+        lastSubmitError = nil
         if preferences.readOnly {
             return .failed(message: StoreError.readOnly.errorDescription ?? L10n.t("ios_readonly_refused", "Read-only mode is on. Turn it off in Settings to make changes."))
         }
@@ -420,7 +511,15 @@ final class CreateAgentStore {
             guard let runtimeId = selectedRuntimeId, let def = formDefinition else {
                 return .failed(message: L10n.t("ios_agent_create_failed", "Couldn’t create Agent. Try again."))
             }
-            let submittedValues = RuntimeFormEngine.submissionValues(definition: def, values: formValues)
+            var submittedValues = RuntimeFormEngine.submissionValues(definition: def, values: formValues)
+            if showsSuggestedEnv {
+                // The ticked suggestions and the hand-written rows (those win), in
+                // `formValues.envVars` even when the form has no such field, like the web (§15 Q6).
+                let merged = SuggestedEnvVarRules.merged(suggested: suggestedEnvRows, manual: mapRows[Self.envFieldKey] ?? [])
+                if !merged.isEmpty || def.dataSchema.properties[Self.envFieldKey] != nil {
+                    submittedValues[Self.envFieldKey] = .object(merged)
+                }
+            }
             request = .computerHosted(
                 name: name,
                 description: descriptionText,
@@ -459,13 +558,14 @@ final class CreateAgentStore {
         defer { workspace.removeDirectMessageNewListener(dmToken) }
 
         do {
-            let created = try await api.createAgent(request, clientCapabilities: clientCapabilities)
+            let created = try await sendCreate(request.fromActionCard(cardContext), clientCapabilities: clientCapabilities)
             if let chosenMachineId, let chosenRuntimeId {
                 createPrefs.save(serverId: workspace.serverId, machineId: chosenMachineId, runtimeId: chosenRuntimeId, accountId: workspace.accountId)
             }
             agentsStore.upsertCreated(created)
             return .created(created, bufferedDMChannelIds: bufferedDMIds)
         } catch {
+            lastSubmitError = error
             return await handleSubmitError(error)
         }
     }
@@ -475,10 +575,15 @@ final class CreateAgentStore {
     private func loadHostedModels(generation: Int) async {
         isLoadingForm = true
         defer { if generation == loadGeneration { isLoadingForm = false } }
-        if let models = try? await api.agentRuntimeProviderModels(kind: "antiproton") {
+        if let models = await fetchHostedModels() {
             guard generation == loadGeneration else { return }
             hostedModels = models
-            selectedHostedModel = nil
+            // A card's model when the list has it; else the default (acard §5.2).
+            if let wanted = card?.model, card?.isCloud == true, models.models.contains(where: { $0.id == wanted }) {
+                selectedHostedModel = wanted
+            } else {
+                selectedHostedModel = nil
+            }
         }
     }
 
@@ -487,14 +592,27 @@ final class CreateAgentStore {
         defer { if generation == loadGeneration { isLoadingRuntimeOptions = false } }
 
         do {
-            let catalog = try await api.runtimeOptions(serverId: workspace.serverId, machineId: machineId)
+            let catalog = try await fetchRuntimeOptions(machineId: machineId)
             guard generation == loadGeneration else { return }
             runtimeCatalog = catalog
 
-            let picked = Self.chooseInitialRuntime(
+            var picked = Self.chooseInitialRuntime(
                 options: catalog.options,
                 rememberedRuntimeId: createPrefs.lastRuntimeId(serverId: workspace.serverId, machineId: machineId, accountId: workspace.accountId)
             )
+            // A card's runtime, if this computer can run it; else none, with why (acard §5.2).
+            if let suggested = card?.suggestedRuntime, !(card?.isCloud ?? false), !runtimeChosenByUser {
+                switch Self.cardRuntime(suggested, options: catalog.options) {
+                case .some(let id):
+                    picked = id
+                    runtimeFromCard = true
+                    unsupportedCardRuntime = nil
+                case .none:
+                    picked = nil
+                    runtimeFromCard = false
+                    unsupportedCardRuntime = suggested
+                }
+            }
             selectedRuntimeId = picked
             if let picked {
                 formGeneration += 1
@@ -518,19 +636,21 @@ final class CreateAgentStore {
         defer { if generation == formGeneration { isLoadingForm = false } }
 
         do {
-            let def = try await api.runtimeForm(
-                serverId: workspace.serverId,
-                machineId: machineId,
-                runtimeId: runtimeId
-            )
+            let def = try await fetchRuntimeForm(machineId: machineId, runtimeId: runtimeId)
             guard generation == formGeneration else { return }
 
             // Fetch all option sources in parallel.
             let sourceIds = Array(def.optionSources.keys)
             var loadedSources: [String: RuntimeFormOptionSource] = [:]
+            #if DEBUG
+            let stubSources = Self.debugRoutes?.sources
+            #else
+            let stubSources: [String: RuntimeFormOptionSource]? = nil
+            #endif
             await withTaskGroup(of: (String, RuntimeFormOptionSource?).self) { group in
                 for sourceId in sourceIds {
                     group.addTask { [api, serverId = workspace.serverId] in
+                        if let stubSources { return (sourceId, stubSources[sourceId]) }
                         let src = try? await api.runtimeFormOptionSource(
                             serverId: serverId,
                             machineId: machineId,
@@ -562,7 +682,7 @@ final class CreateAgentStore {
             let seeded = RuntimeFormEngine.initialValues(definition: def, optionSources: loadedSources)
             formValues = seeded
             rebuildMapRows(definition: def, values: seeded)
-            advancedExpanded = RuntimeFormEngine.hasNonEmptyAdvancedValue(definition: def, values: seeded)
+            advancedExpanded = RuntimeFormEngine.hasNonEmptyAdvancedValue(definition: def, values: seeded) || showsSuggestedEnv
         } catch {
             guard generation == formGeneration else { return }
             formDefinition = nil
@@ -719,7 +839,117 @@ final class CreateAgentStore {
         UIAccessibility.post(notification: .announcement, argument: message)
     }
 
+    // MARK: A card's suggested variables (acard §5.2)
+
+    func toggleSuggestedEnv(_ key: String) {
+        guard let index = suggestedEnvRows.firstIndex(where: { $0.key == key }) else { return }
+        suggestedEnvRows[index].included.toggle()
+        fieldErrors[Self.envFieldKey] = nil
+    }
+
+    func updateSuggestedEnv(_ key: String, value: String) {
+        guard let index = suggestedEnvRows.firstIndex(where: { $0.key == key }) else { return }
+        suggestedEnvRows[index].value = value
+        fieldErrors[Self.envFieldKey] = nil
+    }
+
+    func removeSuggestedEnv(_ key: String) {
+        suggestedEnvRows.removeAll { $0.key == key }
+        fieldErrors[Self.envFieldKey] = nil
+    }
+
+    /// The required computer came online after the sheet opened (machines update live): its
+    /// runtimes, if they could not be read while it was away.
+    func requiredComputerCameOnline() {
+        guard let locked = lockedMachineId, target.machineId == locked, runtimeCatalog == nil || formDefinition == nil,
+              !isLoadingRuntimeOptions, !isLoadingForm else { return }
+        loadGeneration += 1
+        let gen = loadGeneration
+        Task { await loadRuntimeOptions(for: locked, generation: gen) }
+    }
+
+    // MARK: Routes (a DEBUG gallery's stand-in)
+
+    private func fetchProvider() async -> AgentRuntimeProviderStatus? {
+        #if DEBUG
+        if let routes = Self.debugRoutes { return AgentRuntimeProviderStatus(available: routes.cloudAvailable) }
+        #endif
+        return try? await api.agentRuntimeProvider(kind: "antiproton")
+    }
+
+    private func fetchHostedModels() async -> HostedRuntimeModelsView? {
+        #if DEBUG
+        if let routes = Self.debugRoutes { return routes.hostedModels }
+        #endif
+        return try? await api.agentRuntimeProviderModels(kind: "antiproton")
+    }
+
+    private func fetchRuntimeOptions(machineId: String) async throws -> RuntimeSelectionCatalog {
+        #if DEBUG
+        if let routes = Self.debugRoutes {
+            guard let catalog = routes.catalogs[machineId] else { throw URLError(.notConnectedToInternet) }
+            return catalog
+        }
+        #endif
+        return try await api.runtimeOptions(serverId: workspace.serverId, machineId: machineId)
+    }
+
+    private func fetchRuntimeForm(machineId: String, runtimeId: String) async throws -> RuntimeFormDefinition {
+        #if DEBUG
+        if let routes = Self.debugRoutes {
+            guard let form = routes.forms[runtimeId] else { throw URLError(.notConnectedToInternet) }
+            return form
+        }
+        #endif
+        return try await api.runtimeForm(serverId: workspace.serverId, machineId: machineId, runtimeId: runtimeId)
+    }
+
+    private func sendCreate(_ request: CreateAgentRequest, clientCapabilities: String?) async throws -> AgentProfile {
+        #if DEBUG
+        if let routes = Self.debugRoutes {
+            try await Task.sleep(for: routes.delay)
+            return try routes.create(request)
+        }
+        #endif
+        return try await api.createAgent(request, clientCapabilities: clientCapabilities)
+    }
+
+    #if DEBUG
+    /// The routes of the DEBUG gallery (acard fixtures): nil = the server.
+    static var debugRoutes: CreateAgentDebugRoutes?
+    #endif
+
     // MARK: Pure Selection Rules (tested)
+
+    /// Where a card's Agent runs first (acard §5.2): Hosted by Raft when the card says so and
+    /// the server offers it; the required computer, whatever its state (the sheet says why it
+    /// can't be used); the suggested computer when online. Else the usual rule. `fromCard`: the
+    /// card's computer was taken.
+    nonisolated static func chooseCardTarget(
+        card: AgentCreateCardAction,
+        onlineMachines: [AgentMachine],
+        cloudAvailable: Bool,
+        fallback: CreateAgentTarget
+    ) -> (target: CreateAgentTarget, fromCard: Bool) {
+        if card.isCloud {
+            return cloudAvailable ? (.cloud, false) : (fallback, false)
+        }
+        if let required = card.requiredComputer {
+            return (.computer(machineId: required), true)
+        }
+        if let suggested = card.suggestedComputer, onlineMachines.contains(where: { $0.id == suggested }) {
+            return (.computer(machineId: suggested), true)
+        }
+        return (fallback, false)
+    }
+
+    /// The card's runtime among this computer's options, if it can be picked here.
+    nonisolated static func cardRuntime(_ suggested: String, options: [RuntimeSelectionOption]) -> String? {
+        let wanted = suggested.trimmingCharacters(in: .whitespacesAndNewlines)
+        let match = options.first { $0.runtimeId == wanted } ?? options.first { $0.runtimeId.lowercased() == wanted.lowercased() }
+        guard let match, match.canSelectInThisContext else { return nil }
+        return match.runtimeId
+    }
 
     nonisolated static func sortMachines(_ machines: [AgentMachine], currentUserId: String) -> [AgentMachine] {
         machines.sorted { a, b in
@@ -773,3 +1003,23 @@ final class CreateAgentStore {
         return options.first(where: \.canSelectInThisContext)?.runtimeId
     }
 }
+
+/// Why a card's required computer can't take its Agent now (acard §5.2). "Needs an update" is not
+/// told apart: the machines list carries no daemon version.
+enum RequiredComputerProblem: Sendable, Equatable {
+    case offline
+    case missing
+}
+
+#if DEBUG
+/// The create routes of a DEBUG gallery: catalogs by machine, forms by runtime.
+struct CreateAgentDebugRoutes {
+    var cloudAvailable = true
+    var hostedModels: HostedRuntimeModelsView?
+    var catalogs: [String: RuntimeSelectionCatalog] = [:]
+    var forms: [String: RuntimeFormDefinition] = [:]
+    var sources: [String: RuntimeFormOptionSource] = [:]
+    var delay: Duration = .milliseconds(600)
+    var create: @MainActor (CreateAgentRequest) throws -> AgentProfile
+}
+#endif

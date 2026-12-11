@@ -725,6 +725,19 @@ struct CreateAgentRequest: Sendable, Equatable, Encodable {
     var external: Bool?
     var provider: String?
     var hostedModel: String?
+    // Sent from an `agent:create` action card (acard design §5.2): the server ties the agent to
+    // the card and refuses a stale or frozen one.
+    var actionCardMessageId: String?
+    var actionCardConfirmationVersion: Int?
+
+    /// This request, sent from the card `context`.
+    func fromActionCard(_ context: ActionCardWriteContext?) -> CreateAgentRequest {
+        guard let context else { return self }
+        var copy = self
+        copy.actionCardMessageId = context.messageId
+        copy.actionCardConfirmationVersion = context.confirmationVersion
+        return copy
+    }
 
     static func computerHosted(
         name: String,

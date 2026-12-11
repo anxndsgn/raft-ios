@@ -288,7 +288,7 @@ final class ThreadStore {
     /// `message:updated` of the parent.
     func applyParentUpdate(_ message: Message) {
         guard message.id == parentMessageId else { return }
-        parent = message.keepingQuestionCard(of: parent)
+        parent = message.keepingCard(of: parent)
     }
 
     /// The parent's new card metadata (`ConversationStore.applyActionMetadata`).

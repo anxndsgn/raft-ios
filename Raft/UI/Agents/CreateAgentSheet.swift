@@ -9,6 +9,9 @@ import UIKit
 /// 3. Advanced collapsible card (optional `reasoningEffort`, `uiSchema.layout.advanced`, `envVars`)
 struct CreateAgentSheet: View {
     let onCreated: (AgentProfile, [String]) -> Void
+    /// Opened from an `agent:create` action card (acard §5.2): prefilled; Create completes the
+    /// card and the sheet closes without opening the new Agent's DM.
+    var card: (target: ActionCardSheetTarget, action: AgentCreateCardAction, center: ActionCardCenter)?
 
     @Environment(AppModel.self) private var model
     @Environment(Workspace.self) private var workspace
@@ -23,6 +26,17 @@ struct CreateAgentSheet: View {
     @State private var successTick = 0
     @State private var errorTick = 0
     @FocusState private var nameFocused: Bool
+
+    init(onCreated: @escaping (AgentProfile, [String]) -> Void) {
+        self.onCreated = onCreated
+        card = nil
+    }
+
+    /// The prefilled sheet of an `agent:create` card.
+    init(target: ActionCardSheetTarget, action: AgentCreateCardAction, center: ActionCardCenter) {
+        onCreated = { _, _ in }
+        card = (target, action, center)
+    }
 
     var body: some View {
         NavigationStack {
@@ -93,10 +107,15 @@ struct CreateAgentSheet: View {
         }
         .safariSheet($webURL)
         .task {
-            let s = CreateAgentStore(workspace: workspace)
+            guard store == nil else { return }
+            let s = CreateAgentStore(workspace: workspace, card: card?.action)
             store = s
-            nameFocused = true
+            // A card's sheet opens on its prefilled form, not the keyboard.
+            if card == nil { nameFocused = true }
             await s.load()
+        }
+        .onChange(of: store?.requiredComputerProblem) { old, new in
+            if old != nil, new == nil { store?.requiredComputerCameOnline() }
         }
     }
 
@@ -301,6 +320,12 @@ struct CreateAgentSheet: View {
                 .padding(.bottom, 7)
                 .accessibilityAddTraits(.isHeader)
 
+            if let problem = store.requiredComputerProblem {
+                warningBanner(requiredComputerText(problem, store: store))
+                    .padding(.bottom, 10)
+                    .accessibilityIdentifier("create-agent-required-computer-banner")
+            }
+
             if store.hasNoOnlineComputersBanner {
                 warningBanner(
                     store.cloudAvailable
@@ -341,7 +366,59 @@ struct CreateAgentSheet: View {
         }
     }
 
+    private func requiredComputerText(_ problem: RequiredComputerProblem, store: CreateAgentStore) -> String {
+        let name = store.selectedMachine?.visibleName ?? L10n.t("ios_agents_computer_unknown", "Unknown computer")
+        switch problem {
+        case .offline:
+            return L10n.f("ios_agent_create_req_computer_offline", "%1$@ is required for this Agent, but it’s offline. Bring it online to continue.", name)
+        case .missing:
+            return L10n.f("ios_agent_create_req_computer_missing", "%1$@ is required for this Agent, but it isn’t available on this server.", name)
+        }
+    }
+
+    @ViewBuilder
     private func computerRow(_ store: CreateAgentStore) -> some View {
+        if store.lockedMachineId != nil {
+            lockedComputerRow(store)
+        } else {
+            pickableComputerRow(store)
+        }
+    }
+
+    /// A card's required computer: no picker; a lock and "Required by card" (acard §5.2).
+    private func lockedComputerRow(_ store: CreateAgentStore) -> some View {
+        let machine = store.selectedMachine
+        let value = machine?.visibleName ?? "—"
+        let tag = L10n.t("ios_agent_create_computer_locked", "Required by card")
+        return HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: L10n.t("ios_agent_info_computer", "Computer"))
+                    .raftFont(.rowTitleMedium)
+                    .foregroundStyle(Color.raftTextPrimary)
+                CreateAgentTagChip(text: tag, style: .locked)
+            }
+            Spacer(minLength: 8)
+            HStack(spacing: 6) {
+                if machine != nil { ComputerDot(online: machine?.isOnline == true) }
+                Text(verbatim: value)
+                    .font(.custom(RaftFont.monoBold, size: 13.5, relativeTo: .subheadline))
+                    .foregroundStyle(Color.raftTextSecondary)
+                    .lineLimit(1)
+            }
+            Image(systemName: "lock")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Color.raftTextDisabled)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: 48)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: "\(L10n.t("ios_agent_info_computer", "Computer")), \(value), \(tag)"))
+        .accessibilityIdentifier("create-agent-computer-row")
+    }
+
+    private func pickableComputerRow(_ store: CreateAgentStore) -> some View {
         let valueLabel: String = {
             switch store.target {
             case .computer:
@@ -358,9 +435,14 @@ struct CreateAgentSheet: View {
             showsComputerPicker = true
         } label: {
             HStack(spacing: 8) {
-                Text(verbatim: L10n.t("ios_agent_info_computer", "Computer"))
-                    .raftFont(.rowTitleMedium)
-                    .foregroundStyle(Color.raftTextPrimary)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(verbatim: L10n.t("ios_agent_info_computer", "Computer"))
+                        .raftFont(.rowTitleMedium)
+                        .foregroundStyle(Color.raftTextPrimary)
+                    if store.showsSuggestedComputerChip {
+                        CreateAgentTagChip(text: L10n.t("ios_agent_create_suggested_by_agent", "Suggested by Agent"), style: .suggested)
+                    }
+                }
                 Spacer(minLength: 8)
                 if case .computer = store.target {
                     HStack(spacing: 6) {
@@ -394,13 +476,14 @@ struct CreateAgentSheet: View {
         }
         .buttonStyle(RowButtonStyle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: "\(L10n.t("ios_agent_info_computer", "Computer")), \(valueLabel)"))
+        .accessibilityLabel(Text(verbatim: [L10n.t("ios_agent_info_computer", "Computer"), valueLabel, store.showsSuggestedComputerChip ? L10n.t("ios_agent_create_suggested_by_agent", "Suggested by Agent") : nil].compactMap { $0 }.joined(separator: ", ")))
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("create-agent-computer-row")
     }
 
     private func runtimeRow(_ store: CreateAgentStore) -> some View {
         let runtimeName = store.selectedRuntimeOption?.title ?? "—"
+        let suggestedChip = store.showsSuggestedRuntimeChip
         let compName = store.selectedMachine?.visibleName ?? L10n.t("ios_agent_info_computer", "Computer")
         let needsSignIn = store.selectedRuntimeOption?.needsSignInAfterCreating == true
 
@@ -410,9 +493,14 @@ struct CreateAgentSheet: View {
                 showsRuntimePicker = true
             } label: {
                 HStack(spacing: 8) {
-                    Text(verbatim: L10n.t("ios_agent_info_runtime", "Runtime"))
-                        .raftFont(.rowTitleMedium)
-                        .foregroundStyle(Color.raftTextPrimary)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(verbatim: L10n.t("ios_agent_info_runtime", "Runtime"))
+                            .raftFont(.rowTitleMedium)
+                            .foregroundStyle(Color.raftTextPrimary)
+                        if suggestedChip {
+                            CreateAgentTagChip(text: L10n.t("ios_agent_create_suggested_by_agent", "Suggested by Agent"), style: .suggested)
+                        }
+                    }
                     Spacer(minLength: 8)
                     if store.isLoadingRuntimeOptions {
                         SkeletonBlock(width: 90, height: 13)
@@ -431,14 +519,25 @@ struct CreateAgentSheet: View {
             }
             .buttonStyle(RowButtonStyle())
             .transformEnvironment(\.raftCardRowEdges) { edges in
-                if needsSignIn {
+                if needsSignIn || store.unsupportedCardRuntime != nil {
                     edges = RaftCardRowEdges(top: false, bottom: false)
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: "\(L10n.t("ios_agent_info_runtime", "Runtime")), \(runtimeName)"))
+            .accessibilityLabel(Text(verbatim: [L10n.t("ios_agent_info_runtime", "Runtime"), runtimeName, suggestedChip ? L10n.t("ios_agent_create_suggested_by_agent", "Suggested by Agent") : nil].compactMap { $0 }.joined(separator: ", ")))
             .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("create-agent-runtime-row")
+
+            if let unsupported = store.unsupportedCardRuntime {
+                // The card's runtime can't run here: none is picked until the user picks one.
+                Text(verbatim: L10n.f("ios_agent_create_runtime_unsupported", "%1$@ isn’t supported on this computer. Choose another runtime.", AgentProfile.runtimeDisplayName(unsupported)))
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color.raftWarning)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 10)
+                    .accessibilityIdentifier("create-agent-runtime-unsupported-note")
+            }
 
             if needsSignIn {
                 Text(verbatim: L10n.f("ios_agent_create_signin_after", "Sign in on %1$@ after creating", compName))
@@ -558,9 +657,14 @@ struct CreateAgentSheet: View {
             .accessibilityIdentifier("create-agent-advanced-toggle")
 
             if store.advancedExpanded {
-                ForEach(store.advancedFieldKeys, id: \.self) { fieldKey in
+                ForEach(store.shownAdvancedFieldKeys, id: \.self) { fieldKey in
                     RowDivider(inset: 14)
                     runtimeFieldRow(store, fieldKey: fieldKey)
+                }
+                if store.showsSuggestedEnv {
+                    RowDivider(inset: 14)
+                    SuggestedEnvBlock(store: store)
+                        .id("field-\(CreateAgentStore.envFieldKey)")
                 }
             }
         }
@@ -976,6 +1080,10 @@ struct CreateAgentSheet: View {
     private func submit() {
         guard let store else { return }
         nameFocused = false
+        if let card {
+            submitCard(store, card: card)
+            return
+        }
         Task {
             let outcome = await store.submit()
             switch outcome {
@@ -992,6 +1100,280 @@ struct CreateAgentSheet: View {
                 errorTick += 1
                 model.showToast(.failure(message))
             }
+        }
+    }
+
+    /// A card's Create (acard §5.2, §8): the Agent with the card's fields, then the card marked
+    /// executed, then the sheet closes. No DM is opened.
+    private func submitCard(_ store: CreateAgentStore, card: (target: ActionCardSheetTarget, action: AgentCreateCardAction, center: ActionCardCenter)) {
+        let center = card.center
+        guard center.beginSubmit(card.target) else { return }
+        let context = center.writeContext(card.target)
+        Task {
+            let outcome = await store.submit(cardContext: context)
+            switch outcome {
+            case .created(let agent, _):
+                await center.finish(
+                    card.target,
+                    context: context,
+                    outcome: .agent(id: agent.id, name: agent.name),
+                    success: .success(L10n.f("ios_agent_create_created_toast", "Created %1$@", agent.visibleName))
+                )
+                dismiss()
+            case .validationFailed:
+                center.endSubmit(card.target)
+                if let error = store.lastSubmitError, center.refused(error, target: card.target) != .notCard { return }
+                errorTick += 1
+            case .formStale:
+                center.endSubmit(card.target)
+                errorTick += 1
+                model.showToast(RaftToastItem(text: L10n.t("ios_agent_create_form_stale_toast", "Options updated. Try creating again.")))
+            case .failed(let message):
+                center.endSubmit(card.target)
+                if let error = store.lastSubmitError, center.refused(error, target: card.target) != .notCard { return }
+                errorTick += 1
+                model.showToast(.failure(message))
+            }
+        }
+    }
+}
+
+// MARK: Action card pieces (acard §5.2)
+
+/// "Required by card" / "Suggested by Agent" / "Sensitive": 18 high, SG SemiBold 11.
+struct CreateAgentTagChip: View {
+    enum Style { case locked, suggested, sensitive }
+
+    let text: String
+    let style: Style
+
+    @ScaledMetric(relativeTo: .caption2) private var height: CGFloat = 18
+
+    var body: some View {
+        Text(verbatim: text)
+            .font(.custom(RaftFont.semibold, size: 11, relativeTo: .caption2))
+            .foregroundStyle(foreground)
+            .lineLimit(1)
+            .padding(.horizontal, 6)
+            .frame(minHeight: height)
+            .background(background, in: Capsule())
+            .overlay(Capsule().strokeBorder(stroke, lineWidth: 0.5))
+            .fixedSize()
+    }
+
+    private var foreground: Color {
+        switch style {
+        case .locked: Color(light: .raftInk, dark: Color(hex: 0xE5E5E2))
+        case .suggested: Color(light: .raftInk, dark: Color(hex: 0xFFD440))
+        case .sensitive: Color(light: .raftWarning, dark: Color(hex: 0xF8A16F))
+        }
+    }
+
+    private var background: Color {
+        switch style {
+        case .locked: Color(light: Color.raftStone.opacity(0.5), dark: Color(hex: 0x3A3A37))
+        case .suggested: Color(light: Color(hex: 0xFFF0BD), dark: Color(hex: 0xFFD440, alpha: 0.22))
+        case .sensitive: Color(light: Color(hex: 0xFFE7D6), dark: Color(hex: 0xF8A16F, alpha: 0.16))
+        }
+    }
+
+    private var stroke: Color {
+        switch style {
+        case .locked: .clear
+        case .suggested: Color(light: Color(hex: 0x967300, alpha: 0.35), dark: .clear)
+        case .sensitive: Color(light: Color.raftWarning.opacity(0.35), dark: .clear)
+        }
+    }
+}
+
+/// The card's suggested environment variables, in Advanced after the runtime's own fields: a
+/// tick, the key, its value (editable), remove; then the hand-written rows and "Add variable".
+private struct SuggestedEnvBlock: View {
+    let store: CreateAgentStore
+
+    var body: some View {
+        let key = CreateAgentStore.envFieldKey
+        let manual = store.mapRows[key] ?? []
+        VStack(alignment: .leading, spacing: 0) {
+            Text(verbatim: L10n.t("ios_agent_create_suggested_env_title", "Suggested environment variables"))
+                .font(.custom(RaftFont.semibold, size: 13, relativeTo: .footnote))
+                .foregroundStyle(Color.raftTextSecondary)
+                .padding(.horizontal, 14)
+                .padding(.top, 14)
+                .padding(.bottom, 6)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(Array(store.suggestedEnvRows.enumerated()), id: \.element.id) { index, row in
+                if index > 0 { RowDivider(inset: 48) }
+                SuggestedEnvRowView(store: store, row: row)
+            }
+            ForEach(manual) { row in
+                RowDivider(inset: 14)
+                manualRow(row, key: key)
+            }
+            if let error = store.fieldErrors[key] {
+                HStack(alignment: .top, spacing: 5) {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color.raftDanger)
+                        .padding(.top, 1)
+                        .accessibilityHidden(true)
+                    Text(verbatim: error)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(Color.raftDanger)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 14)
+                .padding(.top, 6)
+                .accessibilityIdentifier("create-agent-field-error-\(key)")
+            }
+            RowDivider(inset: 14).padding(.top, 4)
+            Button {
+                store.addEnvVarRow(for: key)
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "plus.circle.fill")
+                        .font(.system(size: 18))
+                    Text(verbatim: L10n.t("ios_agent_create_add_variable", "Add variable"))
+                        .raftFont(.grotesk(RaftFont.semibold, 14, relativeTo: .subheadline))
+                }
+                .foregroundStyle(Color.raftTextPrimary)
+                .padding(.horizontal, 14)
+                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(RowButtonStyle())
+            .accessibilityIdentifier("create-agent-add-variable-suggested")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// A hand-written row: key and value fields and remove (§23.5's format).
+    private func manualRow(_ row: EnvVarDraftRow, key: String) -> some View {
+        HStack(spacing: 8) {
+            TextField(
+                "",
+                text: Binding(get: { row.key }, set: { store.updateEnvVarRow(fieldKey: key, id: row.id, key: $0) }),
+                prompt: Text(verbatim: L10n.t("ios_agent_create_env_key_placeholder", "KEY")).foregroundStyle(Color.raftTextDisabled)
+            )
+            .font(.custom(RaftFont.mono, size: 12.5, relativeTo: .caption))
+            .foregroundStyle(Color.raftTextPrimary)
+            .textInputAutocapitalization(.characters)
+            .autocorrectionDisabled()
+            .padding(.horizontal, 8)
+            .padding(.vertical, 7)
+            .background(Color.raftFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            TextField(
+                "",
+                text: Binding(get: { row.value }, set: { store.updateEnvVarRow(fieldKey: key, id: row.id, value: $0) }),
+                prompt: Text(verbatim: L10n.t("ios_agent_create_env_value_placeholder", "Value")).foregroundStyle(Color.raftTextDisabled)
+            )
+            .font(.custom(RaftFont.mono, size: 12.5, relativeTo: .caption))
+            .foregroundStyle(Color.raftTextPrimary)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .padding(.horizontal, 8)
+            .padding(.vertical, 7)
+            .background(Color.raftFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            Button {
+                store.removeEnvVarRow(fieldKey: key, id: row.id)
+            } label: {
+                Image(systemName: "minus.circle.fill")
+                    .font(.system(size: 20))
+                    .foregroundStyle(Color.raftDanger)
+                    .frame(width: 28, height: 28)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text(verbatim: L10n.t("ios_agent_create_remove_variable_a11y", "Remove variable")))
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+}
+
+/// One suggested variable: tick (ink ring when sensitive and off), KEY + "Sensitive", the value,
+/// remove; the warning under a sensitive one.
+private struct SuggestedEnvRowView: View {
+    let store: CreateAgentStore
+    let row: SuggestedEnvRow
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Button {
+                store.toggleSuggestedEnv(row.key)
+                QuestionHaptic.play(.selection)
+            } label: {
+                AddMemberSelectBox(isOn: row.included, strongRing: row.sensitive)
+                    .frame(minWidth: 28, minHeight: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.top, -3)
+            .accessibilityLabel(Text(verbatim: L10n.f("ios_agent_create_env_toggle_a11y", "Include %1$@", row.key)))
+            .accessibilityAddTraits(row.included ? [.isButton, .isSelected] : .isButton)
+            .accessibilityHint(row.sensitive ? Text(verbatim: L10n.t("ios_agent_create_env_sensitive_hint_a11y", "Off by default because it changes config paths")) : Text(verbatim: ""))
+            .accessibilityIdentifier("create-agent-env-toggle-\(row.key)")
+            VStack(alignment: .leading, spacing: 6) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) { keyText; sensitiveBadge }
+                    VStack(alignment: .leading, spacing: 4) { keyText; sensitiveBadge }
+                }
+                TextField(
+                    "",
+                    text: Binding(get: { row.value }, set: { store.updateSuggestedEnv(row.key, value: $0) }),
+                    prompt: Text(verbatim: L10n.t("ios_agent_create_env_value_placeholder", "Value")).foregroundStyle(Color.raftTextDisabled)
+                )
+                .font(.custom(RaftFont.mono, size: 12.5, relativeTo: .caption))
+                .foregroundStyle(row.included ? Color.raftTextPrimary : Color.raftTextSecondary)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .padding(.horizontal, 10)
+                .frame(minHeight: 32)
+                .background(Color.raftFill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .accessibilityLabel(Text(verbatim: row.key))
+                .accessibilityIdentifier("create-agent-env-value-\(row.key)")
+                if row.sensitive {
+                    HStack(alignment: .top, spacing: 5) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 13))
+                            .padding(.top, 1)
+                            .accessibilityHidden(true)
+                        Text(verbatim: L10n.t("ios_agent_create_env_sensitive_warning", "Changes where this Agent stores its config and credentials. Off by default — turn on only if you trust this path."))
+                            .font(.system(size: 13))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .foregroundStyle(Color.raftWarning)
+                    .padding(.top, 2)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                store.removeSuggestedEnv(row.key)
+            } label: {
+                Image(systemName: "minus.circle.fill")
+                    .font(.system(size: 20))
+                    .foregroundStyle(Color.raftDanger)
+                    .frame(width: 28, height: 28)
+            }
+            .buttonStyle(.plain)
+            .padding(.top, -3)
+            .accessibilityLabel(Text(verbatim: L10n.t("ios_agent_create_remove_variable_a11y", "Remove variable") + ", " + row.key))
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+    }
+
+    private var keyText: some View {
+        Text(verbatim: row.key)
+            .font(.custom(RaftFont.monoBold, size: 13, relativeTo: .footnote))
+            .foregroundStyle(row.included ? Color.raftTextPrimary : Color.raftTextSecondary)
+            .lineLimit(1)
+            .truncationMode(.middle)
+    }
+
+    @ViewBuilder
+    private var sensitiveBadge: some View {
+        if row.sensitive {
+            CreateAgentTagChip(text: L10n.t("ios_agent_create_env_sensitive_badge", "Sensitive"), style: .sensitive)
         }
     }
 }
