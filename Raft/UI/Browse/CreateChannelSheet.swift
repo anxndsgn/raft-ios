@@ -69,8 +69,9 @@ struct CreateChannelSheet: View {
                         Button(action: submit) {
                             Text(verbatim: L10n.t("ios_task_create", "Create"))
                                 .font(.custom(RaftFont.semibold, size: 17, relativeTo: .body))
+                                .foregroundStyle(canCreate ? Color.raftInk : Color.raftTextDisabled)
                         }
-                        .tint(.raftPink)
+                        .modifier(CardCreateButtonChrome(fromCard: true, enabled: canCreate))
                         .foregroundStyle(canCreate ? Color.raftInk : Color.raftTextDisabled)
                         .disabled(!canCreate)
                         .accessibilityIdentifier("create-channel-create")

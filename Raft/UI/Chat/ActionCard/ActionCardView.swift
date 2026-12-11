@@ -753,11 +753,11 @@ struct ActionCardProperties: View {
                             value(row)
                         }
                     } else {
-                        HStack(alignment: isChips(row) ? .center : .firstTextBaseline, spacing: 8) {
+                        // Chips: the label (line 24) is centred on the first line of chips.
+                        HStack(alignment: isChips(row) ? .top : .firstTextBaseline, spacing: 8) {
                             label(row)
                                 .frame(width: 112, alignment: .leading)
                                 .frame(minHeight: isChips(row) ? chipHeight : nil, alignment: .center)
-                                .frame(maxHeight: isChips(row) ? .infinity : nil, alignment: .top)
                             value(row)
                         }
                     }
@@ -777,7 +777,9 @@ struct ActionCardProperties: View {
         Text(verbatim: row.label)
             .raftFont(.acardLabel)
             .foregroundStyle(Color.raftTextSecondary)
-            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+            // A long label wraps in its 112 column rather than being cut (A1: "Environment
+            // variables" on two lines).
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder private func value(_ row: ActionCardRow) -> some View {

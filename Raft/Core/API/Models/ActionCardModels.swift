@@ -456,9 +456,11 @@ enum SuggestedEnvVarRules {
         sensitiveKeys.contains(key.trimmingCharacters(in: .whitespacesAndNewlines).uppercased())
     }
 
-    /// The sheet's rows: normal keys ticked, sensitive ones not.
+    /// The sheet's rows: normal keys ticked, then the sensitive ones unticked (A2a; the web lists
+    /// config directories after the other variables).
     static func rows(_ vars: [ActionCardEnvVar]) -> [SuggestedEnvRow] {
-        vars.map { SuggestedEnvRow(key: $0.key, value: $0.value, included: !isSensitive($0.key), sensitive: isSensitive($0.key)) }
+        let rows = vars.map { SuggestedEnvRow(key: $0.key, value: $0.value, included: !isSensitive($0.key), sensitive: isSensitive($0.key)) }
+        return rows.filter { !$0.sensitive } + rows.filter(\.sensitive)
     }
 
     /// `formValues.envVars`: the ticked suggestions, then the hand-written rows (a name written by

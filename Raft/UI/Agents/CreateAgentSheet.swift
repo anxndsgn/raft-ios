@@ -69,8 +69,9 @@ struct CreateAgentSheet: View {
                         Button(action: submit) {
                             Text(verbatim: L10n.t("ios_task_create", "Create"))
                                 .font(.custom(RaftFont.semibold, size: 17, relativeTo: .body))
+                                .foregroundStyle(enabled ? Color.raftInk : Color.raftTextDisabled)
                         }
-                        .tint(.raftPink)
+                        .modifier(CardCreateButtonChrome(fromCard: card != nil, enabled: enabled))
                         .foregroundStyle(enabled ? Color.raftInk : Color.raftTextDisabled)
                         .disabled(!enabled)
                         .accessibilityIdentifier("create-agent-submit")
@@ -1141,6 +1142,23 @@ struct CreateAgentSheet: View {
 }
 
 // MARK: Action card pieces (acard §5.2)
+
+/// Create in a card's sheet: pink glass when it can run, plain glass otherwise (A2, §6.2). The
+/// sheet opened without a card keeps its tint as before.
+struct CardCreateButtonChrome: ViewModifier {
+    let fromCard: Bool
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if fromCard {
+            content
+                .buttonStyle(.glassProminent)
+                .tint(enabled ? Color.raftPink : Color.clear)
+        } else {
+            content.tint(.raftPink)
+        }
+    }
+}
 
 /// "Required by card" / "Suggested by Agent" / "Sensitive": 18 high, SG SemiBold 11.
 struct CreateAgentTagChip: View {

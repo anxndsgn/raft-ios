@@ -188,7 +188,9 @@ struct SuggestedEnvVarTests {
         #expect(SuggestedEnvVarRules.isSensitive(" claude_config_dir "))
         #expect(SuggestedEnvVarRules.isSensitive("XDG_CONFIG_HOME"))
         #expect(!SuggestedEnvVarRules.isSensitive("HTTP_PROXY"))
-        let rows = SuggestedEnvVarRules.rows([ActionCardEnvVar(key: "HTTP_PROXY", value: "p"), ActionCardEnvVar(key: "CODEX_HOME", value: "/c")])
+        let rows = SuggestedEnvVarRules.rows([ActionCardEnvVar(key: "CODEX_HOME", value: "/c"), ActionCardEnvVar(key: "HTTP_PROXY", value: "p")])
+        // Normal variables first, the sensitive ones after them.
+        #expect(rows.map(\.key) == ["HTTP_PROXY", "CODEX_HOME"])
         #expect(rows.map(\.included) == [true, false])
         #expect(rows.map(\.sensitive) == [false, true])
     }
@@ -241,6 +243,17 @@ struct CreateAgentCardPrefillTests {
         #expect(CreateAgentStore.cardRuntime("Claude", options: options) == "claude")
         #expect(CreateAgentStore.cardRuntime("gemini", options: options) == nil)
         #expect(CreateAgentStore.cardRuntime("pi", options: options) == nil)
+    }
+
+    @Test func requiredComputerNeedsUpdateFromRuntimeOptions() {
+        let updating = RuntimeSelectionOption(runtimeId: "claude", capabilityStatus: "update_required", canSelectInThisContext: false)
+        let fine = RuntimeSelectionOption(runtimeId: "codex")
+        // The card's runtime needs a newer daemon there.
+        #expect(CreateAgentStore.requiredComputerNeedsUpdate(catalog: RuntimeSelectionCatalog(options: [updating, fine]), suggestedRuntime: "claude"))
+        // No card runtime: only when nothing can be picked and something needs the update.
+        #expect(!CreateAgentStore.requiredComputerNeedsUpdate(catalog: RuntimeSelectionCatalog(options: [updating, fine]), suggestedRuntime: nil))
+        #expect(CreateAgentStore.requiredComputerNeedsUpdate(catalog: RuntimeSelectionCatalog(options: [updating]), suggestedRuntime: nil))
+        #expect(!CreateAgentStore.requiredComputerNeedsUpdate(catalog: nil, suggestedRuntime: "claude"))
     }
 
     @Test func requestCarriesTheCard() throws {

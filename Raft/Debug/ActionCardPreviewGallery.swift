@@ -144,7 +144,7 @@ enum ActionCardPreviewGallery {
     private static var doneCards: [[String: Any]] {
         [
             agentCard("x-done-agent", minutes: 50, state: "executed", extra: done(by: me, minutes: 48, result: ["kind": "agent", "id": "a-ruby", "name": "ruby"])),
-            channelCard("x-done-channel", minutes: 40, state: "executed", extra: done(by: me, minutes: 38, result: ["kind": "channel", "id": "c-release", "name": "release"])),
+            channelCard("x-done-channel", minutes: 40, state: "executed", name: "release", extra: done(by: me, minutes: 38, result: ["kind": "channel", "id": "c-release", "name": "release"])),
             memberCard("x-done-members", minutes: 30, state: "executed", extra: done(by: me, minutes: 28, result: [
                 "kind": "channel-members", "channelId": "c-design", "channelName": "design", "addedHumanIds": ["u-rae", "u-noor"], "addedAgentIds": ["a-cindy"],
             ])),
