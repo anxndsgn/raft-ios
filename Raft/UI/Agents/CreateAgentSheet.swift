@@ -1160,7 +1160,7 @@ struct CardCreateButtonChrome: ViewModifier {
     }
 }
 
-/// "Required by card" / "Suggested by Agent" / "Sensitive": 18 high, SG SemiBold 11.
+/// "Required by card" / "Suggested by Agent" / "Sensitive": 18 high, r4, SG SemiBold 11 (acard §5.2).
 struct CreateAgentTagChip: View {
     enum Style { case locked, suggested, sensitive }
 
@@ -1176,8 +1176,8 @@ struct CreateAgentTagChip: View {
             .lineLimit(1)
             .padding(.horizontal, 6)
             .frame(minHeight: height)
-            .background(background, in: Capsule())
-            .overlay(Capsule().strokeBorder(stroke, lineWidth: 0.5))
+            .background(background, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(stroke, lineWidth: 0.5))
             .fixedSize()
     }
 

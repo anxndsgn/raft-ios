@@ -811,15 +811,15 @@ struct ActionCardProperties: View {
     }
 }
 
-/// A person or agent on the card: 24 high, avatar a fixed 20 (not scaled, initials 9pt) and the
-/// name; gray when not found here.
+/// A person or agent on the card: 24 high, r6 rounded square (not a capsule, acard §4 item 2),
+/// avatar a fixed 20 (not scaled, initials 9pt) and the name; gray when not found here.
 struct ActionCardMemberChip: View {
     let chip: ActionCardNames.Chip
 
     @ScaledMetric(relativeTo: .subheadline) private var height: CGFloat = 24
 
     var body: some View {
-        let shape = Capsule()
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
         HStack(spacing: 5) {
             if let persona = chip.persona {
                 AvatarView(persona: persona, size: .xs, fixedSide: 20)
@@ -839,7 +839,7 @@ struct ActionCardMemberChip: View {
                 .lineLimit(1)
         }
         .padding(.leading, 3)
-        .padding(.trailing, 9)
+        .padding(.trailing, 8)
         .frame(minHeight: height)
         .background(chip.persona == nil ? Color.raftFill : Color.raftCard, in: shape)
         .overlay(shape.strokeBorder(Color.acardChipRing, lineWidth: 0.5))
@@ -875,7 +875,7 @@ struct ActionCardReason: View {
     }
 }
 
-/// The status badge: reconfirm (yellow) or frozen (stone).
+/// The status badge: reconfirm (yellow) or frozen (stone); 22 high, r4 (acard §4 item 4).
 struct ActionCardBadge: View {
     let icon: String
     let text: String
@@ -895,7 +895,7 @@ struct ActionCardBadge: View {
         .padding(.leading, 6)
         .padding(.trailing, 8)
         .frame(minHeight: height)
-        .background(fill, in: Capsule())
+        .background(fill, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
     }
 }
 
