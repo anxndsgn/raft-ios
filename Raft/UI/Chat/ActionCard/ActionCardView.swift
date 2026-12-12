@@ -824,14 +824,17 @@ struct ActionCardMemberChip: View {
             if let persona = chip.persona {
                 AvatarView(persona: persona, size: .xs, fixedSide: 20)
             } else {
-                Circle()
-                    .fill(Color.raftTextDisabled.opacity(0.4))
-                    .frame(width: 20, height: 20)
-                    .overlay {
-                        Image(systemName: "questionmark")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(Color.raftTextTertiary)
-                    }
+                // Unknown member: the same r4 ink-framed tile as the avatars (stone, `?`), a
+                // fixed 20 like them (Colo).
+                ZStack {
+                    Color(light: .raftStone, dark: Color(hex: 0x3A3A37))
+                    Image(systemName: "questionmark")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Color(light: .raftInk, dark: Color(hex: 0xE5E5E2)))
+                }
+                .inkFramed(side: 20, radius: 4)
+                .dieCut(radius: 4)
+                .accessibilityHidden(true)
             }
             Text(verbatim: chip.name)
                 .raftFont(.acardChip)
