@@ -320,6 +320,7 @@ final class MessageSearchStore {
                 resultsVersion += 1
                 return
             }
+            dropCursor(refusedBy: error)
             phase = .failed(Failure(error, isOffline: isOffline()))
         }
     }
@@ -354,8 +355,17 @@ final class MessageSearchStore {
             guard !Task.isCancelled, current == query else { return }
             isLoadingMore = false
             needsContinue = false
+            dropCursor(refusedBy: error)
             loadMoreFailed = true
         }
+    }
+
+    /// The server refused the request itself (400 `search_cursor_invalid`): the same cursor would be
+    /// refused again, so Retry goes without it. Busy and too slow are worth asking again.
+    private func dropCursor(refusedBy error: Error) {
+        guard nextCursor != nil, let error = error as? APIError, let status = error.status else { return }
+        guard (400..<500).contains(status), status != 408, status != 429, !error.isTimeout else { return }
+        nextCursor = nil
     }
 
     /// Keep searching: from where the unfinished search stopped.

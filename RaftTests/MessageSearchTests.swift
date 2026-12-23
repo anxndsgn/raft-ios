@@ -113,4 +113,14 @@ struct MessageSearchIncompleteTests {
         #expect(store.results.map(\.id) == ["m2"])
         #expect(core.server.requests("GET messages/search").map { $0.query["cursor"] } == [nil, "k1", "k1"])
     }
+
+    @Test func aRefusedCursorIsNotSentAgain() async {
+        let (store, core) = await searched([Self.page(cursor: "k1"), .json(400, #"{"code":"search_cursor_invalid"}"#), Self.page(["m2"])])
+        #expect(store.phase == .failed(.other))
+        store.retry()
+        await settle(store)
+        #expect(store.phase == .loaded)
+        #expect(store.results.map(\.id) == ["m2"])
+        #expect(core.server.requests("GET messages/search").map { $0.query["cursor"] } == [nil, "k1", nil])
+    }
 }
