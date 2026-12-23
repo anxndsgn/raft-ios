@@ -2319,7 +2319,7 @@ struct ChatView: View {
         }
         let draft = composer
         guard !draft.hasFailedUploads else {
-            model.showToast(.failure(ComposerModel.failedUploadNotice))
+            model.showToast(.above(draft.top, ComposerModel.failedUploadNotice))
             return
         }
         // An image's preview (its row's bitmap) not made yet: made off the main thread first,

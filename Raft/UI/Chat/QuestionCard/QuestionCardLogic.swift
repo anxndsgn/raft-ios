@@ -348,7 +348,7 @@ enum QuestionCardRules {
     nonisolated(unsafe) private static var waitedFormatters: [String: DateComponentsFormatter] = [:]
 
     /// How long the card waited (§7.1): whole days, else whole hours, else minutes, as the
-    /// locale writes them ("7 days", "7天"). Cards without it waited the default 7 days.
+    /// locale writes them ("7 days", "7 天": a space the system leaves out). Cards without it waited the default 7 days.
     static func waited(minutes: Int?, locale: Locale = .current) -> String {
         let minutes = (minutes ?? 0) > 0 ? minutes! : 10_080
         let unitKey: String
@@ -380,7 +380,8 @@ enum QuestionCardRules {
             waitedFormatters[key] = created
             return created
         }
-        return formatter.string(from: parts) ?? "\(minutes)"
+        let text = formatter.string(from: parts) ?? "\(minutes)"
+        return text.replacing(/([0-9])(\p{Han})/) { "\($0.output.1) \($0.output.2)" }
     }
 
     /// One answer as the answered card shows it (§6): option labels joined by ", " (the value

@@ -331,6 +331,10 @@ struct QuestionCardTextTests {
         #expect(QuestionCardRules.waited(minutes: nil, locale: en) == "7 days")
         #expect(QuestionCardRules.waited(minutes: 120, locale: en) == "2 hours")
         #expect(QuestionCardRules.waited(minutes: 90, locale: en) == "90 minutes")
+        let zh = Locale(identifier: "zh_CN")
+        #expect(QuestionCardRules.waited(minutes: 1_440, locale: zh) == "1 天")
+        #expect(QuestionCardRules.waited(minutes: 120, locale: zh) == "2 小时")
+        #expect(QuestionCardRules.waited(minutes: 90, locale: zh) == "90 分钟")
     }
 
     @Test func answersAsTheAnsweredCardShowsThem() {

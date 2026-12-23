@@ -1006,7 +1006,7 @@ struct ThreadView: View {
         }
         let draft = composer
         guard !draft.hasFailedUploads else {
-            model.showToast(.failure(ComposerModel.failedUploadNotice))
+            model.showToast(.above(draft.top, ComposerModel.failedUploadNotice))
             return
         }
         // As `ChatView.send`: images' previews are made off the main thread before the row joins.

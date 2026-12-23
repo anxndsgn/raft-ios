@@ -391,7 +391,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ 在 %2$@ 内没有回答，已告知 %3$@。"
+            "value" : "%1$@ 在 %2$@内没有回答，已告知 %3$@。"
           }
         }
       }
@@ -409,7 +409,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ 内无人回答，已告知 %2$@。"
+            "value" : "%1$@内无人回答，已告知 %2$@。"
           }
         }
       }

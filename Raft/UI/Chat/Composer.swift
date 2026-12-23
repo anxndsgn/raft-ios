@@ -100,6 +100,9 @@ final class ComposerModel {
         L10n.t("composer_attachment_failed_notice", "An attachment didn’t upload, so your message wasn’t sent. Retry the upload or remove the attachment.")
     }
 
+    /// The panel's top on screen (global), where a notice about its files goes over.
+    @ObservationIgnored var top: CGFloat?
+
     var isUploading: Bool { attachments.contains { $0.state == .uploading } }
     /// Unsent text or files: keeps the composer expanded with the keyboard down.
     var hasDraft: Bool { !sent && (!text.isEmpty || !attachments.isEmpty || quote != nil) }
@@ -471,6 +474,7 @@ struct ComposerPanel: View {
         // drop shadow showed as a grey shadow under it (Colo). Joining crossfades to the glass
         // composer instead of morphing.
         .modifier(ComposerGlass(focused: focus.wrappedValue || tallJoin, namespace: glass, reduceTransparency: reduceTransparency || join != nil, dark: scheme == .dark))
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { model.top = $0 }
         .onAppear { workspace?.registerComposer(model) }
         .onDisappear { workspace?.unregisterComposer(model) }
         .onChange(of: ObjectIdentifier(model)) { _, _ in

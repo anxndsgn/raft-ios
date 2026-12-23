@@ -27,6 +27,9 @@ struct RaftToastItem: Identifiable, Equatable {
     /// Text up to three lines with the action on its own line under it, left-aligned (the action
     /// cards' "Open on the web" toasts, acard §9: their sentence is too long to share a line).
     var stacksAction = false
+    /// Shown over this (global) line instead of at the usual place, with room for all its text:
+    /// a notice about something in the composer must not lie on it.
+    var line: CGFloat?
 
     init(text: String, subtitle: String? = nil, kind: Kind = .plain, action: Action? = nil, duration: Duration? = nil) {
         id = UUID()
@@ -43,6 +46,13 @@ struct RaftToastItem: Identifiable, Equatable {
 
     static func failure(_ text: String, subtitle: String? = nil, action: Action? = nil, duration: Duration? = nil) -> RaftToastItem {
         RaftToastItem(text: text, subtitle: subtitle, kind: .failure, action: action, duration: duration)
+    }
+
+    /// A failure about what is in the composer, over the composer's top. Two sentences: 7 s.
+    static func above(_ line: CGFloat?, _ text: String) -> RaftToastItem {
+        var item = failure(text, duration: .seconds(7))
+        item.line = line
+        return item
     }
 
     static func == (lhs: RaftToastItem, rhs: RaftToastItem) -> Bool {
@@ -151,7 +161,7 @@ struct RaftToast: View {
                 Text(verbatim: item.text)
                     .raftFont(.grotesk(RaftFont.medium, 14, relativeTo: .subheadline))
                     .foregroundStyle(Color.raftTextPrimary)
-                    .lineLimit(2)
+                    .lineLimit(item.line == nil ? 2 : 6)
                     .fixedSize(horizontal: false, vertical: true)
                 if let subtitle = item.subtitle, !subtitle.isEmpty {
                     Text(verbatim: subtitle)
@@ -179,11 +189,13 @@ struct RaftToast: View {
             }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, item.subtitle == nil ? 0 : 10)
+        .padding(.vertical, isCapsule ? 0 : 10)
         .frame(minHeight: 44)
-        .raftGlass(item.subtitle == nil ? AnyShape(Capsule()) : AnyShape(RoundedRectangle(cornerRadius: 20, style: .continuous)))
+        .raftGlass(isCapsule ? AnyShape(Capsule()) : AnyShape(RoundedRectangle(cornerRadius: 20, style: .continuous)))
         .accessibilityElement(children: .contain)
     }
+
+    private var isCapsule: Bool { item.subtitle == nil && item.line == nil }
 
     private var icon: (name: String, color: Color)? {
         switch item.kind {
@@ -205,9 +217,17 @@ struct RaftToastOverlay: ViewModifier {
 
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The bottom the toasts stand on, in global space.
+    @State private var bottom: CGFloat = 0
 
     func body(content: Content) -> some View {
         content
+            .overlay {
+                Color.clear
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { bottom = $0 }
+            }
             .overlay(alignment: .bottom) {
                 if let toast = model.toast {
                     // Padding 32 a side: at most screen − 64 wide.
@@ -217,7 +237,7 @@ struct RaftToastOverlay: ViewModifier {
                             model.toastTop = toast.keepsListClear && model.toast?.id == toast.id ? top : nil
                         }
                         .padding(.horizontal, 32)
-                        .padding(.bottom, 110)
+                        .padding(.bottom, toast.line.map { max(110, bottom - $0 + 10) } ?? 110)
                         .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 12)))
                         .id(toast.id)
                 }
