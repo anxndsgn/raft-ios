@@ -187,6 +187,44 @@ struct ChannelListStoreTests {
         #expect(store.row(id: "c1")?.unreadCount == 1)
     }
 
+    /// The summary after a read elsewhere fails, then is older than the read, then has it.
+    @Test func anUnsettledReadElsewhereIsAskedForUntilTheSummaryHasIt() async {
+        let core = TestCore(session: sampleSession())
+        core.server.on("GET channels", .json(200, channelsJSON))
+        core.server.on("GET channels/dm", .json(200, dmsJSON))
+        let old = #"{"channels":{"c1":{"unreadCount":2,"hasMention":false,"readState":{"readStateVersion":3,"maxReadSeq":"10"}}},"threadUnread":{}}"#
+        core.server.on("GET channels/unread", replies: [
+            .json(200, old), .json(500, "{}"), .json(200, old),
+            .json(200, #"{"channels":{"c1":{"unreadCount":1,"hasMention":false,"readState":{"readStateVersion":4,"maxReadSeq":"20"}}},"threadUnread":{}}"#),
+        ])
+        let store = listStore(core)
+        store.awaitedReads.delays = [.milliseconds(10), .milliseconds(10), .milliseconds(10)]
+        await store.load()
+        store.applyReadState(readUpdate(#"{"serverId":"srv-1","scopeId":"c1","maxReadSeq":20,"readStateVersion":4}"#))
+        store.unreadRefresh.cancel()
+        await store.refreshUnread()
+        #expect(await eventually { await MainActor.run { store.row(id: "c1")?.unreadCount == 1 } })
+        #expect(store.awaitedReads.isEmpty)
+        #expect(core.server.count("GET channels/unread") == 4)
+    }
+
+    /// The newest seq comes with the summary, before any live message.
+    @Test func aReadPastTheSummarysNewestMessageClearsAtOnce() async {
+        let core = TestCore(session: sampleSession())
+        core.server.on("GET channels", .json(200, channelsJSON))
+        core.server.on("GET channels/dm", .json(200, dmsJSON))
+        core.server.on("GET channels/unread", .json(200, #"{"channels":{"c1":{"unreadCount":2,"hasMention":true,"readState":{"kind":"present","readStateVersion":3,"maxReadSeq":"10","latestActivity":{"messageId":"m","seq":"30"}}}},"threadUnread":{}}"#))
+        let store = listStore(core)
+        await store.load()
+        store.applyReadState(readUpdate(#"{"serverId":"srv-1","scopeId":"c1","maxReadSeq":29,"readStateVersion":4}"#))
+        #expect(store.row(id: "c1")?.unreadCount == 2)
+        store.applyReadState(readUpdate(#"{"serverId":"srv-1","scopeId":"c1","maxReadSeq":30,"readStateVersion":5}"#))
+        #expect(store.row(id: "c1")?.unreadCount == 0)
+        #expect(store.row(id: "c1")?.hasMention == false)
+        #expect(store.awaitedReads.isEmpty)
+        store.unreadRefresh.cancel()
+    }
+
     @Test func aReadPastTheNewestMessageClearsAtOnceWithoutACount() async {
         let core = TestCore(session: sampleSession())
         core.server.on("GET channels", .json(200, channelsJSON))

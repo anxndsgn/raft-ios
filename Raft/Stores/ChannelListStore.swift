@@ -158,8 +158,11 @@ final class ChannelListStore {
     @ObservationIgnored let unreadRefresh = Coalescer(delay: .seconds(2))
     @ObservationIgnored let dmRefresh = Coalescer(delay: .milliseconds(300))
     @ObservationIgnored private var refreshing = false
-    /// The newest message seq that arrived live, by conversation: a read at or past it is whole.
+    /// The newest message seq known (live, or from the unread summary), by conversation: a read at or
+    /// past it is whole.
     @ObservationIgnored private var newestSeqs: [String: Int64] = [:]
+    /// Reads elsewhere without a count that this list cannot settle: asked for three times more.
+    @ObservationIgnored let awaitedReads = AwaitedReads(delays: [.seconds(5), .seconds(15), .seconds(30)])
     @ObservationIgnored private var countingMembers: Set<String> = []
     @ObservationIgnored private var membersInFlight = 0
 
@@ -387,8 +390,17 @@ final class ChannelListStore {
         }
         switch loadedUnread {
         case .success(let summary): applySummary(summary)
-        case .failure: unreadIsStale = true
+        case .failure: noteSummaryFailed()
         }
+    }
+
+    private func noteSummaryFailed() {
+        unreadIsStale = true
+        noteAnswer { _, _ in false }
+    }
+
+    private func noteAnswer(_ isCurrent: (String, Int64) -> Bool) {
+        awaitedReads.answered(ask: { [weak self] in await self?.refreshUnread() }, isCurrent: isCurrent)
     }
 
     /// `load()` unless one is running (pull to refresh, reconnect).
@@ -403,7 +415,7 @@ final class ChannelListStore {
         do {
             applySummary(try await api.unreadSummary())
         } catch {
-            unreadIsStale = true
+            noteSummaryFailed()
         }
     }
 
@@ -434,6 +446,7 @@ final class ChannelListStore {
     private func applySummary(_ summary: UnreadSummary) {
         var next: [String: ScopeUnread] = [:]
         for (scopeId, entry) in summary.channels {
+            if let seq = entry.readState?["latestActivity"]?["seq"]?.int64Value { noteNewest(scopeId, seq) }
             if let held = unread[scopeId], let heldVersion = held.readStateVersion,
                let version = entry.readState?["readStateVersion"]?.int64Value, version < heldVersion {
                 // Computed before a read this list already knows about.
@@ -453,6 +466,15 @@ final class ChannelListStore {
         unread = next
         threadUnread = summary.threadUnread
         unreadIsStale = summary.stale
+        noteAnswer { scopeId, version in
+            // Scopes left out are read.
+            guard let entry = summary.channels[scopeId] else { return true }
+            return (entry.readState?["readStateVersion"]?.int64Value ?? 0) >= version
+        }
+    }
+
+    private func noteNewest(_ channelId: String, _ seq: Int64) {
+        newestSeqs[channelId] = max(newestSeqs[channelId] ?? 0, seq)
     }
 
     private func seedReadVersions() {
@@ -498,7 +520,7 @@ final class ChannelListStore {
             scheduleUnreadRefresh()
             return
         }
-        if let seq = message.seq { newestSeqs[channelId] = max(newestSeqs[channelId] ?? 0, seq) }
+        if let seq = message.seq { noteNewest(channelId, seq) }
         let mine = message.senderType == "user" && message.senderId == currentUserId
         if let index = channels.firstIndex(where: { $0.id == channelId }) {
             if let createdAt = message.createdAt { channels[index].lastMessageAt = createdAt }
@@ -544,7 +566,11 @@ final class ChannelListStore {
             // Read elsewhere up to somewhere, with no count: it may have stopped part way, so the
             // count stays until the server's answer (below) instead of reading as zero.
             scope.markedUnread = false
+            if known, scope.unreadCount > 0 || scope.hasMention {
+                awaitedReads.expect(update.scopeId, version: update.readStateVersion)
+            }
         }
+        if update.unreadCount != nil || (scope.unreadCount == 0 && !scope.hasMention) { awaitedReads.settle(update.scopeId) }
         unread[update.scopeId] = scope
         if !known || update.unreadCount == nil || scope.hasMention {
             // A thread scope (counted per parent), a count the event did not carry, or a mention
