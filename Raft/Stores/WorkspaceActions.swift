@@ -19,11 +19,13 @@ extension Workspace {
         guard !preferences.readOnly else { throw StoreError.readOnly }
         let api = self.api
         var waiting = channelIds.makeIterator()
+        var newest: [String: Int64] = [:]
         var failedIds: [String] = []
         var firstError: (any Error)?
         await withTaskGroup(of: (String, (any Error)?).self) { group in
             for _ in 0..<Self.markReadsInFlight {
                 guard let id = waiting.next() else { break }
+                newest[id] = channelList.newestSeq(id)
                 group.addTask { (id, await Self.readAll(id, api: api)) }
             }
             while let (id, error) = await group.next() {
@@ -31,9 +33,10 @@ extension Workspace {
                     failedIds.append(id)
                     firstError = firstError ?? error
                 } else {
-                    channelList.noteLocallyReadAll(channelId: id)
+                    channelList.noteLocallyReadAll(channelId: id, newest: newest[id])
                 }
                 if let next = waiting.next() {
+                    newest[next] = channelList.newestSeq(next)
                     group.addTask { (next, await Self.readAll(next, api: api)) }
                 }
             }
@@ -87,10 +90,11 @@ extension Workspace {
         guard let scope = item.scopeChannelId else { return }
         var undo: ActivityStore.Undo?
         applying { undo = activity.markLocally(item, read: read) }
+        let newest = channelList.newestSeq(scope)
         do {
             if read {
                 try await api.markChannelReadAll(channelId: scope)
-                channelList.noteLocallyReadAll(channelId: scope)
+                channelList.noteLocallyReadAll(channelId: scope, newest: newest)
             } else {
                 try await api.markChannelUnread(channelId: scope)
             }
@@ -190,7 +194,7 @@ extension Workspace {
         guard !preferences.readOnly else { throw StoreError.readOnly }
         let before = channelList.unreadSnapshot(channelId)
         if read {
-            channelList.noteLocallyReadAll(channelId: channelId)
+            channelList.noteLocallyReadAll(channelId: channelId, newest: channelList.newestSeq(channelId))
         } else {
             channelList.noteLocallyMarkedUnread(channelId: channelId)
         }

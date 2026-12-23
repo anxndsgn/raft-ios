@@ -225,6 +225,30 @@ struct ChannelListStoreTests {
         store.unreadRefresh.cancel()
     }
 
+    /// The write for seq 30 lands after message 31 came in: 31 stays unread.
+    @Test func aLateReadDoesNotClearANewerMessage() async {
+        let core = TestCore(session: sampleSession())
+        core.server.on("GET channels", .json(200, channelsJSON))
+        core.server.on("GET channels/dm", .json(200, dmsJSON))
+        core.server.on("GET channels/unread", .json(200, #"{"channels":{},"threadUnread":{}}"#))
+        let store = listStore(core)
+        await store.load()
+        store.noteMessage(makeMessage(messageJSON(id: "m1", seq: 30, channelId: "c1")), viewing: false)
+        let asked = store.newestSeq("c1")
+        store.noteMessage(makeMessage(messageJSON(id: "m2", seq: 31, channelId: "c1")), viewing: false)
+        store.noteLocallyRead(channelId: "c1", seq: 30)
+        #expect(store.row(id: "c1")?.unreadCount == 2)
+        #expect(store.unreadRefresh.isPending)
+        store.noteLocallyReadAll(channelId: "c1", newest: asked)
+        #expect(store.row(id: "c1")?.unreadCount == 2)
+        store.noteLocallyRead(channelId: "c1", seq: 31)
+        #expect(store.row(id: "c1")?.unreadCount == 0)
+        store.noteMessage(makeMessage(messageJSON(id: "m3", seq: 32, channelId: "c1")), viewing: false)
+        store.noteLocallyReadAll(channelId: "c1", newest: store.newestSeq("c1"))
+        #expect(store.row(id: "c1")?.unreadCount == 0)
+        store.unreadRefresh.cancel()
+    }
+
     @Test func aReadPastTheNewestMessageClearsAtOnceWithoutACount() async {
         let core = TestCore(session: sampleSession())
         core.server.on("GET channels", .json(200, channelsJSON))

@@ -579,18 +579,31 @@ final class ChannelListStore {
         }
     }
 
-    /// The conversation was read here (after `POST channels/{id}/read`).
+    /// The newest message seq known in the conversation (nil: none seen yet).
+    func newestSeq(_ channelId: String) -> Int64? { newestSeqs[channelId] }
+
+    /// The conversation was read here up to `seq` (after `POST channels/{id}/read`). A message that
+    /// came in while the write was on its way is not covered: the count stays for the server's.
     func noteLocallyRead(channelId: String, seq: Int64) {
         var scope = unread[channelId] ?? ScopeUnread()
-        scope.unreadCount = 0
-        scope.hasMention = false
+        if let newest = newestSeqs[channelId], newest > seq {
+            scheduleUnreadRefresh()
+        } else {
+            scope.unreadCount = 0
+            scope.hasMention = false
+        }
         scope.markedUnread = false
         scope.maxReadSeq = max(scope.maxReadSeq ?? 0, seq)
         unread[channelId] = scope
     }
 
-    /// The conversation was read entirely here (after `POST channels/{id}/read-all`).
-    func noteLocallyReadAll(channelId: String) {
+    /// The conversation was read entirely here (`POST channels/{id}/read-all`). `newest`: its
+    /// `newestSeq` when that was asked; a message after it keeps the count for the server's.
+    func noteLocallyReadAll(channelId: String, newest: Int64?) {
+        if let current = newestSeqs[channelId], current > (newest ?? 0) {
+            scheduleUnreadRefresh()
+            return
+        }
         var scope = unread[channelId] ?? ScopeUnread()
         scope.unreadCount = 0
         scope.hasMention = false
