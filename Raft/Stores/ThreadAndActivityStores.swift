@@ -22,6 +22,11 @@ final class ThreadStore {
     private(set) var threadChannelId: String?
     /// Nil until the thread exists.
     private(set) var replies: ConversationStore?
+    /// The thread's page is in front (`ThreadView`). The replies follow it, also when the thread is
+    /// created later, by a first reply whose files took a while.
+    @ObservationIgnored var isOnScreen = false {
+        didSet { replies?.isVisible = isOnScreen }
+    }
     private(set) var replyCount: Int?
     private(set) var isCreatingThread = false
     /// Replies sent before the thread exists, shown at once while it is created.
@@ -131,7 +136,7 @@ final class ThreadStore {
     }
 
     func stop() async {
-        replies?.isVisible = false
+        isOnScreen = false
         if let joinedChannelId, let joiner {
             await joiner.leaveChannel(joinedChannelId)
         }
@@ -334,6 +339,7 @@ final class ThreadStore {
     func debugSeed(parent: Message, replies: ConversationStore?, following: Bool? = true) {
         self.parent = parent
         self.replies = replies
+        if isOnScreen { replies?.isVisible = true }
         isFollowing = following
         replyCount = replies?.messages.count
         threadChannelId = replies?.channelId
@@ -346,6 +352,7 @@ final class ThreadStore {
         if let replies, replies.channelId == threadChannelId { return replies }
         guard let store = makeReplies(threadChannelId, parentMessageId) else { return nil }
         replies = store
+        if isOnScreen { store.isVisible = true }
         return store
     }
 

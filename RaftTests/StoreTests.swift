@@ -669,6 +669,31 @@ struct ThreadAndActivityStoreTests {
         #expect(store.errorMessage == StoreError.readOnly.errorDescription)
     }
 
+    /// The first reply creates the thread after the page was left (a long upload), or while it is open.
+    @Test(arguments: [false, true])
+    func aThreadCreatedByAFirstReplyIsVisibleOnlyWhileItsPageIs(staysOpen: Bool) async {
+        let core = TestCore(session: sampleSession())
+        core.server.on("GET channels/c1/threads", .json(200, "{}"))
+        core.server.on("POST channels/c1/threads", .json(201, #"{"threadChannelId":"t1","parentMessageId":"p1","created":true}"#))
+        core.server.on("GET messages/channel/t1", .json(200, pageJSON([])))
+        core.server.on("POST channels/t1/read", .json(200, "{}"))
+        core.server.on("POST v2/messages") { request, _ in
+            let randomId = request.json?["randomId"]?.stringValue ?? ""
+            return .json(201, #"{"message":\#(messageJSON(id: "r1", seq: 1, channelId: "t1", senderId: "u-1", content: "hi", randomId: randomId))}"#)
+        }
+        let workspace = Workspace(serverId: "srv-1", currentUserId: "u-1", api: core.api, preferences: .inMemory(readOnly: false), realtime: FakeRealtime())
+        let store = workspace.thread(for: ThreadRef(parentChannelId: "c1", parentMessageId: "p1", title: "general", parent: makeMessage(messageJSON(id: "p1", seq: 1))))
+        store.isOnScreen = true
+        await store.start()
+        let randomId = store.enqueueReply("hi") ?? ""
+        if !staysOpen { store.isOnScreen = false }
+        await store.deliverReply(randomId, attachmentIds: [])
+        #expect(store.replies?.messages.map(\.id) == ["r1"])
+        #expect(store.replies?.isVisible == staysOpen)
+        store.isOnScreen = false
+        #expect(store.replies?.isVisible == false)
+    }
+
     @Test func firstReplyShowsAtOnceThenCreatesTheThreadAndBecomesTheServerCopy() async {
         let core = TestCore(session: sampleSession())
         core.server.on("GET channels/c1/threads", .json(200, "{}"))

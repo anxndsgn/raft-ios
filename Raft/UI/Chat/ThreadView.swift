@@ -556,7 +556,8 @@ struct ThreadView: View {
         .sensoryFeedback(.error, trigger: joinFlow.errorTick)
         .task {
             await store.start()
-            replies?.isVisible = scenePhase == .active
+            // The page before this one (same thread) can have gone after this one came.
+            if !Task.isCancelled { store.isOnScreen = scenePhase == .active }
             if usesLVK {
                 lvkOpen()
             } else {
@@ -576,7 +577,7 @@ struct ThreadView: View {
         .resolvesAvatars(workspace.directory, avatarNeeds)
         .subscribesAgentActivity(workspace, watchedAgentIds)
         .onAppear {
-            replies?.isVisible = scenePhase == .active
+            store.isOnScreen = scenePhase == .active
             keyboard.follows = holdsBottom && !landing
             KeyboardMotion.shared.listen(keyboard.listener) { move in
                 if usesLVK {
@@ -592,7 +593,7 @@ struct ThreadView: View {
             if let scrollView = keyboard.scrollView, !keyboard.follower.isAttached { keyboard.follower.attach(scrollView) }
         }
         .onDisappear {
-            replies?.isVisible = false
+            store.isOnScreen = false
             KeyboardMotion.shared.stopListening(keyboard.listener)
             keyboard.follower.detach()
             workspace.pruneEmptyComposer(forKey: draftKey)
@@ -610,7 +611,7 @@ struct ThreadView: View {
             }
             if focused { holdWhileWriting() } else { keyboard.awaitsRise = false }
         }
-        .onChange(of: scenePhase) { _, phase in replies?.isVisible = phase == .active }
+        .onChange(of: scenePhase) { _, phase in store.isOnScreen = phase == .active }
         .onChange(of: store.errorMessage) { _, message in
             guard let message else { return }
             model.showToast(message)
@@ -1052,7 +1053,6 @@ struct ThreadView: View {
                     lvk.nextUpdate = .end(animated: false)
                 }
                 await store.deliverReply(randomId, uploads: draft)
-                replies?.isVisible = scenePhase == .active
             }
             return
         }
@@ -1075,7 +1075,6 @@ struct ThreadView: View {
         Task {
             await revealLatest()
             await store.deliverReply(randomId, uploads: draft)
-            replies?.isVisible = scenePhase == .active
             await revealLatest()
         }
     }
