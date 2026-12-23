@@ -9,7 +9,9 @@ import Foundation
 enum QuestionCardFixtures {
     static let prefix = "qcard-fx-"
 
-    static var enabled: Bool { ProcessInfo.processInfo.environment["RAFT_QCARD_FIXTURES"] == "1" }
+    static var enabled: Bool {
+        ProcessInfo.processInfo.environment["RAFT_QCARD_FIXTURES"] == "1" || PreviewGallery.screen == Batch1PreviewGallery.question
+    }
 
     static func isFixture(_ messageId: String) -> Bool { messageId.hasPrefix(prefix) }
 

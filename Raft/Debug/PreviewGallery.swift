@@ -4,8 +4,8 @@ import SwiftUI
 /// Screens with prepared data for design review: launch with `RAFT_PREVIEW=<screen>`
 /// (`01`, `02`, `03`, `04`, `05`, `05b`, `06`, `06d`, `06e`, `07`, `08`, `09`, `10`, `11`, `12b`, `12c`,
 /// `13`, `14`, `15`, `16`, `17`, `18`, `19`, `20`, `28`, `28b`, `28c`, `29`, `29b`, `29c`, `29d`,
-/// `29e`, `30`, `30b`, `30c`, `31a`, `31`, `31c`, `31d`, `saved`). Nothing reaches a server: every
-/// request fails offline.
+/// `29e`, `30`, `30b`, `30c`, `31a`, `31`, `31c`, `31d`, `saved`, `batch1-…`). Nothing reaches a server: every
+/// request fails offline (`batch1-…`: answered on this device, see `Batch1PreviewGallery`).
 /// `06d` / `06e` are Home (its New message and Search entries); `28*` open New message over it.
 /// `12b` lifts Ruby's message into the long-press menu; `31`, `31c` and `31d` open the image
 /// viewer out of 31a's first image (images are drawn locally, see `Fixtures.scenes`).
@@ -13,10 +13,10 @@ import SwiftUI
 enum PreviewGallery {
     /// The screen being shown, for the few views that open a state on their own (alerts, drafts).
     static private(set) var screen: String?
-    fileprivate static var drafts: [String: ComposerModel] = [:]
+    static var drafts: [String: ComposerModel] = [:]
     /// "wh-sheet" / "wh-empty": the channel opens its "working here" list once, on appear.
     static var opensWorkingHere = false
-    fileprivate static var searchStore: MessageSearchStore?
+    static var searchStore: MessageSearchStore?
 
     /// A prepared composer for the conversation, handed out once.
     static func takeDraft(for channelId: String) -> ComposerModel? {
@@ -39,7 +39,7 @@ enum PreviewGallery {
             secure: InMemorySecureStore(),
             urlSession: URLSession(configuration: configuration)
         )
-        let model = AppModel(core: core, preferences: .inMemory(readOnly: true), isPreview: true)
+        let model = AppModel(core: core, preferences: .inMemory(readOnly: !Batch1PreviewGallery.handles(screen)), isPreview: true)
         UserDefaults.standard.set(ActivityStore.Filter.all.rawValue, forKey: "raft.activity.filter")
         Fixtures(model: model).install(screen)
         return model
@@ -101,7 +101,8 @@ private struct Fixtures {
 
     private func signedIn(_ screen: String) {
         model.session.debugSet(phase: .signedIn, session: session(servers: Self.servers, selected: "s-design"))
-        let workspace = Workspace(serverId: "s-design", currentUserId: Self.me.id, api: model.core.api, preferences: model.preferences, realtime: nil)
+        let api = Batch1PreviewGallery.api(for: screen) ?? model.core.api
+        let workspace = Workspace(serverId: "s-design", currentUserId: Self.me.id, api: api, preferences: model.preferences, realtime: nil)
         model.installPreview(workspace: workspace)
         workspace.directory.debugSeed(agents: Self.agents, members: decode([ServerMember].self, Self.members))
         if screen.hasPrefix("adv-") {
@@ -225,6 +226,8 @@ private struct Fixtures {
             )
             model.tab = .computers
             model.computersPath = [.computer(machine.id)]
+        case _ where Batch1PreviewGallery.handles(screen):
+            Batch1PreviewGallery.install(screen, model: model, workspace: workspace)
         case _ where screen.hasPrefix("acard"):
             ActionCardPreviewGallery.install(screen, model: model, workspace: workspace)
         case _ where TaskPreviewGalleryWP4.screens.contains(screen):
