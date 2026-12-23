@@ -4,7 +4,7 @@ import SwiftUI
 /// Screens with prepared data for design review: launch with `RAFT_PREVIEW=<screen>`
 /// (`01`, `02`, `03`, `04`, `05`, `05b`, `06`, `06d`, `06e`, `07`, `08`, `09`, `10`, `11`, `12b`, `12c`,
 /// `13`, `14`, `15`, `16`, `17`, `18`, `19`, `20`, `28`, `28b`, `28c`, `29`, `29b`, `29c`, `29d`,
-/// `29e`, `30`, `30b`, `30c`, `31a`, `31`, `31c`, `31d`, `saved`, `batch1-…`). Nothing reaches a server: every
+/// `29e`, `30`, `30b`, `30c`, `31a`, `31`, `31c`, `31d`, `saved`, `batch1-…`, `md…`: `Batch2RenderPreview`). Nothing reaches a server: every
 /// request fails offline (`batch1-…`: answered on this device, see `Batch1PreviewGallery`).
 /// `06d` / `06e` are Home (its New message and Search entries); `28*` open New message over it.
 /// `12b` lifts Ruby's message into the long-press menu; `31`, `31c` and `31d` open the image
@@ -226,6 +226,8 @@ private struct Fixtures {
             )
             model.tab = .computers
             model.computersPath = [.computer(machine.id)]
+        case _ where Batch2RenderPreview.handles(screen):
+            Batch2RenderPreview.install(screen, model: model, workspace: workspace)
         case _ where Batch1PreviewGallery.handles(screen):
             Batch1PreviewGallery.install(screen, model: model, workspace: workspace)
         case _ where screen.hasPrefix("acard"):
