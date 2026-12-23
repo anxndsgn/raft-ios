@@ -129,7 +129,10 @@ final class ConversationStore {
     /// The conversation is on screen: live messages do not count as unread and are read.
     var isVisible = false {
         didSet {
-            if isVisible && !oldValue { scheduleMarkRead() }
+            if isVisible && !oldValue {
+                markReadFailures = 0
+                scheduleMarkRead()
+            }
         }
     }
 
@@ -168,6 +171,11 @@ final class ConversationStore {
     @ObservationIgnored private var updateThrottle = UpdateThrottle()
     @ObservationIgnored private var deferredUpdates: [String: Message] = [:]
     @ObservationIgnored private var markingRead = false
+    /// Waits before a read receipt that failed is sent again; then it waits for the next message or
+    /// visit.
+    @ObservationIgnored var markReadRetryDelays: [Duration] = [.seconds(5), .seconds(20), .seconds(60)]
+    @ObservationIgnored private var markReadFailures = 0
+    @ObservationIgnored private var markReadRetry: Task<Void, Never>?
 
     private struct TypingEntry {
         var agentId: String
@@ -776,13 +784,30 @@ final class ConversationStore {
         guard isVisible, !isPreview, !preferences.readOnly, !isDetached, !markingRead else { return }
         guard let newest = newestSeq, newest > (lastReadSeq ?? 0) else { return }
         markingRead = true
-        defer { markingRead = false }
+        markReadRetry?.cancel()
         do {
             try await api.markRead(channelId: channelId, seq: newest)
+            markingRead = false
+            markReadFailures = 0
             lastReadSeq = newest
             onRead?(channelId, newest)
+            // A message that came in meanwhile (the write can wait a while when the server is busy)
+            // found this one running and was not read.
+            if let latest = newestSeq, latest > newest { scheduleMarkRead() }
         } catch {
-            // Read state is retried with the next message or visit.
+            markingRead = false
+            retryMarkReadLater()
+        }
+    }
+
+    private func retryMarkReadLater() {
+        guard markReadFailures < markReadRetryDelays.count else { return }
+        let delay = markReadRetryDelays[markReadFailures]
+        markReadFailures += 1
+        markReadRetry = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            self?.scheduleMarkRead()
         }
     }
 

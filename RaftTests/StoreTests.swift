@@ -503,6 +503,40 @@ struct ConversationStoreTests {
         store.markReadCoalescer.cancel()
     }
 
+    /// A message that comes in while the receipt is on its way gets its own.
+    @Test func aMessageDuringAReadReceiptIsReadAfterIt() async {
+        let core = TestCore(session: sampleSession())
+        core.server.on("GET messages/channel/c1", .json(200, pageJSON([messageJSON(id: "m1", seq: 5)])))
+        core.server.on("POST channels/c1/read", .json(200, "{}"))
+        let store = conversationStore(core)
+        store.markReadCoalescer.delay = .zero
+        await store.start()
+        core.server.latency = 0.1
+        store.isVisible = true
+        #expect(await eventually { core.server.count("POST channels/c1/read") == 1 })
+        store.receive(makeMessage(messageJSON(id: "m2", seq: 6)))
+        #expect(await eventually { await MainActor.run { store.lastReadSeq == 6 } })
+        #expect(core.server.requests("POST channels/c1/read").map { $0.json?["seq"]?.int64Value } == [5, 6])
+    }
+
+    @Test func aFailedReadReceiptIsSentAgainABoundedNumberOfTimes() async {
+        let core = TestCore(session: sampleSession())
+        core.server.on("GET messages/channel/c1", .json(200, pageJSON([messageJSON(id: "m1", seq: 5)])))
+        core.server.on("POST channels/c1/read", replies: [.json(500, "{}"), .json(200, "{}"), .json(500, "{}")])
+        let store = conversationStore(core)
+        store.markReadCoalescer.delay = .zero
+        store.markReadRetryDelays = [.milliseconds(10), .milliseconds(10)]
+        await store.start()
+        store.isVisible = true
+        #expect(await eventually { await MainActor.run { store.lastReadSeq == 5 } })
+        #expect(core.server.count("POST channels/c1/read") == 2)
+        store.receive(makeMessage(messageJSON(id: "m2", seq: 6)))
+        #expect(await eventually { core.server.count("POST channels/c1/read") == 5 })
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(core.server.count("POST channels/c1/read") == 5)
+        #expect(store.lastReadSeq == 5)
+    }
+
     @Test func agentTypingLinesStartEndAndClearOnMessage() async {
         let core = TestCore(session: sampleSession())
         core.server.on("GET messages/channel/c1", .json(200, pageJSON([])))
