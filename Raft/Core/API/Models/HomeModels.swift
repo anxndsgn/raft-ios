@@ -209,7 +209,7 @@ extension RaftAPI {
     /// Answers `{ ok, unreadCount, maxReadSeq, readStateVersion, markedUnread, outcome }`.
     @discardableResult
     func markChannelUnread(channelId: String) async throws -> MarkUnreadResult {
-        let response = try await client.send(.json("POST", "channels/\(Self.segment(channelId))/unread", body: [String: String]()))
+        let response = try await client.send(.json("POST", "channels/\(Self.segment(channelId))/unread", body: [String: String]()).resendingWhenBusy)
         return (try? RaftJSON.decoder.decode(MarkUnreadResult.self, from: response.data)) ?? MarkUnreadResult()
     }
 
@@ -241,12 +241,12 @@ extension RaftAPI {
 
     /// `POST channels/{id}/read-all`: the conversation (and its threads) read for this person.
     func markChannelReadAll(channelId: String) async throws {
-        try await client.send(.json("POST", "channels/\(Self.segment(channelId))/read-all", body: [String: String]()))
+        try await client.send(.json("POST", "channels/\(Self.segment(channelId))/read-all", body: [String: String]()).resendingWhenBusy)
     }
 
     /// `POST channels/inbox/read-all`: every Activity row read.
     func markInboxReadAll() async throws {
-        try await client.send(.json("POST", "channels/inbox/read-all", body: [String: String]()))
+        try await client.send(.json("POST", "channels/inbox/read-all", body: [String: String]()).resendingWhenBusy)
     }
 
     /// `POST channels/threads/follow|unfollow { parentMessageId }`.

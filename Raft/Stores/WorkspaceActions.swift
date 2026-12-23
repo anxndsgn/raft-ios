@@ -1,23 +1,59 @@
 import Foundation
 
+/// "Mark all read" left some conversations unread; the others are read.
+struct MarkReadIncomplete: Error {
+    var failedIds: [String]
+    /// Why the first one failed.
+    var underlying: any Error
+}
+
 /// Writes the screens ask for. Each one is refused while `AppPreferences.readOnly` is on.
 extension Workspace {
-    /// Mark as read (Home long-press, Unread "Mark all read") in parallel.
+    /// Read writes in flight at once: the server's own cap per person.
+    static let markReadsInFlight = 4
+
+    /// Mark as read (Home long-press, Unread "Mark all read"), `markReadsInFlight` at a time. One
+    /// that fails does not stop the others: each conversation reads as read only once its own
+    /// write landed, and `MarkReadIncomplete` names the rest.
     func markRead(channelIds: [String]) async throws {
         guard !preferences.readOnly else { throw StoreError.readOnly }
         let api = self.api
-        try await withThrowingTaskGroup(of: String.self) { group in
-            for id in channelIds {
-                group.addTask {
-                    try await api.markChannelReadAll(channelId: id)
-                    return id
-                }
+        var waiting = channelIds.makeIterator()
+        var failedIds: [String] = []
+        var firstError: (any Error)?
+        await withTaskGroup(of: (String, (any Error)?).self) { group in
+            for _ in 0..<Self.markReadsInFlight {
+                guard let id = waiting.next() else { break }
+                group.addTask { (id, await Self.readAll(id, api: api)) }
             }
-            for try await id in group {
-                channelList.noteLocallyReadAll(channelId: id)
+            while let (id, error) = await group.next() {
+                if let error {
+                    failedIds.append(id)
+                    firstError = firstError ?? error
+                } else {
+                    channelList.noteLocallyReadAll(channelId: id)
+                }
+                if let next = waiting.next() {
+                    group.addTask { (next, await Self.readAll(next, api: api)) }
+                }
             }
         }
         activity.scheduleRefresh()
+        if let firstError {
+            // The counts shown for the ones that failed come from the server again.
+            channelList.scheduleUnreadRefresh()
+            throw MarkReadIncomplete(failedIds: failedIds, underlying: firstError)
+        }
+    }
+
+    /// `read-all` of one conversation; the error when it failed.
+    private nonisolated static func readAll(_ channelId: String, api: RaftAPI) async -> (any Error)? {
+        do {
+            try await api.markChannelReadAll(channelId: channelId)
+            return nil
+        } catch {
+            return error
+        }
     }
 
     /// Activity's "Mark all read": every row reads as read at once; put back if the write fails.

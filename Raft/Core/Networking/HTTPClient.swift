@@ -24,6 +24,16 @@ struct APIRequest: Sendable {
     /// Sends this bearer instead of the session's and skips the refresh: the calls a sign-in makes
     /// before its tokens become the session.
     var bearerOverride: String?
+    /// A read-state write: safe to send twice, and the server refuses some when a person has too
+    /// many in flight (429 `read_mutation_busy`, `Retry-After`). It waits and sends again.
+    var resendsWhenBusy = false
+
+    /// This request, sent again while the server is busy.
+    var resendingWhenBusy: APIRequest {
+        var copy = self
+        copy.resendsWhenBusy = true
+        return copy
+    }
 
     static func get(_ path: String, query: [URLQueryItem] = [], serverScope: ServerScope = .selected) -> APIRequest {
         APIRequest(method: "GET", path: path, query: query, serverScope: serverScope)
@@ -152,6 +162,8 @@ struct RaftHTTPClient: Sendable {
     /// Wait used for a 503 `rw_overloaded` without `Retry-After`, and its cap (inventory §1).
     var overloadDefaultDelay: Double = 2
     var overloadMaxDelay: Double = 10
+    /// Resends of one `resendsWhenBusy` request before its refusal is the answer.
+    var busyMaxResends = 5
     /// Injected so tests do not sleep.
     var sleep: @Sendable (Double) async throws -> Void = { seconds in
         try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
@@ -215,6 +227,17 @@ struct RaftHTTPClient: Sendable {
 
     private func performWithOverloadRetry(_ request: APIRequest, token: String?, serverId: String?) async throws -> HTTPResponse {
         let first = try await transport.perform(request, accessToken: token, serverId: serverId)
+        if request.resendsWhenBusy {
+            var response = first
+            var resends = 0
+            while resends < busyMaxResends, response.status == 429 || response.status == 503 {
+                // The server's wait, else 1, 2, 4, 8, 10 s.
+                try await sleep(min(overloadMaxDelay, max(1, response.retryAfterSeconds() ?? Double(1 << resends))))
+                resends += 1
+                response = try await transport.perform(request, accessToken: token, serverId: serverId)
+            }
+            return response
+        }
         guard first.isReadWarehouseOverloaded else { return first }
         let delay = min(overloadMaxDelay, max(0, first.retryAfterSeconds() ?? overloadDefaultDelay))
         try await sleep(delay)

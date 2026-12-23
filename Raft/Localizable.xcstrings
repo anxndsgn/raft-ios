@@ -4533,6 +4533,23 @@
         }
       }
     },
+    "inbox_mark_all_read_partial" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some conversations couldn’t be marked as read. Try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "部分对话未能标为已读，请重试。"
+          }
+        }
+      }
+    },
     "inbox_state_no_artifacts" : {
       "comment" : "artifacts-copy.md (v1)",
       "extractionState" : "manual",

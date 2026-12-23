@@ -45,7 +45,7 @@ struct RaftAPI: Sendable {
     /// `POST channels/{id}/read { seq }`: read up to `seq`.
     func markRead(channelId: String, seq: Int64) async throws {
         struct Body: Encodable { let seq: Int64 }
-        try await client.send(.json("POST", "channels/\(Self.segment(channelId))/read", body: Body(seq: seq)))
+        try await client.send(.json("POST", "channels/\(Self.segment(channelId))/read", body: Body(seq: seq)).resendingWhenBusy)
     }
 
     /// `POST channels/{id}/join` (no body). The answer is `{ ok }`; anything but `ok: true` is a

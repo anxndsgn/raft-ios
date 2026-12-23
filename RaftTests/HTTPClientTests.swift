@@ -81,6 +81,14 @@ struct HTTPClientTests {
         #expect(core.sleeps.sleeps == [2, 10])
     }
 
+    @Test func aBusyReadWriteIsGivenUpAfterFiveResends() async throws {
+        let core = TestCore(session: sampleSession())
+        core.server.on("POST channels/c1/read-all", .json(429, #"{"code":"read_mutation_busy"}"#))
+        await #expect(throws: APIError.self) { try await core.api.markChannelReadAll(channelId: "c1") }
+        #expect(core.server.count("POST channels/c1/read-all") == 6)
+        #expect(core.sleeps.sleeps == [1, 2, 4, 8, 10])
+    }
+
     @Test func secondOverloadAndOther503AreErrors() async throws {
         let core = TestCore(session: sampleSession())
         core.server.on("GET channels", .json(503, #"{"code":"rw_overloaded"}"#))

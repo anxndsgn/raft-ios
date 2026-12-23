@@ -869,6 +869,49 @@ struct ActivityReadStateTests {
         #expect(store.items.map(\.id) == ["channel:c1", "channel:c2"])
     }
 
+    /// One refused write: the rest still go out, and only the refused one stays unread.
+    @Test func markAllReadKeepsGoingPastAFailureAndSaysWhichFailed() async throws {
+        let core = TestCore(session: sampleSession())
+        let workspace = makeWorkspace(core)
+        core.server.on("GET channels", .json(200, channelsJSON))
+        core.server.on("GET channels/unread", .json(200, unreadJSON))
+        await workspace.channelList.load()
+        #expect(workspace.channelList.row(id: "d1")?.unreadCount ?? 0 > 0)
+        core.server.on("POST channels/c1/read-all", .json(500, #"{"error":"boom"}"#))
+        core.server.on("POST channels/d1/read-all", .json(200, "{}"))
+        core.server.on("POST channels/c2/read-all", .json(200, "{}"))
+        do {
+            try await workspace.markRead(channelIds: ["c1", "d1", "c2"])
+            Issue.record("expected MarkReadIncomplete")
+        } catch let error as MarkReadIncomplete {
+            #expect(error.failedIds == ["c1"])
+        }
+        #expect(workspace.channelList.row(id: "d1")?.unreadCount == 0)
+        #expect(workspace.channelList.row(id: "c1")?.priority != .quiet)
+        workspace.channelList.unreadRefresh.cancel()
+    }
+
+    @Test func markAllReadSendsFourAtATimeAndWaitsWhenBusy() async throws {
+        let core = TestCore(session: sampleSession())
+        let workspace = makeWorkspace(core)
+        core.server.latency = 0.05
+        let ids = (0..<9).map { "x\($0)" }
+        for id in ids { core.server.on("POST channels/\(id)/read-all", .json(200, "{}")) }
+        core.server.on("POST channels/x0/read-all", replies: [
+            .json(429, #"{"code":"read_mutation_busy"}"#, headers: ["Retry-After": "2"]),
+            .json(429, #"{"code":"read_mutation_busy"}"#),
+            .json(200, "{}"),
+        ])
+        async let writing: Void = workspace.markRead(channelIds: ids)
+        #expect(await eventually { !core.server.requests.isEmpty })
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(core.server.requests.count(where: { $0.path.hasSuffix("/read-all") }) <= Workspace.markReadsInFlight)
+        try await writing
+        #expect(core.server.count("POST channels/x0/read-all") == 3)
+        #expect(core.sleeps.sleeps == [2, 2])
+        for id in ids.dropFirst() { #expect(core.server.count("POST channels/\(id)/read-all") == 1) }
+    }
+
     @Test func markAllReadClearsEveryRowAndRollsBack() async throws {
         let core = TestCore(session: sampleSession())
         let workspace = makeWorkspace(core)

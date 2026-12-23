@@ -615,6 +615,10 @@ struct HomeView: View {
     private func markRead(_ ids: [String]) async {
         do {
             try await workspace.markRead(channelIds: ids)
+        } catch let error as MarkReadIncomplete {
+            model.showToast(ids.count > 1
+                ? L10n.t("inbox_mark_all_read_partial", "Some conversations couldn’t be marked as read. Try again.")
+                : ErrorText.describe(error.underlying))
         } catch {
             model.showToast(ErrorText.describe(error))
         }
