@@ -502,6 +502,8 @@ final class ChannelListStore {
 
     #if DEBUG
     /// Preview gallery: a list state without a server round trip.
+    func debugSetUnread(_ id: String, _ value: ScopeUnread) { unread[id] = value }
+
     func debugSeed(phase: Phase, channels: [Channel] = [], directMessages: [DirectMessageChannel] = [], unread: [String: ScopeUnread] = [:], threadUnread: [String: UnreadSummary.ThreadUnread] = [:]) {
         self.phase = phase
         self.channels = channels
