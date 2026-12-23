@@ -399,6 +399,8 @@ final class ActivityStore {
     @ObservationIgnored var pageSize = 30
     @ObservationIgnored let refreshCoalescer = Coalescer(delay: .seconds(3))
     @ObservationIgnored private var loadGeneration = 0
+    /// Reads elsewhere without a count that this list cannot settle: re-read twice more, later.
+    @ObservationIgnored let awaitedReads = AwaitedReads(delays: [.seconds(10), .seconds(30)])
     @ObservationIgnored var now: () -> Date = { Date() }
 
     /// A row read (or made unread) here, by row id: how it was set and the row's latest activity
@@ -452,6 +454,11 @@ final class ActivityStore {
             totalUnreadCount = page.totalUnreadCount
             phase = .loaded
             errorMessage = nil
+            // A row that is not in the page has nothing left to correct.
+            noteAnswer { scopeId, version in
+                guard let row = page.items.first(where: { $0.scopeChannelId == scopeId }) else { return true }
+                return (row.readStateVersion ?? 0) >= version
+            }
         } catch {
             guard generation == loadGeneration else { return }
             if rawItems.isEmpty {
@@ -459,7 +466,12 @@ final class ActivityStore {
             } else {
                 errorMessage = ErrorText.describe(error)
             }
+            noteAnswer { _, _ in false }
         }
+    }
+
+    private func noteAnswer(_ isCurrent: (String, Int64) -> Bool) {
+        awaitedReads.answered(ask: { [weak self] in await self?.load() }, isCurrent: isCurrent)
     }
 
     func loadMore() async {
@@ -600,17 +612,51 @@ final class ActivityStore {
         scheduleRefresh()
     }
 
-    /// `read_state:updated`: rows about that scope take the new count. Without one (it may have been
-    /// read only part way) they keep theirs until the re-read.
+    /// The conversation was read here up to `seq` (`ConversationStore.onRead`): its row is read when
+    /// that covers it, else the server is asked what is left.
+    func noteLocallyRead(scopeId: String, seq: Int64) {
+        let rows = rawItems.filter { $0.scopeChannelId == scopeId && ($0.unreadCount > 0 || $0.hasMention) }
+        for row in rows {
+            if row.isCovered(byReadThrough: seq) {
+                markLocally(row, read: true)
+            } else {
+                scheduleRefresh()
+            }
+        }
+    }
+
+    /// `read_state:updated`: rows about that scope take the new count. Without one, a read past
+    /// the row's latest activity leaves nothing unread; any other may have stopped part way, so the
+    /// count stays until the re-read.
     func applyReadState(_ update: ReadStateUpdate) {
         var changed = false
         var needsReread = false
         for index in rawItems.indices where rawItems[index].scopeChannelId == update.scopeId {
             if let incoming = update.readStateVersion, let held = rawItems[index].readStateVersion, incoming <= held { continue }
             rawItems[index].readStateVersion = update.readStateVersion ?? rawItems[index].readStateVersion
-            let held = rawItems[index].unreadCount
-            let count = update.unreadCount ?? (update.markedUnread == true ? max(1, held) : held)
-            if update.unreadCount == nil || (count > 0 && rawItems[index].hasMention) { needsReread = true }
+            let row = rawItems[index]
+            let held = row.unreadCount
+            var count = held
+            var isKnown = true
+            if let unread = update.unreadCount {
+                count = unread
+            } else if update.markedUnread == true {
+                count = max(1, held)
+                needsReread = true
+            } else if let read = update.maxReadSeq, row.isCovered(byReadThrough: read) {
+                count = 0
+            } else {
+                isKnown = false
+                needsReread = true
+            }
+            if isKnown {
+                awaitedReads.settle(update.scopeId)
+                // An inbox answer computed before this read does not bring the count back.
+                localStates[row.id] = count > 0 ? nil : LocalState(read: true, activitySeq: row.latestActivitySeq, activityAt: row.activityAt, since: now())
+            } else {
+                awaitedReads.expect(update.scopeId, version: update.readStateVersion)
+            }
+            if count > 0 && row.hasMention { needsReread = true }
             if let total = totalUnreadCount { totalUnreadCount = max(total + count - held, 0) }
             rawItems[index].unreadCount = count
             if count == 0 { rawItems[index].hasMention = false }

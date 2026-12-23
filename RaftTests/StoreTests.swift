@@ -990,4 +990,64 @@ struct ActivityReadStateTests {
         #expect(store.unreadRowCount == 1)
         #expect(store.localStates.isEmpty)
     }
+
+    private static func seqRow(_ version: Int, unread: Int, seq: Int64 = 8) -> String {
+        #"{"kind":"channel","channelId":"c1","channelName":"c1","channelType":"channel","latestActivitySeq":"\#(seq)","unreadCount":\#(unread),"hasMention":true,"readState":{"kind":"present","readStateVersion":\#(version),"maxReadSeq":"3","latestActivity":{"messageId":"m","seq":"\#(seq)"}}}"#
+    }
+
+    /// The first re-read is still from before the read: asked twice more, then left.
+    @Test func aStaleRereadIsAskedForAgainAndThenGivenUp() async {
+        let core = TestCore(session: sampleSession())
+        let store = ActivityStore(api: core.api, currentUserId: "u-1")
+        store.awaitedReads.delays = [.milliseconds(10), .milliseconds(10)]
+        core.server.on("GET channels/inbox", replies: [
+            .json(200, Self.page([Self.seqRow(1, unread: 5)])),
+            .json(200, Self.page([Self.seqRow(1, unread: 5)])),
+            .json(200, Self.page([Self.seqRow(2, unread: 2)])),
+            .json(200, Self.page([Self.seqRow(2, unread: 2)])),
+        ])
+        await store.load()
+        store.applyReadState(readUpdate(#"{"scopeId":"c1","maxReadSeq":6,"readStateVersion":2}"#))
+        store.refreshCoalescer.cancel()
+        #expect(store.items[0].unreadCount == 5)
+        await store.load()
+        #expect(await eventually { await MainActor.run { store.items[0].unreadCount == 2 } })
+        #expect(store.awaitedReads.isEmpty)
+        #expect(core.server.count("GET channels/inbox") == 3)
+        // Never caught up: a bounded number of requests.
+        store.applyReadState(readUpdate(#"{"scopeId":"c1","maxReadSeq":7,"readStateVersion":9}"#))
+        store.refreshCoalescer.cancel()
+        await store.load()
+        #expect(await eventually { await MainActor.run { store.awaitedReads.isEmpty } })
+        #expect(core.server.count("GET channels/inbox") == 6)
+    }
+
+    @Test func aReadElsewherePastTheRowClearsItAndAStalePageDoesNotBringItBack() async {
+        let core = TestCore(session: sampleSession())
+        let store = ActivityStore(api: core.api, currentUserId: "u-1")
+        core.server.on("GET channels/inbox", .json(200, Self.page([Self.seqRow(1, unread: 5)])))
+        await store.load()
+        store.applyReadState(readUpdate(#"{"scopeId":"c1","maxReadSeq":8,"readStateVersion":2}"#))
+        #expect(store.items[0].unreadCount == 0)
+        #expect(!store.items[0].hasMention)
+        #expect(store.awaitedReads.isEmpty)
+        await store.load()
+        #expect(store.items[0].unreadCount == 0)
+        store.refreshCoalescer.cancel()
+    }
+
+    @Test func readingAConversationHereMarksItsRowOnlyWhenItWasReadToTheEnd() async {
+        let core = TestCore(session: sampleSession())
+        let store = ActivityStore(api: core.api, currentUserId: "u-1")
+        core.server.on("GET channels/inbox", .json(200, Self.page([Self.seqRow(1, unread: 5), Self.row("c2", unread: 1)])))
+        await store.load()
+        store.noteLocallyRead(scopeId: "c1", seq: 7)
+        #expect(store.items[0].unreadCount == 5)
+        store.refreshCoalescer.cancel()
+        store.noteLocallyRead(scopeId: "c1", seq: 8)
+        #expect(store.items[0].unreadCount == 0)
+        #expect(store.items[1].unreadCount == 1)
+        await store.load()
+        #expect(store.items[0].unreadCount == 0)
+    }
 }

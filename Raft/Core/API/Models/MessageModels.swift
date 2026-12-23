@@ -705,6 +705,9 @@ struct InboxItem: Sendable, Hashable, Decodable, Identifiable {
     var hasMention: Bool
     var replyCount: Int?
     var readStateVersion: Int64?
+    /// `readState.latestActivity.seq`: the newest message of the conversation itself, the one a read
+    /// is compared with (`latestActivitySeq` is the parent's for a thread without replies).
+    var readStateLatestSeq: Int64?
     /// `lastMessageSenderType/Id` or `latestActivitySenderType/Id`.
     var senderType: String?
     var senderId: String?
@@ -732,7 +735,7 @@ struct InboxItem: Sendable, Hashable, Decodable, Identifiable {
         case lastMessageSenderType, latestActivitySenderType, lastMessageSenderId, latestActivitySenderId, senderAvatarUrl, isFollowing
         case lastMessageId, latestActivityMessageId, lastMessageAt, lastActivityAt, latestActivityAt, lastReplyAt, updatedAt, latestActivitySeq
         case firstUnreadMessageId, firstMentionMessageId, unreadCount, hasMention, replyCount, readStateVersion
-        case taskNumber, taskTitle, taskStatus
+        case readState, taskNumber, taskTitle, taskStatus
         case id, objectId, objectKind, summary, home, objectHome, latestEvent, preview, objectPreview, target, objectTarget, doneFrontierSeq
     }
 
@@ -759,7 +762,9 @@ struct InboxItem: Sendable, Hashable, Decodable, Identifiable {
         unreadCount = c.flexibleInt(.unreadCount) ?? 0
         hasMention = c.lenient(.hasMention) ?? false
         replyCount = c.flexibleInt(.replyCount)
-        readStateVersion = c.flexibleInt64(.readStateVersion)
+        let readState = c.lenient(.readState, as: JSONValue.self)
+        readStateVersion = c.flexibleInt64(.readStateVersion) ?? readState?["readStateVersion"]?.int64Value
+        readStateLatestSeq = readState?["latestActivity"]?["seq"]?.int64Value
         senderType = c.lenient(.lastMessageSenderType) ?? c.lenient(.latestActivitySenderType)
         senderId = c.lenient(.lastMessageSenderId) ?? c.lenient(.latestActivitySenderId)
         senderAvatarUrl = c.lenient(.senderAvatarUrl)
@@ -793,6 +798,13 @@ struct InboxItem: Sendable, Hashable, Decodable, Identifiable {
 
     /// The conversation the row is about (the server's `inboxItemScopeChannelId`).
     var scopeChannelId: String? { isSubConversation ? threadChannelId : channelId }
+
+    /// A read of the conversation up to `seq` leaves nothing of this row unread (the web's
+    /// `clearActivityRowReadThrough`). Unknown counts as not covered.
+    func isCovered(byReadThrough seq: Int64) -> Bool {
+        guard let newest = readStateLatestSeq ?? (isSubConversation ? nil : latestActivitySeq) else { return false }
+        return max(newest, latestActivitySeq ?? newest) <= seq
+    }
 
     var id: String { "\(kind):\(scopeChannelId ?? objectId ?? "")" }
 

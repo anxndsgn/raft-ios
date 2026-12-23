@@ -501,6 +501,7 @@ final class Workspace {
     private func register(_ store: ConversationStore) {
         store.onRead = { [weak self] channelId, seq in
             self?.channelList.noteLocallyRead(channelId: channelId, seq: seq)
+            self?.activity.noteLocallyRead(scopeId: channelId, seq: seq)
         }
         conversations[store.channelId] = store
         touch(store.channelId, in: &conversationOrder)
