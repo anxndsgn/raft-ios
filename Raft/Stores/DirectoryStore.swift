@@ -167,6 +167,7 @@ final class DirectoryStore {
                 keepDetail: false,
                 timestamp: RaftDate.parseTimestamp(payload["timestamp"])
             )
+            noteStuck(id, payload: payload, coarse: false)
             return true
         case SocketEventName.agentActivityState:
             guard let id = payload["agentId"]?.stringValue else { return true }
@@ -196,6 +197,7 @@ final class DirectoryStore {
                 keepDetail: true,
                 timestamp: RaftDate.parseTimestamp(payload["timestamp"])
             )
+            noteStuck(id, payload: payload, coarse: true)
             return true
         case SocketEventName.machineStatus:
             guard let id = payload["machineId"]?.stringValue,
@@ -210,6 +212,14 @@ final class DirectoryStore {
         default:
             return false
         }
+    }
+
+    /// `toolStuck` of an activity event just applied (not of one older than what is shown).
+    private func noteStuck(_ agentId: String, payload: JSONValue, coarse: Bool) {
+        if let seq = payload["serverSeq"]?.int64Value, let last = lastActivitySeq[agentId], seq < last { return }
+        guard var agent = agents[agentId] else { return }
+        agent.absorbStuck(payload, coarse: coarse)
+        if agent != agents[agentId] { agents[agentId] = agent }
     }
 
     private func applyLiveActivity(
@@ -269,6 +279,7 @@ final class DirectoryStore {
                 updated.activityDetail = previous.activityDetail
                 updated.activityDetailKind = previous.activityDetailKind
                 updated.activityKind = previous.activityKind
+                updated.toolStuck = previous.toolStuck
                 next[id] = updated
             }
         }

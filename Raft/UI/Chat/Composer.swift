@@ -361,6 +361,8 @@ struct ComposerPanel: View {
     var join: ComposerJoin?
     /// A tap on the quote's preview (§24.5): to the quoted message.
     var openQuote: () -> Void = {}
+    /// The DM's agent will not answer now: a row over everything else in the panel.
+    var reminder: DMAgentReminderBar?
 
     private var placeholder: String {
         switch mode {
@@ -417,6 +419,7 @@ struct ComposerPanel: View {
         }
         .animation(.raftSend, value: model.attachments.count)
         .animation(.raftSend, value: model.quote)
+        .animation(.raftSend, value: reminder?.reminder.spokenKey)
     }
 
     private func setExpanded(_ target: Bool) {
@@ -445,6 +448,9 @@ struct ComposerPanel: View {
                 joinContent(join)
                     .transition(.opacity.animation(.easeOut(duration: 0.15)))
             } else {
+                if let reminder {
+                    reminder.transition(.opacity)
+                }
                 if expanded, let quote = model.quote, !model.sent {
                     // §24.5 (137): over the text, a hairline under it.
                     VStack(spacing: 0) {

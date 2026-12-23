@@ -2235,6 +2235,7 @@ struct ChatView: View {
     private var composerBar: some View {
         ChatComposerBarView(
             composer: composer,
+            dmAgentId: dmAgentPeerId,
             directory: workspace.directory,
             currentUserId: store.currentUserId,
             workingHere: workingHere,
@@ -3048,7 +3049,12 @@ struct WindowAttachObserver: UIViewRepresentable {
 /// Isolated composer bar for `ChatView`: observes `@Observable composer` and `workingHere`
 /// without invalidating the parent chat stream on every keystroke or working-here transition.
 private struct ChatComposerBarView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(Workspace.self) private var workspace
+    @State private var agentReminder = DMAgentReminderModel()
     let composer: ComposerModel
+    /// The agent of a DM.
+    let dmAgentId: String?
     let directory: DirectoryStore
     let currentUserId: String
     let workingHere: WorkingHereThrottle
@@ -3074,6 +3080,14 @@ private struct ChatComposerBarView: View {
     private var workingHereVisible: Bool {
         guard let shown = workingHere.shown else { return false }
         return !(shown.summary.isAllTyping && holdsBottom)
+    }
+
+    private var reminderBar: DMAgentReminderBar? {
+        guard let dmAgentId, let reminder = agentReminder.reminder(agentId: dmAgentId, workspace: workspace) else { return nil }
+        let name = DMAgentReminderModel.agent(dmAgentId, in: workspace)?.visibleName ?? ""
+        return DMAgentReminderBar(reminder: reminder, name: name) { action in
+            agentReminder.perform(action, agentId: dmAgentId, workspace: workspace, model: model)
+        }
     }
 
     var body: some View {
@@ -3106,10 +3120,17 @@ private struct ChatComposerBarView: View {
                     isPickingAttachment: isPickingAttachment,
                     retryUpload: retryUpload,
                     join: join,
-                    openQuote: openQuote
+                    openQuote: openQuote,
+                    reminder: reminderBar
                 )
             }
         }
+        .task(id: DMAgentReminderModel.refreshKey(agentId: dmAgentId, workspace: workspace)) {
+            // What the lists say can be minutes old.
+            guard let dmAgentId, !model.isPreview else { return }
+            await workspace.agents.refreshAgent(dmAgentId)
+        }
+        .task(id: reminderBar?.reminder.spokenKey) { await agentReminder.announce(reminderBar) }
         .composerBarInsets(focused: focus.wrappedValue)
         .animation(.smooth(duration: 0.2), value: candidates.isEmpty)
         .animation(.streamPush, value: workingHereVisible)

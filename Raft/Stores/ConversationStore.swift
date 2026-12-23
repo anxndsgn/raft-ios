@@ -109,6 +109,8 @@ final class ConversationStore {
     @ObservationIgnored private var uploads: [String: any PendingUploads] = [:]
     /// The rows not sent yet changed (before, now): the workspace saves them (`DraftStore`).
     @ObservationIgnored var onPendingChange: (([PendingSend], [PendingSend]) -> Void)?
+    /// The server took a message and says its agent will not see it now (stopped, stuck).
+    @ObservationIgnored var onDeliveryWarning: (() -> Void)?
     /// A row is on its way to the server.
     var isSending: Bool { pending.contains { $0.state == .sending } }
     /// The `randomId`s of the messages sent from this store: their rows keep the pending row's
@@ -809,6 +811,7 @@ final class ConversationStore {
         )
         do {
             let result = try await api.sendMessage(body)
+            if result.deliveryWarnings != nil { onDeliveryWarning?() }
             // Detached (a jump, or the task page before its newer pages): the newest page first,
             // the row staying until the server's copy takes its place on it.
             if isDetached { await jumpToLatest() }

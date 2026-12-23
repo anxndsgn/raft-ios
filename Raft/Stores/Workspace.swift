@@ -532,6 +532,11 @@ final class Workspace {
             self?.channelList.noteLocallyRead(channelId: channelId, seq: seq)
             self?.activity.noteLocallyRead(scopeId: channelId, seq: seq)
         }
+        store.onDeliveryWarning = { [weak self, channelId = store.channelId] in
+            guard let self, let dm = channelList.directMessage(id: channelId), dm.peerType == "agent" else { return }
+            let agentId = dm.peerId
+            Task { [weak self] in await self?.agents.refreshAgent(agentId) }
+        }
         let place = DraftStore.Place.channel(store.channelId)
         store.onPendingChange = { [drafts] old, new in drafts.sendsChanged(from: old, to: new, place: place) }
         restoreUnsent(place: place) { [weak store] in store?.restore($0) }
