@@ -182,7 +182,8 @@ struct RouteView: View {
             ChatView(
                 store: workspace.conversation(for: ref),
                 ref: ref,
-                composer: workspace.composer(forKey: "chat:\(ref.channelId)")
+                composer: workspace.composer(forKey: "chat:\(ref.channelId)"),
+                unread: workspace.unreadEntry(for: ref)
             )
                 .hidesTabBarWhenPushed()
         case .thread(let ref):

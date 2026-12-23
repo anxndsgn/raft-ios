@@ -51,6 +51,8 @@ extension Color {
     static let raftTextSecondary = Color(light: Color(hex: 0x141111, alpha: 0.68), dark: Color(hex: 0xC4C4C1))
     static let raftTextTertiary = Color(light: Color(hex: 0x141111, alpha: 0.62), dark: Color(hex: 0x9E9E9B))
     static let raftTextDisabled = Color(light: Color(hex: 0x141111, alpha: 0.30), dark: Color(hex: 0x636360))
+    /// The unread line's text (batch 2 §3).
+    static let raftUnreadText = Color(light: Color(hex: 0xB3266B), dark: Color(hex: 0xFF99C3))
     static let raftDanger = Color(light: Color(hex: 0xC23A2B), dark: Color(hex: 0xF8A49D))
 
     // MARK: Swipe actions (§19.1.4): fixed in both modes, white text ≥ 4.5:1

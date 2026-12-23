@@ -249,7 +249,7 @@ struct JumpToLatestButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(L10n.t("ios_jump_to_latest", "Jump to latest")))
-        .accessibilityValue(Text(verbatim: count > 0 ? L10n.f("ios_new_messages_count", "%1$d new messages", count) : ""))
+        .accessibilityValue(Text(verbatim: count > 0 ? L10n.f("ios_unread_count_a11y", "%1$d unread", count) : ""))
         .accessibilityHint(Text(L10n.t("ios_jump_to_latest_hint", "Scrolls to the newest message")))
         .accessibilityIdentifier("jump-to-latest")
         .scaleEffect(isShown ? 1 : 0.8)
@@ -264,9 +264,11 @@ extension View {
     /// The jump-to-latest button over this scroll view, its bottom 12pt above the top of the
     /// bottom bar. Apply it to the scroll view before `safeAreaBar(edge: .bottom)`: the overlay
     /// keeps to the safe area, whose bottom is then the bar's top.
-    func jumpToLatest(shown: Bool, count: Int = 0, action: @escaping () -> Void) -> some View {
+    /// `unread`: its count below the visible area is the number (channels and DMs); it changes as
+    /// the list scrolls and is read by the button alone.
+    func jumpToLatest(shown: Bool, count: Int = 0, unread: FirstUnread? = nil, action: @escaping () -> Void) -> some View {
         overlay(alignment: .bottom) {
-            JumpToLatestOverlay(shown: shown, count: count, action: action)
+            JumpToLatestOverlay(shown: shown, count: count, unread: unread, action: action)
         }
     }
 }
@@ -278,10 +280,11 @@ private struct JumpToLatestOverlay: View {
     @Environment(QuestionCardCenter.self) private var questionCards: QuestionCardCenter?
     let shown: Bool
     let count: Int
+    let unread: FirstUnread?
     let action: () -> Void
 
     var body: some View {
-        JumpToLatestButton(isShown: shown && questionCards?.fieldFocus == nil, count: count, action: action)
+        JumpToLatestButton(isShown: shown && questionCards?.fieldFocus == nil, count: unread?.below ?? count, action: action)
             .padding(.bottom, 12)
     }
 }
@@ -502,6 +505,8 @@ struct ChatView: View {
     @State private var dismissDrag = false
     /// VoiceOver lands on the message the conversation opened at (29c).
     @AccessibilityFocusState private var focusedEntry: String?
+    /// This visit's unread messages: the pill, the line, the count below (batch 2 §3).
+    @State private var unread: FirstUnread
     /// DM top capsule live activity session (Agent DMs only, strictly in-memory).
     @State private var dmActivity: DMActivityTracker?
     @State private var dmActivityAnchor = DMActivityAnchor()
@@ -539,11 +544,12 @@ struct ChatView: View {
     /// §23.7: turning it on or off measures every row again (the reading position kept).
     @AppStorage(MessageCollapse.storageKey) private var collapsesLong = false
 
-    init(store: ConversationStore, ref: ConversationRef, task: TaskPageContext? = nil, composer: ComposerModel = ComposerModel()) {
+    init(store: ConversationStore, ref: ConversationRef, task: TaskPageContext? = nil, composer: ComposerModel = ComposerModel(), unread: UnreadEntry? = nil) {
         self.store = store
         self.ref = ref
         self.task = task
         _composer = State(initialValue: composer)
+        _unread = State(initialValue: FirstUnread(entry: unread))
         let top = ref.focusMessageId == nil && (task?.opensAtTop(loadedCount: store.phase == .loaded ? store.messages.count : nil) ?? false)
         _opensAtTop = State(initialValue: top)
         if top { _position = State(initialValue: ScrollPosition(edge: .top)) }
@@ -2014,15 +2020,19 @@ struct ChatView: View {
                 guard let id else { return }
                 interactions.flash(id)
                 focusedEntry = id
-            }
+            },
+            watchedRow: FirstUnread.rowId,
+            onShown: { [unread, store] seq, line in unread.shown(lastSeq: seq, line: line, store: store) }
         )
         .environment(\.quoteActions, quoteActions)
+        .modifier(FirstUnreadOverlay(unread: unread, store: store, topInset: headerInset, action: jumpToFirstUnread))
         .overlay(alignment: .bottom) { backToReplyOverlay }
         .overlay(alignment: .top) { if task == nil { lvkPhaseState } }
         .overlay(alignment: .top) { pinnedEmptyState }
         .jumpToLatest(
             shown: backToReply == nil && JumpToLatest.isShown(farFromEnd: jumpShown, detached: store.isDetached, unseen: unseenCount, atEnd: holdsBottom, landing: false, loaded: store.phase == .loaded),
             count: unseenCount,
+            unread: task == nil && !isTask ? unread : nil,
             action: {
                 Task {
                     if store.isDetached {
@@ -2079,7 +2089,13 @@ struct ChatView: View {
             guard store.phase == .loaded, !isEmpty else { return [] }
         }
         if store.isLoadingOlder { items.append(LVKChatItem(id: "lvk.older", kind: .loadingOlder)) }
-        for item in streamItems {
+        let firstUnread = task == nil ? unread.resolve(store) : nil
+        for var item in streamItems {
+            if let firstUnread, case .message(let message, _)? = item.entry?.kind, message.id == firstUnread, let entry = item.entry {
+                items.append(LVKChatItem(id: FirstUnread.rowId, kind: .header(FirstUnread.headerKey)))
+                // Under the line the message has its name row again.
+                item.entry = ChatEntry(id: entry.id, kind: .message(message, continuation: false))
+            }
             if TypingHandoff.isTypingId(item.id) {
                 let typingPresence = item.slot.map { workspace.directory.presence(forAgent: $0.agentId) }
                 items.append(LVKChatItem(id: item.id, kind: .typing(agentId: item.slot?.agentId, presence: typingPresence, entry: item.entry), row: item.entry.flatMap { messageRow($0)?.row }))
@@ -2128,6 +2144,8 @@ struct ChatView: View {
             return AnyView(EmptyView())
         case "task.empty":
             return AnyView(TaskDiscussionEmpty())
+        case FirstUnread.headerKey:
+            return AnyView(UnreadLine().accessibilityFocused($focusedEntry, equals: FirstUnread.rowId))
         case "phase.loading":
             return AnyView(
                 ProgressView()
@@ -2863,6 +2881,40 @@ struct ChatView: View {
             } catch {
                 model.showToast(L10n.t("ios_quote_unavailable", "Original message isn’t available"))
             }
+        }
+    }
+
+    /// The pill: the line at the top of the visible area, its message under it. Not loaded yet:
+    /// the page around the read point first (`loadFirstUnread`).
+    private func jumpToFirstUnread() {
+        guard !unread.isJumping, let entry = unread.entry else { return }
+        composerFocused = false
+        if unread.resolve(store) != nil, lvk.bringToTop(FirstUnread.rowId, animated: !reduceMotion) {
+            focusUnreadLine()
+            return
+        }
+        unread.isJumping = true
+        Task {
+            defer { unread.isJumping = false }
+            let loaded = await store.loadFirstUnread(after: entry.lastReadSeq, newestAtEntry: unread.newestAtEntry) {
+                lvk.nextUpdate = .jump(LVKLanding(id: FirstUnread.rowId, placement: .top))
+            }
+            guard loaded else { return }
+            // Deleted or hidden since: there is no first unread to go to.
+            guard unread.resolve(store) != nil else {
+                unread.markedAllRead(store)
+                return
+            }
+            focusUnreadLine()
+        }
+    }
+
+    /// VoiceOver goes to the line once it is in place.
+    private func focusUnreadLine() {
+        guard UIAccessibility.isVoiceOverRunning else { return }
+        Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            focusedEntry = FirstUnread.rowId
         }
     }
 

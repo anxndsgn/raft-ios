@@ -48,6 +48,19 @@ struct LVKChatItem: Identifiable, Hashable {
     /// once and the rows around it slide (`LVKChatContainer.slideRows`).
     var isQuestionCard: Bool { ActionCardMerge.carriesCard(row?.message?.actionMetadata) }
 
+    /// The server's position of the row's message (nil: a date line, a pending send, a header).
+    var seq: Int64? {
+        let entry: ChatEntry? = switch kind {
+        case .entry(let entry): entry
+        case .typing(_, _, let entry): entry
+        case .loadingOlder, .header: nil
+        }
+        switch entry?.kind {
+        case .message(let message, _)?, .system(let message)?, .taskHandoff(let message, _)?: return message.seq
+        default: return nil
+        }
+    }
+
     /// Whether a long press opens the row's actions menu.
     var isMessage: Bool {
         guard let row else { return false }
@@ -125,6 +138,8 @@ final class LVKChatController {
         /// On a row, unless the list was touched since it opened (a thread shown at its top
         /// while its replies loaded, then opening at its first unread one).
         case row(LVKLanding)
+        /// On a row the person asked for (the first unread message on a page just loaded).
+        case jump(LVKLanding)
     }
 
     weak var container: LVKChatContainer?
@@ -144,6 +159,9 @@ final class LVKChatController {
 
     /// A quote's jump (§24.3): the row sprung to the middle; false when it is not a row.
     func scrollToRow(_ id: String) -> Bool { container?.scrollToRow(id) ?? false }
+
+    /// A row's top to the visible top (the unread line); false when it is not a row.
+    func bringToTop(_ id: String, animated: Bool) -> Bool { container?.bringToTop(id, animated: animated) ?? false }
 
     /// Some of the row is on screen (Back to reply, §24.3).
     func isRowVisible(_ id: String) -> Bool { container?.isRowVisible(id) ?? false }
@@ -330,6 +348,11 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
     var onPinned: (Bool) -> Void = { _ in }
     var onFarFromEnd: (Bool) -> Void = { _ in }
     var onLanded: (String?) -> Void = { _ in }
+    /// What the list shows, told when it changes: the `seq` of the last message on screen, and
+    /// whether `watchedRow` (the unread line) is. Nil: not wanted.
+    var onShown: ((_ lastSeq: Int64?, _ watched: Bool) -> Void)?
+    var watchedRow: String?
+    private var shownReported: (lastSeq: Int64?, watched: Bool)?
     var hasOlder = false
     /// Newer pages follow below (loaded from the oldest, the task page): the end is not the
     /// conversation's, and resting on it keeps nothing (`followsEnd`).
@@ -915,6 +938,9 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
             place(landing)
             placedLanding = landing
             StreamLog.note("lvk placed on \(landing.id.suffix(6)) after the opening (\(landing.placement == .top ? "top" : "middle"))")
+        case .jump(let landing)?:
+            place(landing)
+            placedLanding = landing
         case nil:
             if pinned && !list.isScrollOffsetOwnedByUser {
                 list.scrollToBottom(animated: window != nil)
@@ -1528,6 +1554,37 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         return true
     }
 
+    /// A row's top sprung to the visible top, from at most 1.5 screens away (as `scrollToTop`);
+    /// the rows around it are measured first. False: not a row of the list.
+    func bringToTop(_ id: String, animated: Bool) -> Bool {
+        guard pinnedOnce, list.content.contains(where: { $0.id == id }) else { return false }
+        followsEnd = false
+        placedLanding = nil
+        let start = list.contentOffset.y
+        let landing = LVKLanding(id: id, placement: .top)
+        place(landing)
+        guard animated, window != nil else {
+            placedLanding = landing
+            return true
+        }
+        rowJumping = true
+        rowJumpToken += 1
+        let token = rowJumpToken
+        let reach = 1.5 * list.bounds.height
+        let there = list.contentOffset.y
+        let from = min(max(start, there - reach), there + reach)
+        list.setContentOffset(CGPoint(x: list.contentOffset.x, y: from), animated: false)
+        list.layoutIfNeeded()
+        let range = list.minimumContentOffset.y...list.maximumContentOffset.y
+        let target = Self.topOffset(row: list.rectForRow(with: id), top: list.contentInset.top, range: range)
+        list.scroll(to: CGPoint(x: list.contentOffset.x, y: target))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+            guard let self, self.rowJumpToken == token else { return }
+            self.rowJumping = false
+        }
+        return true
+    }
+
     func screenPosition(of id: String) -> (offset: CGFloat, screen: CGFloat)? {
         guard list.content.contains(where: { $0.id == id }) else { return nil }
         return (list.rectForRow(with: id).minY - list.contentOffset.y, list.bounds.height - list.adjustedContentInset.top - list.adjustedContentInset.bottom)
@@ -1766,6 +1823,7 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
 
     private func reportEdges() {
         guard pinnedOnce else { return }
+        reportShown()
         let distance = list.maximumContentOffset.y - list.contentOffset.y
         let far = distance > list.bounds.height
         if far != farFromEnd {
@@ -1792,6 +1850,22 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         } else if !nearBottom {
             nearBottomReported = false
         }
+    }
+
+    private func reportShown() {
+        guard onShown != nil, bounds.height > 0 else { return }
+        let content = list.content
+        let top = list.contentOffset.y + list.contentInset.top
+        var lastSeq: Int64?
+        var watched = false
+        for index in list.indicesForVisibleRows.sorted().reversed() where content.indices.contains(index) {
+            let item = content[index]
+            if lastSeq == nil { lastSeq = item.seq }
+            if item.id == watchedRow { watched = list.rectForRow(with: item.id).maxY > top }
+        }
+        if let last = shownReported, last.lastSeq == lastSeq, last.watched == watched { return }
+        shownReported = (lastSeq, watched)
+        DispatchQueue.main.async { [weak self] in self?.onShown?(lastSeq, watched) }
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
@@ -2025,6 +2099,8 @@ struct LVKChatList: UIViewRepresentable {
     let onPinned: (Bool) -> Void
     let onFarFromEnd: (Bool) -> Void
     var onLanded: (String?) -> Void = { _ in }
+    var watchedRow: String? = nil
+    var onShown: ((Int64?, Bool) -> Void)? = nil
 
     func makeUIView(context: Context) -> LVKChatContainer {
         let container = LVKChatContainer()
@@ -2044,6 +2120,8 @@ struct LVKChatList: UIViewRepresentable {
         container.onPinned = onPinned
         container.onFarFromEnd = onFarFromEnd
         container.onLanded = onLanded
+        container.watchedRow = watchedRow
+        container.onShown = onShown
         if container.landing == nil { container.landing = landOn }
         container.opensAtTop = opensAtTop
         container.hasOlder = hasOlder
@@ -2077,6 +2155,9 @@ struct LVKChatStream: View {
     let onPinned: (Bool) -> Void
     let onFarFromEnd: (Bool) -> Void
     var onLanded: (String?) -> Void = { _ in }
+    /// The unread line's row, and what the list shows (`LVKChatContainer.onShown`).
+    var watchedRow: String? = nil
+    var onShown: ((Int64?, Bool) -> Void)? = nil
     /// The page's safe-area top on screen, read by a view that keeps to the safe area (the
     /// overlay below): the list's own frame ignores it.
     @State private var safeTop: CGFloat?
@@ -2109,7 +2190,9 @@ struct LVKChatStream: View {
                 onBeginDragging: onBeginDragging,
                 onPinned: onPinned,
                 onFarFromEnd: onFarFromEnd,
-                onLanded: onLanded
+                onLanded: onLanded,
+                watchedRow: watchedRow,
+                onShown: onShown
             )
             .ignoresSafeArea(.container, edges: .horizontal)
         }

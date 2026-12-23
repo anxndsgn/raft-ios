@@ -3760,6 +3760,42 @@
         }
       }
     },
+    "chat_first_unread_hint_a11y" : {
+      "comment" : "batch2 copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jumps to the first unread message"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳到第一条未读消息"
+          }
+        }
+      }
+    },
+    "chat_unread_divider" : {
+      "comment" : "batch2 copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unread messages"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未读消息"
+          }
+        }
+      }
+    },
     "common_back" : {
       "comment" : "gen-strings: Raft/UI/Artifacts/ArtifactViewerView.swift:233",
       "extractionState" : "manual",
@@ -23722,18 +23758,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新消息"
-          }
-        }
-      }
-    },
-    "ios_new_messages_count" : {
-      "comment" : "gen-strings: Raft/UI/Chat/ChatView.swift:252",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$d new messages"
           }
         }
       }

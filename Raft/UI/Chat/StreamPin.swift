@@ -162,7 +162,7 @@ final class TypingHandoff {
 /// One stream item: an entry (under its stream id) or a typing row.
 struct StreamItem: Identifiable {
     let id: String
-    let entry: ChatEntry?
+    var entry: ChatEntry?
     let slot: TypingHandoff.Slot?
 
     @MainActor

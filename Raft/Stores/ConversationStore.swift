@@ -119,6 +119,8 @@ final class ConversationStore {
     /// are not appended until `jumpToLatest()`.
     private(set) var isDetached = false
     private(set) var focusMessageId: String?
+    /// Others' messages that arrived while detached: not in `messages` until the tail is loaded.
+    private(set) var missedWhileDetached = 0
     /// Agents about to post here, in the order their calls started.
     private(set) var typingAgentIds: [String] = []
     /// Read point when the conversation opened: the "new messages" divider goes after it.
@@ -284,6 +286,7 @@ final class ConversationStore {
             threads = [:]
             absorbThreads(page.threadSummariesByParentMessageId, from: page.messages)
             isDetached = false
+            missedWhileDetached = 0
             dropConfirmedPending()
             phase = .loaded
             scheduleMarkRead()
@@ -322,12 +325,18 @@ final class ConversationStore {
         isLoadingNewer = true
         do {
             let page = try await api.messages(channelId: channelId, limit: pageSize, after: newest)
+            // Another window took its place meanwhile (a jump): this page does not join it.
+            guard hasNewer, newestSeq == newest else {
+                isLoadingNewer = false
+                return
+            }
             merge(page.messages)
             absorbThreads(page.threadSummariesByParentMessageId, from: page.messages)
             hasNewer = page.messages.count >= pageSize
             isLoadingNewer = false
             if !hasNewer {
                 isDetached = false
+                missedWhileDetached = 0
                 dropConfirmedPending()
                 await catchUp()
                 scheduleMarkRead()
@@ -367,10 +376,60 @@ final class ConversationStore {
             historyLimited = page.historyLimited
             absorbThreads(page.threadSummariesByParentMessageId, from: page.messages)
             isDetached = page.hasNewer
+            missedWhileDetached = 0
             focusMessageId = messageId
             phase = .loaded
         } catch {
             fail(error)
+        }
+    }
+
+    /// The window that starts at the first unread message (`seq`: the read point), with a few
+    /// messages before it. It joins what is held when the two meet; otherwise it replaces it, and
+    /// the newer pages follow by `loadNewer` as the list is scrolled down.
+    ///
+    /// `newestAtEntry`: what is held after it arrived during the visit. `willReplace` runs right
+    /// before the messages change. False when nothing was loaded (`errorMessage` says why).
+    func loadFirstUnread(after seq: Int64, newestAtEntry: Int64?, willReplace: () -> Void) async -> Bool {
+        let api = self.api
+        let channelId = self.channelId
+        let limit = pageSize
+        do {
+            async let earlier = api.messages(channelId: channelId, limit: FirstUnread.context, before: seq + 1)
+            let page = try await api.messages(channelId: channelId, limit: limit, after: seq)
+            let before = try await earlier
+            guard phase == .loaded, let last = page.messages.compactMap(\.seq).max() else { return false }
+            let window = before.messages + page.messages
+            let reachesEnd = page.messages.count < limit
+            let joins = !isDetached && last >= (oldestSeq ?? .max)
+            willReplace()
+            if joins {
+                merge(window)
+            } else {
+                if !isDetached, let newestAtEntry {
+                    missedWhileDetached = FirstUnread.count(messages, after: newestAtEntry, currentUserId: currentUserId)
+                }
+                messages = Self.sorted(keepingCards(window))
+                threads = [:]
+                hasNewer = !reachesEnd
+                isDetached = hasNewer
+                if !hasNewer { missedWhileDetached = 0 }
+            }
+            hasOlder = before.messages.count >= FirstUnread.context
+            historyLimited = before.historyLimited || page.historyLimited
+            if before.hiddenHistory != nil { hiddenHistory = before.hiddenHistory }
+            absorbThreads(before.threadSummariesByParentMessageId, from: before.messages)
+            absorbThreads(page.threadSummariesByParentMessageId, from: page.messages)
+            focusMessageId = nil
+            dropConfirmedPending()
+            if !joins, reachesEnd {
+                await catchUp()
+                scheduleMarkRead()
+            }
+            return true
+        } catch {
+            errorMessage = ErrorText.describe(error)
+            return false
         }
     }
 
@@ -385,6 +444,8 @@ final class ConversationStore {
         defer { isLoadingOlder = false }
         do {
             let page = try await api.messages(channelId: channelId, limit: pageSize, before: oldest)
+            // Another window took its place meanwhile (a jump): this page does not join it.
+            guard oldestSeq == oldest else { return }
             merge(page.messages)
             hasOlder = page.messages.count >= pageSize
             historyLimited = page.historyLimited
@@ -406,6 +467,8 @@ final class ConversationStore {
         var cursor = newest
         for _ in 0..<5 {
             guard let page = try? await api.messages(channelId: channelId, limit: catchUpPageSize, after: cursor) else { return }
+            // Away from the tail meanwhile (a jump): these do not join the window.
+            guard !isDetached else { return }
             merge(page.messages)
             absorbThreads(page.threadSummariesByParentMessageId, from: page.messages)
             dropConfirmedPending()
@@ -440,7 +503,10 @@ final class ConversationStore {
             }
             pending.removeAll { $0.randomId == randomId }
         }
-        guard !isDetached, phase == .loaded else { return }
+        guard !isDetached, phase == .loaded else {
+            if isDetached, FirstUnread.counts(message, currentUserId: currentUserId) { missedWhileDetached += 1 }
+            return
+        }
         merge([message])
         absorbThreads([:], from: [message])
         scheduleMarkRead()
