@@ -164,6 +164,44 @@ struct ChannelListStoreTests {
         #expect(store.row(id: "c1")?.unreadCount == 0)
     }
 
+    /// Read part way on another device, the event without a count: not zero, the server is asked.
+    @Test func aPartialReadElsewhereKeepsTheCountUntilTheServerAnswers() async {
+        let core = TestCore(session: sampleSession())
+        core.server.on("GET channels", .json(200, channelsJSON))
+        core.server.on("GET channels/dm", .json(200, dmsJSON))
+        core.server.on("GET channels/unread", replies: [
+            .json(200, unreadJSON),
+            .json(200, #"{"channels":{"c1":{"unreadCount":1,"hasMention":false,"readState":{"readStateVersion":4,"maxReadSeq":20}}},"threadUnread":{}}"#),
+            // An answer computed before that read.
+            .json(200, #"{"channels":{"c1":{"unreadCount":2,"hasMention":true,"readState":{"readStateVersion":3,"maxReadSeq":10}}},"threadUnread":{}}"#),
+        ])
+        let store = listStore(core)
+        await store.load()
+        store.applyReadState(readUpdate(#"{"serverId":"srv-1","scopeId":"c1","maxReadSeq":20,"readStateVersion":4}"#))
+        #expect(store.row(id: "c1")?.unreadCount == 2)
+        store.unreadRefresh.cancel()
+        await store.refreshUnread()
+        #expect(store.row(id: "c1")?.unreadCount == 1)
+        #expect(store.row(id: "c1")?.hasMention == false)
+        await store.refreshUnread()
+        #expect(store.row(id: "c1")?.unreadCount == 1)
+    }
+
+    @Test func aReadPastTheNewestMessageClearsAtOnceWithoutACount() async {
+        let core = TestCore(session: sampleSession())
+        core.server.on("GET channels", .json(200, channelsJSON))
+        core.server.on("GET channels/dm", .json(200, dmsJSON))
+        core.server.on("GET channels/unread", .json(200, unreadJSON))
+        let store = listStore(core)
+        await store.load()
+        store.noteMessage(makeMessage(messageJSON(id: "m1", seq: 30, channelId: "c1")), viewing: false)
+        store.applyReadState(readUpdate(#"{"serverId":"srv-1","scopeId":"c1","maxReadSeq":29,"readStateVersion":4}"#))
+        #expect(store.row(id: "c1")?.unreadCount == 3)
+        store.applyReadState(readUpdate(#"{"serverId":"srv-1","scopeId":"c1","maxReadSeq":30,"readStateVersion":5}"#))
+        #expect(store.row(id: "c1")?.unreadCount == 0)
+        store.unreadRefresh.cancel()
+    }
+
     @Test func liveMessagesCountUnlessMineOrViewedOrAlreadyRead() async {
         let core = TestCore(session: sampleSession())
         core.server.on("GET channels", .json(200, channelsJSON))
@@ -653,6 +691,11 @@ struct ThreadAndActivityStoreTests {
         #expect(store.route(for: store.items[2]) == nil)
         store.applyReadState(readUpdate(#"{"scopeId":"c1","readStateVersion":2,"unreadCount":0}"#))
         #expect(store.items[0].unreadCount == 2)
+        // No count: it may have been read only part way.
+        store.applyReadState(readUpdate(#"{"scopeId":"c1","readStateVersion":99}"#))
+        #expect(store.items[0].unreadCount == 2)
+        store.applyReadState(readUpdate(#"{"scopeId":"c1","readStateVersion":100,"unreadCount":1}"#))
+        #expect(store.items[0].unreadCount == 1)
         store.applyReadState(readUpdate(#"{"scopeId":"t1","readStateVersion":1,"unreadCount":0}"#))
         #expect(store.items[1].unreadCount == 0)
     }

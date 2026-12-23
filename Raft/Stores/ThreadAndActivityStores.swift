@@ -600,18 +600,24 @@ final class ActivityStore {
         scheduleRefresh()
     }
 
-    /// `read_state:updated`: rows about that scope take the new count.
+    /// `read_state:updated`: rows about that scope take the new count. Without one (it may have been
+    /// read only part way) they keep theirs until the re-read.
     func applyReadState(_ update: ReadStateUpdate) {
         var changed = false
+        var needsReread = false
         for index in rawItems.indices where rawItems[index].scopeChannelId == update.scopeId {
             if let incoming = update.readStateVersion, let held = rawItems[index].readStateVersion, incoming <= held { continue }
             rawItems[index].readStateVersion = update.readStateVersion ?? rawItems[index].readStateVersion
-            let count = update.unreadCount ?? (update.markedUnread == true ? max(1, rawItems[index].unreadCount) : 0)
+            let held = rawItems[index].unreadCount
+            let count = update.unreadCount ?? (update.markedUnread == true ? max(1, held) : held)
+            if update.unreadCount == nil || (count > 0 && rawItems[index].hasMention) { needsReread = true }
+            if let total = totalUnreadCount { totalUnreadCount = max(total + count - held, 0) }
             rawItems[index].unreadCount = count
             if count == 0 { rawItems[index].hasMention = false }
             changed = true
         }
         if changed { syncVisibleItems() }
+        if needsReread { scheduleRefresh() }
     }
 
     #if DEBUG
