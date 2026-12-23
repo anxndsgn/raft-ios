@@ -2926,7 +2926,7 @@ struct ChatView: View {
             do {
                 interactions.previewURL = try await workspace.attachments.localFile(for: attachment)
             } catch {
-                model.showToast(ErrorText.describe(error))
+                model.showToast(L10n.t("file_preview_download_failed", "Couldn’t download file. Try again."))
             }
         }
     }

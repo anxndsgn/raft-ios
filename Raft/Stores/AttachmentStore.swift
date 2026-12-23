@@ -142,36 +142,67 @@ final class AttachmentStore {
         try? FileManager.default.removeItem(at: tempAttachmentsDirectory())
     }
 
+    /// Forgets the cached URL, so the next `url(for:)` signs a new one (the old one was refused).
+    func forgetURL(for id: String) {
+        urls[id] = nil
+    }
+
+    /// The storage answered, but not with the file (an expired signature answers 403 with an XML
+    /// error body, which must never be kept as the file).
+    struct DownloadRefused: Error, Equatable {
+        var status: Int
+    }
+
     /// A local copy named like the attachment (Quick Look needs a file and uses its extension).
+    /// Only a 2xx download is kept. A refused one is asked for once more with a newly signed URL;
+    /// after any failure the next call signs a new one too.
     func localFile(for attachment: MessageAttachment) async throws -> URL {
         guard !sessionSlot.isInvalidated else { throw URLError(.cancelled) }
-        if let file = files[attachment.id], FileManager.default.fileExists(atPath: file.path) { return file }
-        if let task = inFlight[attachment.id] { return try await task.value }
-        let remote = try await url(for: attachment.id)
-        guard let managed = sessionSlot.acquire() else { throw URLError(.cancelled) }
-        let attachmentId = attachment.id
+        let id = attachment.id
+        if let file = files[id], FileManager.default.fileExists(atPath: file.path) { return file }
+        if let task = inFlight[id] { return try await task.value }
         let filename = attachment.filename
         let task = Task<URL, Error> {
-            var request = URLRequest(url: remote)
-            request.httpShouldHandleCookies = false
-            request.cachePolicy = .reloadIgnoringLocalCacheData
-            let (destination, _) = try await managed.download(for: request) { temporary, _ in
-                let folder = Self.tempAttachmentsDirectory().appending(path: attachmentId, directoryHint: .isDirectory)
-                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                let name = filename.isEmpty ? attachmentId : filename.replacingOccurrences(of: "/", with: "_")
-                let destination = folder.appending(path: name)
-                try? FileManager.default.removeItem(at: destination)
-                try FileManager.default.moveItem(at: temporary, to: destination)
-                return destination
+            do {
+                return try await self.download(id: id, filename: filename)
+            } catch is DownloadRefused {
+                try Task.checkCancellation()
+                self.forgetURL(for: id)
+                return try await self.download(id: id, filename: filename)
             }
+        }
+        inFlight[id] = task
+        defer { inFlight[id] = nil }
+        do {
+            let file = try await task.value
+            guard !sessionSlot.isInvalidated else { throw URLError(.cancelled) }
+            files[id] = file
+            return file
+        } catch {
+            forgetURL(for: id)
+            throw error
+        }
+    }
+
+    private func download(id: String, filename: String) async throws -> URL {
+        let remote = try await url(for: id)
+        guard let managed = sessionSlot.acquire() else { throw URLError(.cancelled) }
+        var request = URLRequest(url: remote)
+        request.httpShouldHandleCookies = false
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        let (destination, _) = try await managed.download(for: request) { temporary, response in
+            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                throw DownloadRefused(status: http.statusCode)
+            }
+            let folder = Self.tempAttachmentsDirectory().appending(path: id, directoryHint: .isDirectory)
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let name = filename.isEmpty ? id : filename.replacingOccurrences(of: "/", with: "_")
+            let destination = folder.appending(path: name)
+            try? FileManager.default.removeItem(at: destination)
+            try FileManager.default.moveItem(at: temporary, to: destination)
             return destination
         }
-        inFlight[attachment.id] = task
-        defer { inFlight[attachment.id] = nil }
-        let file = try await task.value
-        guard !sessionSlot.isInvalidated else { throw URLError(.cancelled) }
-        files[attachment.id] = file
-        return file
+        return destination
     }
 
     #if DEBUG

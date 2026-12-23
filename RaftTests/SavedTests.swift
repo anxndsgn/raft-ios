@@ -768,11 +768,11 @@ struct ImageViewerFlightStateMachineTests {
 private final class AttachmentDownloadStubProtocol: URLProtocol, @unchecked Sendable {
     private final class State: @unchecked Sendable {
         private let lock = NSLock()
-        private var payloads: [URL: Data] = [:]
+        private var payloads: [URL: (status: Int, data: Data)] = [:]
         private var observedRequests: [URLRequest] = []
 
-        func register(url: URL, data: Data) {
-            lock.withLock { payloads[url] = data }
+        func register(url: URL, status: Int, data: Data) {
+            lock.withLock { payloads[url] = (status, data) }
         }
 
         func reset() {
@@ -782,7 +782,7 @@ private final class AttachmentDownloadStubProtocol: URLProtocol, @unchecked Send
             }
         }
 
-        func record(_ request: URLRequest) -> Data? {
+        func record(_ request: URLRequest) -> (status: Int, data: Data)? {
             lock.withLock {
                 observedRequests.append(request)
                 return request.url.flatMap { payloads[$0] }
@@ -796,7 +796,7 @@ private final class AttachmentDownloadStubProtocol: URLProtocol, @unchecked Send
 
     private static let state = State()
 
-    static func register(url: URL, data: Data) { state.register(url: url, data: data) }
+    static func register(url: URL, status: Int = 200, data: Data) { state.register(url: url, status: status, data: data) }
     static func reset() { state.reset() }
     static func requests() -> [URLRequest] { state.requests() }
 
@@ -804,11 +804,11 @@ private final class AttachmentDownloadStubProtocol: URLProtocol, @unchecked Send
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
-        guard let url = request.url, let data = Self.state.record(request) else {
+        guard let url = request.url, let (status, data) = Self.state.record(request) else {
             client?.urlProtocol(self, didFailWithError: URLError(.fileDoesNotExist))
             return
         }
-        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "image/png"])!
+        let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "image/png"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: data)
         client?.urlProtocolDidFinishLoading(self)
@@ -817,7 +817,7 @@ private final class AttachmentDownloadStubProtocol: URLProtocol, @unchecked Send
     override func stopLoading() {}
 }
 
-@MainActor
+@Suite(.serialized) @MainActor
 struct AttachmentStoreSessionReuseTests {
     private nonisolated static func makeStubSession(counter: LockedCounter) -> URLSession {
         counter.increment()
@@ -900,6 +900,48 @@ struct AttachmentStoreSessionReuseTests {
         }
         #expect(rejectedAfterInvalidate)
         #expect(createdSessions.count == 1)
+    }
+
+    private func attachment(_ id: String) throws -> MessageAttachment {
+        try RaftJSON.decode(MessageAttachment.self, from: Data(#"{"id":"\#(id)","filename":"a.pdf","mimeType":"application/pdf","sizeBytes":7}"#.utf8))
+    }
+
+    /// The signed URL expired (403, XML body): a new one is signed and the real file is opened.
+    @Test func expiredURLIsSignedAgainAndTheErrorBodyIsNotKept() async throws {
+        AttachmentDownloadStubProtocol.reset()
+        defer { AttachmentDownloadStubProtocol.reset() }
+        let old = URL(string: "https://cdn.raft.test/refused?sig=old")!
+        let new = URL(string: "https://cdn.raft.test/refused?sig=new")!
+        AttachmentDownloadStubProtocol.register(url: old, status: 403, data: Data("<Error/>".utf8))
+        AttachmentDownloadStubProtocol.register(url: new, data: Data("the pdf".utf8))
+        let core = TestCore(session: sampleSession())
+        core.server.on("GET attachments/att-refused-1/url", replies: [
+            .json(200, #"{"url":"\#(old.absoluteString)"}"#),
+            .json(200, #"{"url":"\#(new.absoluteString)"}"#),
+        ])
+        let store = AttachmentStore(api: core.api) { Self.makeStubSession(counter: LockedCounter()) }
+        let file = try await store.localFile(for: attachment("att-refused-1"))
+        #expect(try Data(contentsOf: file) == Data("the pdf".utf8))
+        #expect(core.server.count("GET attachments/att-refused-1/url") == 2)
+    }
+
+    /// Refused twice: an error, nothing kept; the next tap signs a new URL and gets the file.
+    @Test func aFailedDownloadIsNeverKeptAndTheNextTapAsksAgain() async throws {
+        AttachmentDownloadStubProtocol.reset()
+        defer { AttachmentDownloadStubProtocol.reset() }
+        let url = URL(string: "https://cdn.raft.test/refused-2")!
+        AttachmentDownloadStubProtocol.register(url: url, status: 500, data: Data("oops".utf8))
+        let core = TestCore(session: sampleSession())
+        core.server.on("GET attachments/att-refused-2/url", .json(200, #"{"url":"\#(url.absoluteString)"}"#))
+        let store = AttachmentStore(api: core.api) { Self.makeStubSession(counter: LockedCounter()) }
+        let item = try attachment("att-refused-2")
+        await #expect(throws: AttachmentStore.DownloadRefused(status: 500)) { try await store.localFile(for: item) }
+        #expect(core.server.count("GET attachments/att-refused-2/url") == 2)
+
+        AttachmentDownloadStubProtocol.register(url: url, data: Data("the pdf".utf8))
+        let file = try await store.localFile(for: item)
+        #expect(try Data(contentsOf: file) == Data("the pdf".utf8))
+        #expect(core.server.count("GET attachments/att-refused-2/url") == 3)
     }
 
     @Test func workspaceStopInvalidatesAttachmentSessionAndIsolatesPerAccount() async {
