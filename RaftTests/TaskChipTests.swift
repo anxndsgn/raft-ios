@@ -52,12 +52,15 @@ struct TaskRefSyntaxTests {
             "pull #12", "PULL #12", "Pull #12",
             "MR #7", "mr #7",
             "issue #3", "Issue #3", "ISSUE #3",
+            "PRs #12", "prs #12", "pull request #12", "Pull Request #12", "pull requests #12", "pull  requests #12",
+            "MRs #7", "issues #3", "pulls #12",
+            "PRs #57, #58", "PRs #57 and #58", "pull requests #9, #57, and #58", "PRs #57 & #58", "PR#9, #10",
             "看下PR #49", "这个issue #37", "(PR #49)", "fix: pull #12",
         ] {
             #expect(MessageTextBuilder.taskRefs(in: sample, lookup: lookup).isEmpty, "Expected excluded: \(sample)")
         }
         // Inline Markdown run boundaries around the keyword or number.
-        for sample in ["**PR** #49", "PR **#49**", "**PR #49**", "**PR**#3", "**issue** #12"] {
+        for sample in ["**PRs** #49", "**pull request** #49", "pull **request** #49", "**PR** #49", "PR **#49**", "**PR #49**", "**PR**#3", "**issue** #12"] {
             #expect(MessageTextBuilder.taskRefs(in: sample, lookup: lookup).isEmpty, "Expected excluded: \(sample)")
         }
         // Explicit #channel:#12 and channel chips after keywords are unaffected.
@@ -67,11 +70,15 @@ struct TaskRefSyntaxTests {
         ])
         #expect(MessageTextBuilder.segments("PR #general") == [S.text("PR "), .sigil("#", "general")])
         // Non-matching words, compound identifiers, newlines, and punctuation before # still resolve.
-        for sample in ["task #37", "reissue #37", "myPR #37", "pr_1 #37", "PR\n#37", "PR: #37", "#37"] {
+        for sample in ["task #37", "reissue #37", "myPR #37", "pr_1 #37", "PR\n#37", "PR: #37", "#37", "request #37", "requests #37", "pull the request #37", "PR task #37", "PRs\n#37"] {
             #expect(MessageTextBuilder.taskRefs(in: sample, lookup: lookup) == [
                 TaskRefTarget(channelId: "c1", number: 37, label: "#37"),
             ], "Expected task ref: \(sample)")
         }
+        // A list ends at the first word that is not part of it.
+        #expect(MessageTextBuilder.taskRefs(in: "PR #57 fixes #37", lookup: lookup) == [
+            TaskRefTarget(channelId: "c1", number: 37, label: "#37"),
+        ])
         // Mixed sentence with collision: PR #37 ignored, task #37 and #ship-mobile:#12 kept.
         #expect(MessageTextBuilder.taskRefs(in: "看下 task #37，另外 PR #49、PR #37 和 #ship-mobile:#12", lookup: lookup) == [
             TaskRefTarget(channelId: "c1", number: 37, label: "#37"),

@@ -16,57 +16,29 @@ enum TaskRefSyntax {
         return Int(text)
     }
 
-    /// Keywords before a bare `#12` (separated only by horizontal spaces) that mark a non-task
-    /// reference such as `PR #49`, `pull #12`, `MR #7`, or `issue #3`.
-    static let excludedPrecedingWords: Set<String> = ["pr", "pull", "mr", "issue"]
+    /// The end of the text before a `#12` that is another tracker's number, not a task: `PR #49`,
+    /// `PRs #49`, `pull request #12`, `pull requests #12`, `pull #12`, `MR #7`, `issue #3`, and the
+    /// numbers after the first in a list (`PRs #57, #58 and #59`), as the web and official apps do.
+    /// Whole words, any case, horizontal spaces only.
+    private static let trackerBefore: NSRegularExpression? = {
+        let space = #"[ \t\x{00A0}\x{3000}]"#
+        let word = "(?:prs?|mrs?|issues?|pull\(space)+requests?|pulls?)"
+        let separator = "(?:\(space)*,(?:\(space)*(?:and|or|&))?\(space)*|\(space)+(?:and|or)\(space)+|\(space)*&\(space)*)"
+        return try? NSRegularExpression(
+            pattern: "(?:^|[^a-z0-9_])\(word)(?:\(space)+|\(space)*(?:#[1-9][0-9]*\(separator))+)\\z",
+            options: [.caseInsensitive]
+        )
+    }()
+
+    /// How much text before a `#12` is looked at.
+    static let trackerWindow = 120
 
     /// True when the text immediately before `#` (in `piece`, continuing backwards into `preceding`
-    /// across inline Markdown runs) is one of `excludedPrecedingWords` followed only by spaces.
+    /// across inline Markdown runs) says the number is another tracker's (`trackerBefore`).
     static func hasExcludedPrecedingWord(in piece: String, before hashIndex: String.Index, preceding: String = "") -> Bool {
-        enum Cursor {
-            case piece(String.Index)
-            case preceding(String.Index)
-        }
-        func prev(_ cursor: Cursor) -> (Character, Cursor)? {
-            switch cursor {
-            case .piece(let i):
-                if i > piece.startIndex {
-                    let p = piece.index(before: i)
-                    return (piece[p], .piece(p))
-                }
-                guard !preceding.isEmpty else { return nil }
-                let p = preceding.index(before: preceding.endIndex)
-                return (preceding[p], .preceding(p))
-            case .preceding(let i):
-                guard i > preceding.startIndex else { return nil }
-                let p = preceding.index(before: i)
-                return (preceding[p], .preceding(p))
-            }
-        }
-        var cursor: Cursor = .piece(hashIndex)
-        var sawSpace = false
-        while let (ch, next) = prev(cursor), isHorizontalSpace(ch) {
-            sawSpace = true
-            cursor = next
-        }
-        guard sawSpace else { return false }
-
-        var reversedWord: [Character] = []
-        while let (ch, next) = prev(cursor), isASCIIWordChar(ch) {
-            reversedWord.append(ch)
-            cursor = next
-            if reversedWord.count > 8 { return false }
-        }
-        guard !reversedWord.isEmpty else { return false }
-        return excludedPrecedingWords.contains(String(reversedWord.reversed()).lowercased())
-    }
-
-    private static func isHorizontalSpace(_ ch: Character) -> Bool {
-        ch == " " || ch == "\t" || ch == "\u{00A0}" || ch == "\u{3000}"
-    }
-
-    private static func isASCIIWordChar(_ ch: Character) -> Bool {
-        ch.isASCII && (ch.isLetter || ch.isNumber || ch == "_")
+        var tail = String(piece[..<hashIndex].suffix(trackerWindow))
+        if tail.count < trackerWindow { tail = String(preceding.suffix(trackerWindow - tail.count)) + tail }
+        return trackerBefore?.firstMatch(in: tail, range: NSRange(tail.startIndex..., in: tail)) != nil
     }
 
     /// `#channel` ended at `end`; when `:#12` follows, the number and the index after it. The

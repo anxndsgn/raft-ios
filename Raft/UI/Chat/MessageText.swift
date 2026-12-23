@@ -527,8 +527,8 @@ enum MessageMarkup {
         let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
         let parsed = (try? AttributedString(markdown: trimmed, options: options)) ?? AttributedString(trimmed)
         var runs: [Run] = []
-        // Only the last ~24 characters of preceding text are ever inspected by `segments`
-        // (sigil boundary + 8-char excluded word check). Keeping a short tail makes this O(M) instead of O(M²).
+        // Only the last `TaskRefSyntax.trackerWindow` characters of preceding text are ever inspected by `segments`
+        // (sigil boundary + the tracker words before a number). Keeping a short tail makes this O(M) instead of O(M²).
         var precedingTail = ""
         for run in parsed.runs {
             let text = String(parsed[run.range].characters)
@@ -541,12 +541,12 @@ enum MessageMarkup {
                 link: run.link,
                 segments: run.link != nil ? [] : MessageTextBuilder.segments(text, preceding: precedingTail)
             ))
-            if text.count >= 24 {
-                precedingTail = String(text.suffix(24))
+            if text.count >= TaskRefSyntax.trackerWindow {
+                precedingTail = String(text.suffix(TaskRefSyntax.trackerWindow))
             } else {
                 precedingTail += text
-                if precedingTail.count > 24 {
-                    precedingTail = String(precedingTail.suffix(24))
+                if precedingTail.count > TaskRefSyntax.trackerWindow {
+                    precedingTail = String(precedingTail.suffix(TaskRefSyntax.trackerWindow))
                 }
             }
         }
