@@ -97,6 +97,10 @@ final class CreateAgentStore {
     private(set) var runtimeFromCard = false
     /// The card's runtime, not selectable on this computer: the runtime is left empty.
     private(set) var unsupportedCardRuntime: String?
+    /// The card's model and reasoning effort as the form took them, by field.
+    private(set) var suggestedFieldValues: [String: String] = [:]
+    /// The user picked another computer or runtime: its own defaults hold from then on.
+    @ObservationIgnored private var modelSuggestionDropped = false
     /// The user picked a runtime: the card's no longer applies.
     @ObservationIgnored private var runtimeChosenByUser = false
 
@@ -207,6 +211,17 @@ final class CreateAgentStore {
         runtimeFromCard && selectedRuntimeId != nil && selectedRuntimeId == card?.suggestedRuntime
     }
 
+    /// The model or effort is the one the card suggested: gone once changed, back when picked again.
+    func showsSuggestedChip(for fieldKey: String) -> Bool {
+        guard let suggested = suggestedFieldValues[fieldKey] else { return false }
+        return formValues[fieldKey]?.stringValue == suggested
+    }
+
+    private func dropModelSuggestion() {
+        modelSuggestionDropped = true
+        suggestedFieldValues = [:]
+    }
+
     /// The card's suggested variables: a block in Advanced while the Agent runs on a computer.
     var showsSuggestedEnv: Bool {
         guard let card, !card.isCloud, !card.suggestedEnvVars.isEmpty else { return false }
@@ -229,6 +244,7 @@ final class CreateAgentStore {
             RuntimeFormEngine.isVisible(fieldKey: key, definition: def, values: formValues)
                 && !RuntimeFormEngine.isAdvanced(fieldKey: key, definition: def, values: formValues)
                 && RuntimeFormEngine.fieldKind(for: key, definition: def) != .unknown
+                && !RuntimeFormEngine.isNotOffered(fieldKey: key, definition: def, optionSources: optionSources, values: formValues)
         }
     }
 
@@ -239,6 +255,7 @@ final class CreateAgentStore {
             RuntimeFormEngine.isVisible(fieldKey: key, definition: def, values: formValues)
                 && RuntimeFormEngine.isAdvanced(fieldKey: key, definition: def, values: formValues)
                 && RuntimeFormEngine.fieldKind(for: key, definition: def) != .unknown
+                && !RuntimeFormEngine.isNotOffered(fieldKey: key, definition: def, optionSources: optionSources, values: formValues)
         }
     }
 
@@ -345,6 +362,7 @@ final class CreateAgentStore {
         guard next != target, lockedMachineId == nil else { return }
         target = next
         computerFromCard = false
+        dropModelSuggestion()
         fieldErrors = [:]
         formDefinition = nil
         optionSources = [:]
@@ -372,6 +390,7 @@ final class CreateAgentStore {
         guard runtimeId != selectedRuntimeId else { return }
         selectedRuntimeId = runtimeId
         runtimeChosenByUser = true
+        dropModelSuggestion()
         runtimeFromCard = false
         unsupportedCardRuntime = nil
         fieldErrors = [:]
@@ -525,7 +544,7 @@ final class CreateAgentStore {
             guard let runtimeId = selectedRuntimeId, let def = formDefinition else {
                 return .failed(message: L10n.t("ios_agent_create_failed", "Couldn’t create Agent. Try again."))
             }
-            var submittedValues = RuntimeFormEngine.submissionValues(definition: def, values: formValues)
+            var submittedValues = RuntimeFormEngine.submissionValues(definition: def, optionSources: optionSources, values: formValues)
             if showsSuggestedEnv {
                 // The ticked suggestions and the hand-written rows (those win), in
                 // `formValues.envVars` even when the form has no such field, like the web (§15 Q6).
@@ -693,7 +712,19 @@ final class CreateAgentStore {
 
             formDefinition = def
             optionSources = loadedSources
-            let seeded = RuntimeFormEngine.initialValues(definition: def, optionSources: loadedSources)
+            var seeded = RuntimeFormEngine.initialValues(definition: def, optionSources: loadedSources)
+            suggestedFieldValues = [:]
+            if let card, !card.isCloud, !modelSuggestionDropped {
+                let taken = RuntimeFormEngine.applySuggestion(
+                    model: card.suggestedModel,
+                    effort: card.suggestedEffort,
+                    values: seeded,
+                    definition: def,
+                    optionSources: loadedSources
+                )
+                seeded = taken.values
+                suggestedFieldValues = taken.applied
+            }
             formValues = seeded
             rebuildMapRows(definition: def, values: seeded)
             advancedExpanded = RuntimeFormEngine.hasNonEmptyAdvancedValue(definition: def, values: seeded) || showsSuggestedEnv

@@ -114,6 +114,9 @@ struct CreateAgentSheet: View {
             // A card's sheet opens on its prefilled form, not the keyboard.
             if card == nil { nameFocused = true }
             await s.load()
+            #if DEBUG
+            if let request = ActionCardPreviewGallery.prepare(s) { optionPickerRequest = request }
+            #endif
         }
         .onChange(of: store?.requiredComputerProblem) { old, new in
             if old != nil, new == nil { store?.requiredComputerCameOnline() }
@@ -675,13 +678,37 @@ struct CreateAgentSheet: View {
 
     // MARK: Generic Runtime Form Field Renderer (§23.7)
 
+    /// The model and the reasoning effort are named here (the server's names are English);
+    /// other fields by the server.
+    private func fieldLabel(_ fieldKey: String, server: String?) -> String {
+        switch fieldKey {
+        case RuntimeFormEngine.modelKey: L10n.t("ios_agent_create_model", "Model")
+        case RuntimeFormEngine.effortKey: ReasoningEffort.fieldLabel
+        default: server ?? fieldKey
+        }
+    }
+
+    private func choiceName(_ choice: RuntimeFormOptionChoice, fieldKey: String) -> String {
+        guard fieldKey == RuntimeFormEngine.effortKey else { return choice.displayLabel }
+        return ReasoningEffort.name(choice.value, serverLabel: choice.displayLabel)
+    }
+
+    /// A short list opens as a menu. The effort always does, the model never.
+    private func usesMenu(_ fieldKey: String, _ resolved: ResolvedOptionChoices) -> Bool {
+        switch fieldKey {
+        case RuntimeFormEngine.effortKey: !resolved.customValueAllowed
+        case RuntimeFormEngine.modelKey: false
+        default: resolved.choices.count <= 6 && !resolved.customValueAllowed
+        }
+    }
+
     @ViewBuilder
     private func runtimeFieldRow(_ store: CreateAgentStore, fieldKey: String) -> some View {
         if let def = store.formDefinition {
             let kind = RuntimeFormEngine.fieldKind(for: fieldKey, definition: def)
             let loc = def.uiSchema.localization[fieldKey]
             let prop = def.dataSchema.properties[fieldKey]
-            let label = loc?.label ?? prop?.title ?? fieldKey
+            let label = fieldLabel(fieldKey, server: loc?.label ?? prop?.title)
             let required = RuntimeFormEngine.isRequired(fieldKey: fieldKey, definition: def, values: store.formValues)
             let error = store.fieldErrors[fieldKey]
             let hasFooter = !(loc?.hint?.isEmpty ?? true) || error != nil
@@ -745,7 +772,10 @@ struct CreateAgentSheet: View {
         let resolved = store.resolvedChoices(for: fieldKey)
         let currentValue = store.formValues[fieldKey]?.stringValue ?? ""
         let currentChoice = resolved.choices.first { $0.value == currentValue }
-        let displayValue = currentChoice?.displayLabel ?? (currentValue.isEmpty ? "—" : currentValue)
+        let displayValue = currentChoice.map { choiceName($0, fieldKey: fieldKey) } ?? (currentValue.isEmpty ? "—" : currentValue)
+        let suggested = store.showsSuggestedChip(for: fieldKey)
+        let suggestedText: String? = suggested ? L10n.t("ios_agent_create_suggested_by_agent", "Suggested by Agent") : nil
+        let spoken = [label, displayValue, suggestedText].compactMap { $0 }.joined(separator: ", ")
 
         if resolved.isUnavailable {
             HStack(spacing: 8) {
@@ -771,7 +801,7 @@ struct CreateAgentSheet: View {
         } else if resolved.choices.isEmpty && resolved.customValueAllowed {
             // Degenerates to single-line input when customValueAllowed and no options (§23.7).
             textFieldView(store, fieldKey: fieldKey, label: label, placeholder: placeholder, required: false, isURI: false, isMono: false)
-        } else if resolved.choices.count <= 6 && !resolved.customValueAllowed {
+        } else if usesMenu(fieldKey, resolved) {
             // Short list: system Menu (§23.7).
             Menu {
                 ForEach(resolved.choices) { choice in
@@ -780,31 +810,17 @@ struct CreateAgentSheet: View {
                         store.setFieldValue(.string(choice.value), for: fieldKey)
                     } label: {
                         if choice.value == currentValue {
-                            Label(choice.displayLabel, systemImage: "checkmark")
+                            Label(choiceName(choice, fieldKey: fieldKey), systemImage: "checkmark")
                         } else {
-                            Text(verbatim: choice.displayLabel)
+                            Text(verbatim: choiceName(choice, fieldKey: fieldKey))
                         }
                     }
                 }
             } label: {
-                HStack(spacing: 8) {
-                    Text(verbatim: label)
-                        .raftFont(.rowTitleMedium)
-                        .foregroundStyle(Color.raftTextPrimary)
-                    Spacer(minLength: 8)
-                    Text(verbatim: displayValue)
-                        .raftFont(.callout)
-                        .foregroundStyle(Color.raftTextSecondary)
-                        .lineLimit(1)
-                    pickerChevron
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .frame(maxWidth: .infinity, minHeight: 48)
-                .contentShape(Rectangle())
+                CreateAgentOptionRowLabel(label: label, value: displayValue, suggested: suggested) { pickerChevron }
             }
             .buttonStyle(RowButtonStyle())
-            .accessibilityLabel(Text(verbatim: "\(label), \(displayValue)"))
+            .accessibilityLabel(Text(verbatim: spoken))
             .accessibilityIdentifier("create-agent-field-\(fieldKey)")
         } else {
             // Long list or customValueAllowed: nested picker sheet (§23.6.3).
@@ -815,25 +831,11 @@ struct CreateAgentSheet: View {
                     mode: .runtimeField(fieldKey: fieldKey, sourceId: sourceId, title: label, isModelField: isModel)
                 )
             } label: {
-                HStack(spacing: 8) {
-                    Text(verbatim: label)
-                        .raftFont(.rowTitleMedium)
-                        .foregroundStyle(Color.raftTextPrimary)
-                    Spacer(minLength: 8)
-                    Text(verbatim: displayValue)
-                        .raftFont(.callout)
-                        .foregroundStyle(Color.raftTextSecondary)
-                        .lineLimit(1)
-                    pickerChevron
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .frame(maxWidth: .infinity, minHeight: 48)
-                .contentShape(Rectangle())
+                CreateAgentOptionRowLabel(label: label, value: displayValue, suggested: suggested) { pickerChevron }
             }
             .buttonStyle(RowButtonStyle())
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: "\(label), \(displayValue)"))
+            .accessibilityLabel(Text(verbatim: spoken))
             .accessibilityAddTraits(.isButton)
             .accessibilityIdentifier("create-agent-field-\(fieldKey)")
         }
@@ -1157,6 +1159,56 @@ struct CardCreateButtonChrome: ViewModifier {
         } else {
             content.tint(.raftPink)
         }
+    }
+}
+
+/// A choice's row: its name (with "Suggested by Agent" under it), the value and the chevron.
+struct CreateAgentOptionRowLabel<Chevron: View>: View {
+    let label: String
+    let value: String
+    let suggested: Bool
+    @ViewBuilder let chevron: () -> Chevron
+
+    var body: some View {
+        HStack(spacing: 8) {
+            // The value beside the label; under it where it does not fit.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    title
+                    Spacer(minLength: 8)
+                    valueText.lineLimit(1)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    title
+                    valueText
+                        .lineLimit(3)
+                        .multilineTextAlignment(.leading)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            chevron()
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, minHeight: 48)
+        .contentShape(Rectangle())
+    }
+
+    private var title: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(verbatim: label)
+                .raftFont(.rowTitleMedium)
+                .foregroundStyle(Color.raftTextPrimary)
+            if suggested {
+                CreateAgentTagChip(text: L10n.t("ios_agent_create_suggested_by_agent", "Suggested by Agent"), style: .suggested)
+            }
+        }
+    }
+
+    private var valueText: some View {
+        Text(verbatim: value)
+            .raftFont(.callout)
+            .foregroundStyle(Color.raftTextSecondary)
     }
 }
 

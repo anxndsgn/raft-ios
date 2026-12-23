@@ -116,6 +116,34 @@ struct CreateAgentPreferences: Sendable {
     }
 }
 
+// MARK: Reasoning effort
+
+/// The names of reasoning efforts. The server's option labels are English whatever the app's
+/// language: the known ones are said here, others by the server's label.
+enum ReasoningEffort {
+    /// Every id a card may suggest (server `REASONING_EFFORTS`).
+    static let known: Set<String> = ["off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"]
+
+    static var fieldLabel: String { L10n.t("ios_agent_create_reasoning_effort", "Reasoning effort") }
+
+    static func name(_ value: String, serverLabel: String? = nil) -> String {
+        switch value {
+        case "": return L10n.t("ios_agent_create_default_badge", "Default")
+        // The server's id is "off"; the copy names it "none".
+        case "none", "off": return L10n.t("reasoning_effort_none", "Off")
+        case "minimal": return L10n.t("reasoning_effort_minimal", "Minimal")
+        case "low": return L10n.t("reasoning_effort_low", "Low")
+        case "medium": return L10n.t("reasoning_effort_medium", "Medium")
+        case "high": return L10n.t("reasoning_effort_high", "High")
+        case "xhigh": return L10n.t("reasoning_effort_xhigh", "Extra high")
+        case "max": return L10n.t("reasoning_effort_max", "Max")
+        default:
+            if let serverLabel, !serverLabel.isEmpty, serverLabel != value { return serverLabel }
+            return value.prefix(1).uppercased() + value.dropFirst()
+        }
+    }
+}
+
 // MARK: Runtime Form v2 / v3 Engine (§23.4, §23.5, §23.7)
 
 enum RuntimeFormFieldKind: Sendable, Equatable {
@@ -141,6 +169,10 @@ struct ResolvedOptionChoices: Sendable, Equatable {
 }
 
 enum RuntimeFormEngine {
+    /// The fields a model and its reasoning effort are submitted under, in every runtime's form.
+    static let modelKey = "model"
+    static let effortKey = "reasoningEffort"
+
     /// Normalizes a JSON pointer (`/command`, `#/properties/command`, `/formValues/command`, `command`) to its field key.
     static func fieldKey(fromPointer pointer: String) -> String? {
         var s = pointer.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -226,6 +258,59 @@ enum RuntimeFormEngine {
             }
         }
         return true
+    }
+
+    /// An optional dependent field whose parent's value has no entry in its loaded source: this
+    /// model takes no reasoning effort. Not shown and not sent (the web's `hiddenAsUnavailable`).
+    static func isNotOffered(
+        fieldKey: String,
+        definition: RuntimeFormDefinition,
+        optionSources: [String: RuntimeFormOptionSource],
+        values: [String: JSONValue]
+    ) -> Bool {
+        guard case .dependentSelect(let sourceId, let dependsOn) = fieldKind(for: fieldKey, definition: definition),
+              let source = optionSources[sourceId], !source.isUnavailable, !source.customValueAllowed,
+              !isRequired(fieldKey: fieldKey, definition: definition, values: values) else { return false }
+        let parent = values[dependsOn]?.stringValue ?? ""
+        return source.optionsByValue[parent] == nil && source.customValueAllowedByValue[parent] == nil
+    }
+
+    /// A card's suggested model and effort laid over the form's starting values, as the web and
+    /// the official app do (`applySuggestedRuntimeModel`): the model only where the form lists
+    /// it, then the effort only where that model offers it. A model that is not listed takes its
+    /// effort with it; an effort alone goes to the form's own model. `applied`: what was taken.
+    static func applySuggestion(
+        model: String?,
+        effort: String?,
+        values: [String: JSONValue],
+        definition: RuntimeFormDefinition,
+        optionSources: [String: RuntimeFormOptionSource]
+    ) -> (values: [String: JSONValue], applied: [String: String]) {
+        func offers(_ key: String, _ value: String, in current: [String: JSONValue]) -> Bool {
+            guard isVisible(fieldKey: key, definition: definition, values: current) else { return false }
+            let resolved = resolvedChoices(for: key, definition: definition, optionSources: optionSources, values: current)
+            return !value.isEmpty && !resolved.isUnavailable && resolved.choices.contains { $0.value == value }
+        }
+        func apply(_ key: String, _ value: String, to current: [String: JSONValue]) -> [String: JSONValue] {
+            applyChange(fieldKey: key, newValue: .string(value), values: current, definition: definition, optionSources: optionSources)
+        }
+
+        var next = values
+        var applied: [String: String] = [:]
+        if let model {
+            guard offers(modelKey, model, in: next) else { return (values, [:]) }
+            // The suggested model starts at its own default effort, not the default model's.
+            if case .dependentSelect(_, modelKey) = fieldKind(for: effortKey, definition: definition) {
+                next[effortKey] = .string("")
+            }
+            next = apply(modelKey, model, to: next)
+            applied[modelKey] = model
+        }
+        if let effort, offers(effortKey, effort, in: next) {
+            next = apply(effortKey, effort, to: next)
+            applied[effortKey] = effort
+        }
+        return (next, applied)
     }
 
     /// Evaluates unconditional `dataSchema.required` and v3 `dataSchema.allOf` conditional `if / then / else`.
@@ -479,15 +564,18 @@ enum RuntimeFormEngine {
         return false
     }
 
-    /// Builds the `formValues` payload containing only visible, known fields.
+    /// Builds the `formValues` payload containing only visible, known fields. With
+    /// `optionSources`, also without those the chosen parent value has no options for.
     static func submissionValues(
         definition: RuntimeFormDefinition,
+        optionSources: [String: RuntimeFormOptionSource] = [:],
         values: [String: JSONValue]
     ) -> [String: JSONValue] {
         var result: [String: JSONValue] = [:]
         for key in orderedFieldKeys(definition: definition) {
             guard isVisible(fieldKey: key, definition: definition, values: values),
-                  fieldKind(for: key, definition: definition) != .unknown else { continue }
+                  fieldKind(for: key, definition: definition) != .unknown,
+                  !isNotOffered(fieldKey: key, definition: definition, optionSources: optionSources, values: values) else { continue }
             if let value = values[key] {
                 if case .object(let map) = value {
                     let cleaned = map.filter { !$0.key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }

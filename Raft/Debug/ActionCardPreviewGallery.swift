@@ -8,7 +8,9 @@ import SwiftUI
 /// after a short wait, and nothing leaves the device.
 ///
 /// Streams: `acard-agent` (A1, its sheet `-sheet`, `-env`), `acard-agent-offline` (A2b),
-/// `acard-agent-suggested`, `acard-agent-unsupported`, `acard-agent-cloud` (A1b, `-cloud-sheet`),
+/// `acard-model` (batch 2: a suggested model and reasoning effort on the card; its form `-sheet`,
+/// `-changed` with another model picked, `-picker` the model picker, `-custom` the picker with an
+/// ID typed), `acard-agent-suggested`, `acard-agent-unsupported`, `acard-agent-cloud` (A1b, `-cloud-sheet`),
 /// `acard-channel` (C1, `-sheet`, `-invalid` C2b, `-picker` C2c), `acard-members` (M1, `-sheet`,
 /// `-nothing` M2b), `acard-done` (A3 C3 M3 M3b S5), `acard-states` (S1 S2 S3 S3b U1),
 /// `acard-blocked` (own request, joint copy), `acard-member` / `acard-guest` (roles),
@@ -79,12 +81,34 @@ enum ActionCardPreviewGallery {
         switch screen {
         case "acard-agent-sheet", "acard-agent-env", "acard-agent-offline", "acard-agent-suggested", "acard-agent-unsupported":
             return "x-agent"
+        case "acard-model-sheet", "acard-model-changed", "acard-model-picker", "acard-model-custom": return "x-agent"
         case "acard-agent-cloud-sheet": return "x-agent-cloud"
         case "acard-channel-sheet", "acard-channel-invalid", "acard-channel-picker": return "x-channel"
         case "acard-members-sheet", "acard-members-nothing": return "x-members"
         default: return nil
         }
     }
+
+    /// The state a screen's form opens in, once loaded; the picker to open over it.
+    static func prepare(_ store: CreateAgentStore) -> CreateAgentOptionPickerRequest? {
+        switch screen {
+        case "acard-model-changed":
+            store.setFieldValue(.string("claude-sonnet-4-6"), for: RuntimeFormEngine.modelKey)
+            return nil
+        case "acard-model-picker", "acard-model-custom":
+            return CreateAgentOptionPickerRequest(mode: .runtimeField(
+                fieldKey: RuntimeFormEngine.modelKey,
+                sourceId: "claude.models",
+                title: L10n.t("ios_agent_create_model", "Model"),
+                isModelField: true
+            ))
+        default:
+            return nil
+        }
+    }
+
+    /// The model picker's search as `acard-model-custom` opens it.
+    static var modelQuery: String { screen == "acard-model-custom" ? "claude-opus-5-preview" : "" }
 
     // MARK: Conversations
 
@@ -110,6 +134,8 @@ enum ActionCardPreviewGallery {
     private static func cards(for screen: String) -> [[String: Any]] {
         switch screen {
         case "acard-agent", "acard-agent-env": return [agentCard("x-agent", minutes: 6)]
+        case "acard-model", "acard-model-changed", "acard-model-picker", "acard-model-custom":
+            return [agentCard("x-agent", minutes: 6, model: "claude-opus-4-6", effort: "high")]
         case "acard-agent-offline": return [agentCard("x-agent", minutes: 6, computer: ("requiredComputer", "m-air"))]
         case "acard-agent-suggested": return [agentCard("x-agent", minutes: 6, computer: ("suggestedComputer", "m-mini"), runtime: "codex", env: [:])]
         case "acard-agent-unsupported": return [agentCard("x-agent", minutes: 6, computer: ("suggestedComputer", "m-studio"), runtime: "gemini", env: [:])]
@@ -208,7 +234,8 @@ enum ActionCardPreviewGallery {
 
     private static func agentCard(
         _ id: String, minutes: Double, state: String = "prepared", computer: (String, String)? = ("requiredComputer", "m-studio"),
-        runtime: String = "claude", env: [String: String]? = nil, name: String = "spark-coder", extra: [String: Any] = [:]
+        runtime: String = "claude", env: [String: String]? = nil, name: String = "spark-coder",
+        model: String? = nil, effort: String? = nil, extra: [String: Any] = [:]
     ) -> [String: Any] {
         var action: [String: Any] = [
             "type": "agent:create",
@@ -224,6 +251,8 @@ enum ActionCardPreviewGallery {
             ],
         ]
         if let computer { action[computer.0] = computer.1 }
+        if let model { action["suggestedModel"] = model }
+        if let effort { action["suggestedEffort"] = effort }
         return card(id, minutes: minutes, state: state, action: action, title: t("Create Agent \(name)", "创建 Agent \(name)"), extra: extra)
     }
 
@@ -353,7 +382,7 @@ enum ActionCardPreviewGallery {
                 "m-air": RuntimeSelectionCatalog(machineId: "m-air", options: [claude, codex]),
             ],
             forms: ["claude": form("claude"), "codex": form("codex")],
-            sources: sources("claude", providers: [("anthropic", "Anthropic")], models: ["anthropic": [("claude-sonnet-4-6", "Claude Sonnet 4.6"), ("claude-opus-4-6", "Claude Opus 4.6")]])
+            sources: sources("claude", providers: [("anthropic", "Anthropic")], models: ["anthropic": [("claude-sonnet-4-6", "Claude Sonnet 4.6"), ("claude-opus-4-6", "Claude Opus 4.6"), ("claude-haiku-4-5", "Claude Haiku 4.5")]], custom: true)
                 .merging(sources("codex", providers: [("openai", "OpenAI")], models: ["openai": [("gpt-5-codex", "GPT-5 Codex"), ("gpt-5", "GPT-5")]])) { first, _ in first },
             create: { request in
                 if let failure = ActionCardFixtures.failure(for: request.actionCardMessageId, step: .create) { throw failure }
@@ -405,13 +434,14 @@ enum ActionCardPreviewGallery {
         )
     }
 
-    private static func sources(_ runtime: String, providers: [(String, String)], models: [String: [(String, String)]]) -> [String: RuntimeFormOptionSource] {
+    private static func sources(_ runtime: String, providers: [(String, String)], models: [String: [(String, String)]], custom: Bool = false) -> [String: RuntimeFormOptionSource] {
         let choices = { (list: [(String, String)]) in list.map { RuntimeFormOptionChoice(value: $0.0, label: $0.1) } }
         return [
             "\(runtime).providers": RuntimeFormOptionSource(sourceId: "\(runtime).providers", kind: "select", options: choices(providers), defaultValue: providers.first?.0),
             "\(runtime).models": RuntimeFormOptionSource(
                 sourceId: "\(runtime).models",
                 kind: "dependent_select",
+                customValueAllowed: custom,
                 optionsByValue: models.mapValues(choices),
                 defaultValueByValue: models.compactMapValues { $0.first?.0 }
             ),

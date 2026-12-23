@@ -403,8 +403,10 @@ struct CreateAgentOptionPickerSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
-    @State private var detent: PresentationDetent = .medium
+    @State private var detent: PresentationDetent = Self.halfSheet
     @FocusState private var searchFocused: Bool
+
+    private static let halfSheet = PresentationDetent.height(452)
 
     private var title: String {
         switch request.mode {
@@ -468,12 +470,15 @@ struct CreateAgentOptionPickerSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large], selection: $detent)
+        .presentationDetents([Self.halfSheet, .large], selection: $detent)
         .presentationDragIndicator(.visible)
         .presentationBackground(Color.raftCanvasWarm)
         .onChange(of: searchFocused) { _, focused in
             if focused { detent = .large }
         }
+        #if DEBUG
+        .onAppear { query = ActionCardPreviewGallery.modelQuery }
+        #endif
     }
 
     @ViewBuilder
@@ -520,8 +525,8 @@ struct CreateAgentOptionPickerSheet: View {
                         if index > 0 { RowDivider(inset: 14) }
                         choiceRow(
                             label: choice.displayLabel,
-                            subtitle: choice.description ?? (choice.displayLabel != choice.value ? choice.value : nil),
-                            subtitleMono: choice.description == nil,
+                            subtitle: subtitle(for: choice, isModel: fieldKey == RuntimeFormEngine.modelKey),
+                            subtitleMono: fieldKey == RuntimeFormEngine.modelKey || choice.description == nil,
                             isDefault: choice.value == resolved.defaultValue,
                             selected: choice.value == selectedValue
                         ) {
@@ -585,6 +590,14 @@ struct CreateAgentOptionPickerSheet: View {
         }
     }
 
+    /// A model by its ID; other values by the server's words for them.
+    private func subtitle(for choice: RuntimeFormOptionChoice, isModel: Bool) -> String? {
+        let value = choice.displayLabel != choice.value ? choice.value : nil
+        return isModel ? value : choice.description ?? value
+    }
+
+    private static let idFont = RaftFont(name: RaftFont.mono, size: 12, lineHeight: 16, relativeTo: .caption)
+
     private func choiceRow(
         label: String,
         subtitle: String?,
@@ -607,12 +620,12 @@ struct CreateAgentOptionPickerSheet: View {
                                 .foregroundStyle(Color.raftInk)
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 2)
-                                .background(Color.taskDoneSoft, in: Capsule())
+                                .background(Color.taskDoneSoft, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                         }
                     }
                     if let subtitle, !subtitle.isEmpty {
                         Text(verbatim: subtitle)
-                            .font(subtitleMono ? .custom(RaftFont.mono, size: 12, relativeTo: .caption) : RaftFont.footnote.font)
+                            .raftFont(subtitleMono ? Self.idFont : .footnote)
                             .foregroundStyle(Color.raftTextTertiary)
                             .lineLimit(2)
                     }
@@ -626,8 +639,8 @@ struct CreateAgentOptionPickerSheet: View {
                 }
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .frame(minHeight: 50)
+            .padding(.vertical, 9)
+            .frame(minHeight: 58)
             .contentShape(Rectangle())
         }
         .buttonStyle(RowButtonStyle())

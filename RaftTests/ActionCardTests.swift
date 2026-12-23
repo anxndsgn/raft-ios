@@ -36,10 +36,27 @@ struct ActionCardDecodingTests {
         #expect(action.name == "spark-coder")
         #expect(action.requiredComputer == "m-1")
         #expect(action.suggestedRuntime == "claude")
+        #expect(action.suggestedModel == nil)
+        #expect(action.suggestedEffort == nil)
         #expect(action.suggestedEnvVars.map(\.key) == ["HTTP_PROXY", "claude_config_dir"])
         #expect(card.draftHint == "Because")
         #expect(card.confirmationVersion == 3)
         #expect(card.state == .prepared)
+    }
+
+    @Test func agentCreateReadsTheSuggestedModelAndEffort() {
+        func read(_ fields: String) -> AgentCreateCardAction? {
+            guard case .agentCreate(let action)? = card(metadata(action: #"{"type":"agent:create","name":"a",\#(fields)}"#)).action else { return nil }
+            return action
+        }
+        let action = read(#""suggestedModel":" claude-opus-4-6 ","suggestedEffort":"high""#)
+        #expect(action?.suggestedModel == "claude-opus-4-6")
+        #expect(action?.suggestedEffort == "high")
+        // An effort this app does not know is no suggestion (the official app's rule).
+        let unknown = read(#""suggestedModel":"","suggestedEffort":"galactic""#)
+        #expect(unknown != nil)
+        #expect(unknown?.suggestedModel == nil)
+        #expect(unknown?.suggestedEffort == nil)
     }
 
     @Test func channelCreateStripsTheHashAndDuplicates() {

@@ -225,6 +225,84 @@ struct RuntimeFormEngineTests {
         ]
     }
 
+    // MARK: A card's model and reasoning effort
+
+    /// `claude-opus` with efforts of its own (the sample has none for it).
+    private func suggestionSources() -> [String: RuntimeFormOptionSource] {
+        var sources = sampleSources()
+        sources["efforts"]?.optionsByValue["claude-opus"] = [
+            RuntimeFormOptionChoice(value: "", label: "Default"),
+            RuntimeFormOptionChoice(value: "low", label: "Low"),
+            RuntimeFormOptionChoice(value: "high", label: "High"),
+        ]
+        sources["efforts"]?.defaultValueByValue["claude-opus"] = "low"
+        return sources
+    }
+
+    private func suggest(_ model: String?, _ effort: String?) -> (values: [String: JSONValue], applied: [String: String]) {
+        let def = sampleDefinition()
+        let sources = suggestionSources()
+        let initial = RuntimeFormEngine.initialValues(definition: def, optionSources: sources)
+        return RuntimeFormEngine.applySuggestion(model: model, effort: effort, values: initial, definition: def, optionSources: sources)
+    }
+
+    @Test func aSuggestedModelAndEffortArePrefilled() {
+        let both = suggest("claude-opus", "high")
+        #expect(both.values["model"] == .string("claude-opus"))
+        #expect(both.values["reasoningEffort"] == .string("high"))
+        #expect(both.applied == ["model": "claude-opus", "reasoningEffort": "high"])
+        // The model alone starts at its own default effort.
+        #expect(suggest("claude-opus", nil).values["reasoningEffort"] == .string("low"))
+        // The effort alone goes to the form's model.
+        let effort = suggest(nil, "high")
+        #expect(effort.values["model"] == .string("claude-sonnet"))
+        #expect(effort.values["reasoningEffort"] == .string("high"))
+        #expect(effort.applied == ["reasoningEffort": "high"])
+    }
+
+    @Test func aSuggestionTheFormDoesNotOfferIsLeftOut() {
+        // An unlisted model takes its effort with it.
+        let unlisted = suggest("claude-next", "high")
+        #expect(unlisted.values["model"] == .string("claude-sonnet"))
+        #expect(unlisted.values["reasoningEffort"] == .string("medium"))
+        #expect(unlisted.applied.isEmpty)
+        // An effort the model does not offer: the model stays, with its default.
+        let effort = suggest("claude-opus", "max")
+        #expect(effort.values["reasoningEffort"] == .string("low"))
+        #expect(effort.applied == ["model": "claude-opus"])
+        #expect(suggest(nil, nil).applied.isEmpty)
+    }
+
+    @Test func aModelWithoutEffortsSendsNone() {
+        let def = sampleDefinition()
+        let sources = sampleSources()
+        let initial = RuntimeFormEngine.initialValues(definition: def, optionSources: sources)
+        #expect(!RuntimeFormEngine.isNotOffered(fieldKey: "reasoningEffort", definition: def, optionSources: sources, values: initial))
+        #expect(RuntimeFormEngine.submissionValues(definition: def, optionSources: sources, values: initial)["reasoningEffort"] == .string("medium"))
+        // The sample lists no efforts for this model.
+        let opus = RuntimeFormEngine.applyChange(fieldKey: "model", newValue: .string("claude-opus"), values: initial, definition: def, optionSources: sources)
+        #expect(RuntimeFormEngine.isNotOffered(fieldKey: "reasoningEffort", definition: def, optionSources: sources, values: opus))
+        let sent = RuntimeFormEngine.submissionValues(definition: def, optionSources: sources, values: opus)
+        #expect(sent["model"] == .string("claude-opus"))
+        #expect(sent["reasoningEffort"] == nil)
+    }
+
+    @Test func anotherProviderLeavesNoStaleModelOrEffort() {
+        let def = sampleDefinition()
+        let sources = suggestionSources()
+        let suggested = suggest("claude-opus", "high").values
+        let switched = RuntimeFormEngine.applyChange(fieldKey: "provider", newValue: .string("openrouter"), values: suggested, definition: def, optionSources: sources)
+        #expect(switched["model"] == .string("or-default"))
+        #expect(switched["reasoningEffort"] == .string("low"))
+    }
+
+    @Test func effortNames() {
+        #expect(ReasoningEffort.name("off", serverLabel: "No reasoning") == L10n.t("reasoning_effort_none", "Off"))
+        #expect(ReasoningEffort.name("xhigh", serverLabel: "x") == L10n.t("reasoning_effort_xhigh", "Extra high"))
+        #expect(ReasoningEffort.name("persistent", serverLabel: "Long running") == "Long running")
+        #expect(ReasoningEffort.name("ultra") == "Ultra")
+    }
+
     @Test func pointerNormalizationHandlesAllFormats() {
         #expect(RuntimeFormEngine.fieldKey(fromPointer: "/command") == "command")
         #expect(RuntimeFormEngine.fieldKey(fromPointer: "#/properties/apiKey") == "apiKey")

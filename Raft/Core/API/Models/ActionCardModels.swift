@@ -27,13 +27,18 @@ struct ActionCardEnvVar: Sendable, Hashable, Identifiable {
 }
 
 /// `agent:create`: name (1–60), description (≤ 500), a required or suggested computer (machine
-/// UUID), a suggested runtime, suggested env vars, hosting and a hosted model.
+/// UUID), a suggested runtime, model and reasoning effort, suggested env vars, hosting and a hosted model.
 struct AgentCreateCardAction: Sendable, Hashable {
     var name: String
     var description: String?
     var requiredComputer: String?
     var suggestedComputer: String?
     var suggestedRuntime: String?
+    /// The model id the form starts on, where the computer and runtime list it (not for a cloud
+    /// Agent, whose model is `model`).
+    var suggestedModel: String?
+    /// The reasoning effort the form starts on, one of `ReasoningEffort.known`.
+    var suggestedEffort: String?
     /// Sorted by key (a JSON object has no order once read).
     var suggestedEnvVars: [ActionCardEnvVar]
     /// `computer` / `antiproton`; nil = computer.
@@ -206,6 +211,8 @@ struct ActionCard: Sendable, Hashable {
                 requiredComputer: text(json["requiredComputer"]),
                 suggestedComputer: text(json["suggestedComputer"]),
                 suggestedRuntime: text(json["suggestedRuntime"]),
+                suggestedModel: text(json["suggestedModel"]).flatMap { $0.count <= 200 ? $0 : nil },
+                suggestedEffort: text(json["suggestedEffort"]).flatMap { ReasoningEffort.known.contains($0) ? $0 : nil },
                 suggestedEnvVars: vars.sorted { $0.key < $1.key },
                 hosting: text(json["hosting"]),
                 model: text(json["model"])

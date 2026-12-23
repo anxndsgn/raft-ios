@@ -378,6 +378,12 @@ private struct ActionCardContent: View {
                 if let runtime = action.suggestedRuntime {
                     rows.append(.init(id: "runtime", label: L10n.t("ios_acard_agent_suggested_runtime", "Suggested runtime"), value: .text(AgentProfile.runtimeDisplayName(runtime))))
                 }
+                if let model = action.suggestedModel {
+                    rows.append(.init(id: "model", label: L10n.t("ios_agent_create_model", "Model"), value: .text(model)))
+                }
+                if let effort = action.suggestedEffort {
+                    rows.append(.init(id: "effort", label: ReasoningEffort.fieldLabel, value: .text(ReasoningEffort.name(effort))))
+                }
                 if !action.suggestedEnvVars.isEmpty {
                     let count = action.suggestedEnvVars.count
                     rows.append(.init(id: "env", label: L10n.t("ios_acard_agent_env_label", "Environment variables"), value: .text(L10n.f("ios_acard_agent_env_count", "%1$lld variables", Int64(count)))))
