@@ -101,7 +101,7 @@ enum Batch1PreviewGallery {
         let expiresAt = batch1ISO(asked - 1_440)
         let options = [
             ["value": "now", "label": "Ship now and watch the crash reports"],
-            ["value": "staged", "label": "Start with 10% and widen it every day"],
+            ["value": "staged", "label": "Start with 10% of the testers, widen it a little every day, and stop at once if the crash rate goes up"],
             ["value": "wait", "label": "Wait until everyone signed off on it"],
         ]
         let action: [String: Any] = [
