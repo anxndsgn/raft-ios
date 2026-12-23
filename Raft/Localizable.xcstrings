@@ -29394,6 +29394,65 @@
         }
       }
     },
+    "md_table_a11y" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Table, %#@rows@, %#@columns@"
+          },
+          "substitutions" : {
+            "columns" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg column"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg columns"
+                    }
+                  }
+                }
+              }
+            },
+            "rows" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg row"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg rows"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "表格，%1$lld 行，%2$lld 列"
+          }
+        }
+      }
+    },
     "member_label_agent" : {
       "comment" : "gen-strings: Raft/Core/API/Models/ChannelManagementModels.swift:84, Raft/UI/Browse/AddMembersSheet.swift:216, Raft/UI/Chat/Composer.swift:1236",
       "extractionState" : "manual",

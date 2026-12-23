@@ -12,8 +12,42 @@ extension EnvironmentValues {
     @Entry var litextMessageBody = false
 }
 
-/// `MessageText` drawn with Litext: prose blocks as selectable `TextLabelView`s, code blocks as
-/// the SwiftUI `MessageCodeBlock` (its copy button kept).
+extension EnvironmentValues {
+    /// VoiceOver reads the message block by block (`MessageRowView`): it has headings, tables or
+    /// code, so each block says what it is. Else the row reads the body as one text.
+    @Entry var readsByBlock = false
+}
+
+/// How a prose block's text is set (`LitextMarkup`): the body, a heading, a table's cell.
+struct LitextProseStyle: Hashable {
+    /// All of it bold.
+    var strong = false
+    /// Every line exactly this tall; nil: the face's own, `leading` between lines.
+    var lineHeight: CGFloat?
+    var alignment: NSTextAlignment = .natural
+
+    static var body: LitextProseStyle { LitextProseStyle() }
+}
+
+/// A heading's text next to a body `body` points large, in the design's proportions: 20/26,
+/// 17/24, then 15/22 to a 15pt body.
+struct HeadingMetrics: Equatable {
+    var size: CGFloat
+    var lineHeight: CGFloat
+
+    init(level: Int, body: CGFloat) {
+        let (size, line): (CGFloat, CGFloat) = switch level {
+        case 1: (20, 26)
+        case 2: (17, 24)
+        default: (15, 22)
+        }
+        self.size = size * body / 15
+        lineHeight = line * body / 15
+    }
+}
+
+/// `MessageText` drawn with Litext: prose blocks and headings as selectable `TextLabelView`s,
+/// tables as `MessageTableBlock`, code blocks as the SwiftUI `MessageCodeBlock`.
 struct LitextMessageText: View {
     let content: String
     var mentions: [MessageMention] = []
@@ -34,6 +68,7 @@ struct LitextMessageText: View {
     @Environment(\.messageCollapse) private var collapse
     /// §24.3: the message these blocks belong to, for a partial quote's passage highlight.
     @Environment(\.quoteSelectionMessageId) private var messageId
+    @Environment(\.readsByBlock) private var readsByBlock
 
     /// §23.4: a code block cut through shows its header and three lines of code.
     @MainActor private static var codeMinVisibles: [CGFloat: CGFloat] = [:]
@@ -54,53 +89,28 @@ struct LitextMessageText: View {
     /// holding it (nil: none holds it as written — each block tries its own text).
     nonisolated static func passageBlock(_ blocks: [MessageBlock], needle: String) -> Int? {
         blocks.firstIndex { block in
-            if case .text(let text) = block { return text.contains(needle) }
-            return false
+            switch block {
+            case .text(let text), .heading(_, let text): return text.contains(needle)
+            case .code, .diagram, .table: return false
+            }
         }
     }
 
     var body: some View {
         let font = level.bodyFont(scale: scaledBody / 17)
         let blocks = MessageMarkup.blocks(content)
-        let folds = collapse != nil
         let needle = QuotePassage.shared.needle(for: messageId)
         let passageBlock = needle.flatMap { Self.passageBlock(blocks, needle: $0) }
-        CollapsibleBody(font: font, leading: bodyLeading) {
+        CollapsibleBody(font: font, leading: bodyLeading, spacing: 0) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
-                switch block {
-                case .text(let text):
-                    let attributed = LitextMarkup.attributed(
-                        text,
-                        mentions: mentions,
-                        currentUserId: currentUserId,
-                        channelNames: channelNames,
-                        taskRefs: taskRefs,
-                        artifactChips: artifactChips,
-                        size: font.size * (font.systemScale ?? 1),
-                        leading: bodyLeading,
-                        dark: scheme == .dark
-                    )
-                    LitextBodyLabel(
-                        text: attributed,
-                        // Only the first match in the message (build 14, Colo 6480 ④): one
-                        // block, its first match — not the first match of every text block.
-                        passage: passageBlock == nil || passageBlock == index ? needle : nil,
-                        onLink: { openURL($0) },
-                        onActions: rowLift == nil ? nil : { rowLift?.lift?() },
-                        overflow: LitextBodyLabel.overflow(size: font.size * (font.systemScale ?? 1))
-                    )
-                    // The label is drawn taller than its text at both ends; the layout keeps the
-                    // text's height (the row's height is the SwiftUI text's, as before).
-                    .padding(.top, -LitextBodyLabel.overflow(size: font.size * (font.systemScale ?? 1)).top)
-                    .padding(.bottom, -LitextBodyLabel.overflow(size: font.size * (font.systemScale ?? 1)).bottom)
-                    .collapseBlock(.text, active: folds, lines: collapse.map { CollapseTextLines(id: $0.id, text: text, fontSize: font.size * (font.systemScale ?? 1), attributed: attributed) })
-                case .code(let code, let info):
-                    MessageCodeBlock(code: code, language: info, font: font, color: .raftTextPrimary)
-                        .collapseBlock(.code(minVisible: codeMinVisible(font)), active: folds)
-                case .diagram(let source):
-                    MermaidBlockView(source: source, font: font)
-                        .collapseBlock(.solid, active: folds)
-                }
+                blockView(
+                    block,
+                    gap: MessageBlocks.gap(before: block, after: index > 0 ? blocks[index - 1] : nil),
+                    font: font,
+                    // Only the first match in the message (build 14, Colo 6480 ④): one
+                    // block, its first match, not the first match of every text block.
+                    passage: passageBlock == nil || passageBlock == index ? needle : nil
+                )
             }
         }
         .task(id: taskRefs != nil && content.contains("#") ? "\(taskRefs?.scopeChannelId ?? "")|\(taskRefs?.channelIdsByName.count ?? 0)|\(content)" : "") {
@@ -110,6 +120,88 @@ struct LitextMessageText: View {
                 && !store.isMissing(channelId: ref.channelId, number: ref.number) {
                 store.resolveRef(channelId: ref.channelId, number: ref.number)
             }
+        }
+    }
+
+    @ViewBuilder private func blockView(_ block: MessageBlock, gap: CGFloat, font: RaftFont, passage: String?) -> some View {
+        let folds = collapse != nil
+        switch block {
+        case .text(let text):
+            prose(text, heading: nil, gap: gap, font: font, passage: passage)
+        case .heading(let level, let text):
+            prose(text, heading: level, gap: gap, font: font, passage: passage)
+        case .table(let table):
+            MessageTableBlock(
+                table: table,
+                bodySize: font.size * (font.systemScale ?? 1),
+                mentions: mentions,
+                currentUserId: currentUserId,
+                channelNames: channelNames,
+                taskRefs: taskRefs,
+                artifactChips: artifactChips,
+                onActions: rowLift == nil ? nil : { rowLift?.lift?() }
+            )
+            .collapseBlock(.solid, active: folds, gap: gap)
+        case .code(let code, let info):
+            MessageCodeBlock(code: code, language: info, font: font, color: .raftTextPrimary)
+                .collapseBlock(.code(minVisible: codeMinVisible(font)), active: folds, gap: gap)
+        case .diagram(let source):
+            MermaidBlockView(source: source, font: font)
+                .collapseBlock(.solid, active: folds, gap: gap)
+        }
+    }
+
+    private func prose(_ text: String, heading: Int?, gap: CGFloat, font: RaftFont, passage: String?) -> some View {
+        let body = font.size * (font.systemScale ?? 1)
+        let metrics = heading.map { HeadingMetrics(level: $0, body: body) }
+        let size = metrics?.size ?? body
+        let attributed = LitextMarkup.attributed(
+            text,
+            mentions: mentions,
+            currentUserId: currentUserId,
+            channelNames: channelNames,
+            taskRefs: taskRefs,
+            artifactChips: artifactChips,
+            size: size,
+            leading: bodyLeading,
+            dark: scheme == .dark,
+            style: metrics.map { LitextProseStyle(strong: true, lineHeight: $0.lineHeight) } ?? .body
+        )
+        let overflow = LitextBodyLabel.overflow(size: size)
+        // A heading's lines are not those of the same words in a paragraph.
+        let lines = collapse.map {
+            CollapseTextLines(id: $0.id, text: heading == nil ? text : "\u{1}" + text, fontSize: size, attributed: attributed)
+        }
+        return LitextBodyLabel(
+            text: attributed,
+            passage: passage,
+            onLink: { openURL($0) },
+            onActions: rowLift == nil ? nil : { rowLift?.lift?() },
+            overflow: overflow
+        )
+        // The label is drawn taller than its text at both ends; the layout keeps the
+        // text's height (the row's height is the SwiftUI text's, as before).
+        .padding(.top, -overflow.top)
+        .padding(.bottom, -overflow.bottom)
+        .modifier(ProseAccessibility(active: readsByBlock, text: text, heading: heading != nil))
+        .collapseBlock(.text, active: collapse != nil, lines: lines, gap: gap)
+    }
+}
+
+/// VoiceOver on one prose block of a message read block by block (`readsByBlock`).
+private struct ProseAccessibility: ViewModifier {
+    let active: Bool
+    let text: String
+    let heading: Bool
+
+    func body(content: Content) -> some View {
+        if active {
+            content
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: PlainText.from(text).trimmingCharacters(in: .whitespacesAndNewlines)))
+                .accessibilityAddTraits(heading ? .isHeader : .isStaticText)
+        } else {
+            content
         }
     }
 }
@@ -141,17 +233,24 @@ struct LitextBodyLabel: UIViewRepresentable {
     nonisolated(unsafe) static var drawsOverflow = true
 
 
-    func makeUIView(context: Context) -> LitextBodyView {
+    /// A label for message text, `coordinator` answering its links and menus. It keeps the
+    /// coordinator weakly.
+    static func makeLabel(_ coordinator: Coordinator) -> LitextBodyView {
         let label = LitextBodyView()
-        label.topOverflow = overflow.top
         label.isSelectable = true
         label.backgroundColor = .clear
         label.isOpaque = false
         label.lineRenderer = ChipLineRenderer.shared
-        label.delegate = context.coordinator
+        label.delegate = coordinator
         label.linkHighlightColor = LitextBodyView.linkPressColor
-        context.coordinator.linkMenu.label = label
-        label.addInteraction(UIContextMenuInteraction(delegate: context.coordinator.linkMenu))
+        coordinator.linkMenu.label = label
+        label.addInteraction(UIContextMenuInteraction(delegate: coordinator.linkMenu))
+        return label
+    }
+
+    func makeUIView(context: Context) -> LitextBodyView {
+        let label = Self.makeLabel(context.coordinator)
+        label.topOverflow = overflow.top
         label.setContentHuggingPriority(.required, for: .vertical)
         label.setContentCompressionResistancePriority(.required, for: .vertical)
         label.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -473,6 +572,7 @@ enum LitextMarkup {
         var size: CGFloat
         var leading: CGFloat
         var dark: Bool
+        var style: LitextProseStyle
     }
 
     private final class KeyBox: NSObject {
@@ -484,7 +584,8 @@ enum LitextMarkup {
 
     private static let cache: NSCache<KeyBox, NSAttributedString> = {
         let cache = NSCache<KeyBox, NSAttributedString>()
-        cache.countLimit = 1000
+        // A table takes an entry per cell.
+        cache.countLimit = 4000
         return cache
     }()
 
@@ -559,7 +660,8 @@ enum LitextMarkup {
         artifactChips: ArtifactLinkChips = [:],
         size: CGFloat,
         leading: CGFloat,
-        dark: Bool
+        dark: Bool,
+        style: LitextProseStyle = .body
     ) -> NSAttributedString {
         let hasHash = content.contains("#")
         let hasAt = content.contains("@")
@@ -575,10 +677,11 @@ enum LitextMarkup {
             artifactChips: artifactChips,
             size: size,
             leading: leading,
-            dark: dark
+            dark: dark,
+            style: style
         ))
         if let hit = cache.object(forKey: key) { return hit }
-        let built = build(content, mentions: effectiveMentions, currentUserId: currentUserId, channelNames: effectiveChannels, taskRefs: taskRefs, artifactChips: artifactChips, size: size, leading: leading, dark: dark)
+        let built = build(content, mentions: effectiveMentions, currentUserId: currentUserId, channelNames: effectiveChannels, taskRefs: taskRefs, artifactChips: artifactChips, size: size, leading: leading, dark: dark, style: style)
         cache.setObject(built, forKey: key)
         return built
     }
@@ -592,7 +695,8 @@ enum LitextMarkup {
         artifactChips: ArtifactLinkChips,
         size: CGFloat,
         leading: CGFloat,
-        dark: Bool
+        dark: Bool,
+        style: LitextProseStyle
     ) -> NSAttributedString {
         #if RAFT_PERF
         PerfMonitor.count("litext_attr")
@@ -602,11 +706,17 @@ enum LitextMarkup {
         let text = resolved(.raftTextPrimary)
         let ink = UIColor(Color.raftInk)
         let paragraph = NSMutableParagraphStyle()
-        paragraph.lineSpacing = leading
+        paragraph.alignment = style.alignment
+        if let lineHeight = style.lineHeight {
+            paragraph.minimumLineHeight = lineHeight
+            paragraph.maximumLineHeight = lineHeight
+        } else {
+            paragraph.lineSpacing = leading
+        }
         let f = fonts(for: size)
-        let body = f.body
+        let body = style.strong ? f.bold : f.body
         let bold = f.bold
-        let medium = f.medium
+        let medium = style.strong ? f.bold : f.medium
         let mono = f.mono
         let monoBold = f.monoBold
         let chipFont = f.chipFont

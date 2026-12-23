@@ -74,7 +74,7 @@ struct ChipTextRenderer: TextRenderer {
     }
 }
 
-/// Message text: inline Markdown (bold, code, links), mentions (bold; `@you` chip) and channel
+/// Message text: headings, tables, code blocks; inline Markdown (bold, code, links), mentions (bold; `@you` chip) and channel
 /// chips. Space Grotesk has no italic: emphasis renders upright.
 struct MessageText: View {
     let content: String
@@ -113,19 +113,56 @@ struct MessageText: View {
         }
     }
 
-    /// One run of prose: the inline Markdown text with its chips.
-    private func prose(_ text: String, font: RaftFont) -> some View {
+    /// One run of prose: the inline Markdown text with its chips. `heading`: all of it bold.
+    private func prose(_ text: String, font: RaftFont, lineSpacing: CGFloat? = nil, heading: Bool = false) -> some View {
         var builder = MessageTextBuilder(content: text, mentions: mentions, currentUserId: currentUserId, channelNames: channelNames, font: font, color: color)
         builder.taskRefs = taskRefs
         builder.artifactChips = artifactChips
         builder.dark = scheme == .dark
         builder.displayScale = displayScale
+        builder.heading = heading
         return builder
             .text
-            .lineSpacing(leading(font))
+            .lineSpacing(lineSpacing ?? leading(font))
             .lineLimit(lineLimit)
             .textRenderer(ChipTextRenderer(dark: scheme == .dark))
             .tint(linkColor ?? color)
+    }
+
+    /// The body text's size as drawn.
+    private func bodySize(_ font: RaftFont) -> CGFloat {
+        font.size * (font.systemScale ?? scaledBody / 17)
+    }
+
+    private func headingText(_ text: String, level: Int, font: RaftFont) -> some View {
+        let metrics = HeadingMetrics(level: level, body: bodySize(font))
+        let headingFont = RaftFont(name: RaftFont.bold, size: metrics.size, relativeTo: font.relativeTo, family: .system, systemScale: 1)
+        let natural = UIFont.systemFont(ofSize: metrics.size).lineHeight
+        return prose(text, font: headingFont, lineSpacing: max(0, metrics.lineHeight - natural), heading: true)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    @ViewBuilder private func blockView(_ block: MessageBlock, font: RaftFont) -> some View {
+        switch block {
+        case .text(let text):
+            prose(text, font: font)
+        case .heading(let level, let text):
+            headingText(text, level: level, font: font)
+        case .table(let table):
+            MessageTableBlock(
+                table: table,
+                bodySize: bodySize(font),
+                mentions: mentions,
+                currentUserId: currentUserId,
+                channelNames: channelNames,
+                taskRefs: taskRefs,
+                artifactChips: artifactChips
+            )
+        case .code(let code, let info):
+            MessageCodeBlock(code: code, language: info, font: font, color: color)
+        case .diagram(let source):
+            MermaidBlockView(source: source, font: font)
+        }
     }
 
     var body: some View {
@@ -133,26 +170,27 @@ struct MessageText: View {
         PerfMonitor.count("text")
         #endif
         let font = self.font ?? level.bodyFont(scale: scaledBody / 17)
-        let blocks = lineLimit == nil ? MessageMarkup.blocks(content) : [.text(content)]
+        let blocks = lineLimit == nil ? MessageMarkup.blocks(content) : [.text(MessageMarkup.flattened(content))]
+        let keepsElements = blocks.contains { block in
+            switch block {
+            case .heading, .table: true
+            case .text, .code, .diagram: false
+            }
+        }
         return Group {
             if blocks.count == 1, case .text(let text) = blocks[0] {
                 prose(text, font: font)
             } else {
-                // Prose and code blocks (official app: blocks sit 8pt from the text around them).
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
-                        switch block {
-                        case .text(let text):
-                            prose(text, font: font)
-                        case .code(let code, let info):
-                            MessageCodeBlock(code: code, language: info, font: font, color: color)
-                        case .diagram(let source):
-                            MermaidBlockView(source: source, font: font)
-                        }
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
+                        blockView(block, font: font)
+                            .padding(.top, MessageBlocks.gap(before: block, after: index > 0 ? blocks[index - 1] : nil))
                     }
                 }
                 // One element for VoiceOver (the row labels it); each block's copy is an action.
-                .accessibilityElement(children: .combine)
+                // With headings or a table, each block its own: the headings can be jumped to and
+                // the table read by cell.
+                .accessibilityElement(children: keepsElements ? .contain : .combine)
                 .accessibilityActions {
                     ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
                         if case .code(let code, _) = block {
@@ -205,6 +243,8 @@ struct MessageTextBuilder {
     /// For the task chips' status square bitmap.
     var dark = false
     var displayScale: CGFloat = 3
+    /// A heading: all its text bold.
+    var heading = false
 
     /// Mono pills (code, `#482`): 13pt next to 17pt body text, in step with the text size level.
     /// `font.size` is the unscaled level size; the pills' `relativeTo` adds Dynamic Type.
@@ -229,7 +269,7 @@ struct MessageTextBuilder {
                 chips += 1
                 continue
             }
-            let strong = run.strong
+            let strong = run.strong || heading
             if let link = run.link {
                 if pills, let chip = ArtifactLinkChipResolver.chip(text: piece, link: link, in: artifactChips) {
                     result = result + artifactChip(chip, link: link, id: chips)
@@ -473,7 +513,7 @@ enum MessageMarkup {
 
     nonisolated(unsafe) private static let runsCache: NSCache<NSString, Runs> = {
         let cache = NSCache<NSString, Runs>()
-        cache.countLimit = 2000
+        cache.countLimit = 4000
         return cache
     }()
 
@@ -511,13 +551,28 @@ enum MessageMarkup {
 
     /// A block's inline runs; none for code (it is never chips or task refs).
     static func proseRuns(_ block: MessageBlock) -> [Run] {
-        if case .text(let text) = block { return runs(text) }
-        return []
+        switch block {
+        case .text(let text), .heading(_, let text): runs(text)
+        case .table(let table): (table.header + table.rows.joined()).flatMap(runs)
+        case .code, .diagram: []
+        }
     }
 
-    /// Whether the text has blocks of code.
+    /// Whether the text has blocks VoiceOver reads one by one: headings, tables, code.
     static func hasBlocks(_ content: String) -> Bool {
-        blocks(content).contains { $0.isCode }
+        blocks(content).contains { !$0.isText }
+    }
+
+    /// `content` for a text cut to a few lines: headings and tables without their markers.
+    static func flattened(_ content: String) -> String {
+        let blocks = Self.blocks(content)
+        let marked = blocks.contains { block in
+            switch block {
+            case .heading, .table: true
+            case .text, .code, .diagram: false
+            }
+        }
+        return marked ? MessageBlocks.flattened(blocks) : content
     }
 
     static var options: AttributedString.MarkdownParsingOptions {
@@ -568,7 +623,7 @@ enum MessageMarkup {
         if parts.count == 1, case .text = parts[0] {
             text = inlinePlain(content)
         } else {
-            // Code blocks keep their line breaks (inline, a fence read as one code span lost them).
+            // Headings and tables lose their markers; code blocks keep their line breaks (inline, a fence read as one code span lost them).
             text = MessageBlocks.plainText(parts, inline: inlinePlain)
         }
         plainCache.setObject(Plain(text), forKey: key)
@@ -637,6 +692,7 @@ enum PlainText {
             : from(content)
         var text = plain
             .replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "\t", with: " ")
             .replacingOccurrences(of: "**", with: "")
             .replacingOccurrences(of: "__", with: "")
         if text.hasSuffix("*…") { text = String(text.dropLast(2)) + "…" }
