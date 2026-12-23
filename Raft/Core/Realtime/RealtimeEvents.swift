@@ -87,6 +87,9 @@ enum SocketEventName {
     static let syncChanged = "sync:changed"
     /// To the reactor's user room after a reaction (viewer-scoped reaction state).
     static let reactionViewerUpdated = "reaction_viewer:updated"
+    /// `{ serverId, messageId, change: "opened" | "ended", state? }`: a card that waits on this
+    /// person was posted, or stopped waiting. Not replayed after a reconnect.
+    static let toAnswerChanged = "to-answer:changed"
 
     /// Events the server is known to send. Anything else is delivered as `.other` and counted.
     static let serverWireEvents: Set<String> = [
@@ -104,7 +107,7 @@ enum SocketEventName {
         threadReplyUpdated, readStateUpdated, readStateUpdatedBulk, notificationPrefsUpdated, pinnedUpdated,
         notificationPush, notificationRetract, jointInvitesChanged, permissionUpdatesChanged,
         linkCardOperationChanged, linkCardChanged, actorUpdated, messageDisplayPrefsUpdated,
-        roomsJoinFailed, syncChanged, reactionViewerUpdated,
+        roomsJoinFailed, syncChanged, reactionViewerUpdated, toAnswerChanged,
     ]
 }
 

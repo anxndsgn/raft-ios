@@ -163,6 +163,11 @@ final class TaskStore {
 
     func task(id: String) -> TaskItem? { items[id] }
 
+    /// The held task whose own conversation this is (no request).
+    func task(conversationChannelId id: String) -> TaskItem? {
+        items.values.first { $0.conversationChannelId == id }
+    }
+
     func isDeleted(_ id: String) -> Bool { deletedIds.contains(id) }
 
     func tasks(_ ids: [String]) -> [TaskItem] { ids.compactMap { items[$0] } }

@@ -573,7 +573,7 @@ struct QuestionCardCenterTests {
     }
 
     @Test func theUndoWindow() {
-        #expect(QuestionCardRules.undoWindow(voiceOverRunning: false) == .milliseconds(1500))
+        #expect(QuestionCardRules.undoWindow(voiceOverRunning: false) == .seconds(4))
         #expect(QuestionCardRules.undoWindow(voiceOverRunning: true) == .seconds(5))
         #expect(QuestionCardRules.chipSettle == .milliseconds(150))
     }

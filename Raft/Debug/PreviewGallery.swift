@@ -39,7 +39,7 @@ enum PreviewGallery {
             secure: InMemorySecureStore(),
             urlSession: URLSession(configuration: configuration)
         )
-        let model = AppModel(core: core, preferences: .inMemory(readOnly: !Batch1PreviewGallery.handles(screen)), isPreview: true)
+        let model = AppModel(core: core, preferences: .inMemory(readOnly: !Batch1PreviewGallery.handles(screen) && !Batch2AskPreviewGallery.handles(screen)), isPreview: true)
         UserDefaults.standard.set(ActivityStore.Filter.all.rawValue, forKey: "raft.activity.filter")
         Fixtures(model: model).install(screen)
         return model
@@ -228,6 +228,8 @@ private struct Fixtures {
             model.computersPath = [.computer(machine.id)]
         case _ where Batch1PreviewGallery.handles(screen):
             Batch1PreviewGallery.install(screen, model: model, workspace: workspace)
+        case _ where Batch2AskPreviewGallery.handles(screen):
+            Batch2AskPreviewGallery.install(screen, model: model, workspace: workspace)
         case _ where screen.hasPrefix("acard"):
             ActionCardPreviewGallery.install(screen, model: model, workspace: workspace)
         case _ where TaskPreviewGalleryWP4.screens.contains(screen):

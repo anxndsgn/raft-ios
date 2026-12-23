@@ -387,7 +387,12 @@ struct MessageRowView: View {
                     reactionRow.padding(.top, 6)
                 }
                 if let thread = row.thread, thread.replyCount > 0 {
-                    ThreadPreviewBox(thread: thread, context: context, open: actions.openThread)
+                    ThreadPreviewBox(
+                        thread: thread,
+                        context: context,
+                        needsAnswer: workspace?.toAnswer.index.waiting(inThreadOf: row.id, threadChannelId: thread.threadChannelId) ?? false,
+                        open: actions.openThread
+                    )
                         .padding(.top, 8)
                 }
                 // Only a failure adds a line, opened with S.
@@ -881,6 +886,8 @@ struct ChipPressStyle: ButtonStyle {
 struct ThreadPreviewBox: View {
     let thread: ThreadInfo
     let context: ChatContext
+    /// A question in the thread waits on this person.
+    var needsAnswer = false
     let open: () -> Void
     /// 12b-B: the leading of footnote text in the stream (one line here today).
     @ScaledMetric(relativeTo: .footnote) private var smallLeading: CGFloat = 3
@@ -896,9 +903,7 @@ struct ThreadPreviewBox: View {
     var body: some View {
         Button(action: open) {
             VStack(alignment: .leading, spacing: 0) {
-                Text(verbatim: countText)
-                    .raftFont(.footnoteStrong)
-                    .foregroundStyle(Color.raftTextSecondary)
+                countLine
                     .padding(.bottom, replies.isEmpty ? 2 : 4)
                 ForEach(replies) { reply in
                     HStack(spacing: 6) {
@@ -934,7 +939,33 @@ struct ThreadPreviewBox: View {
         .accessibilityAddTraits(.isButton)
     }
 
+    /// The count, and the tag beside it; under it where it does not fit.
+    @ViewBuilder private var countLine: some View {
+        let count = Text(verbatim: countText)
+            .raftFont(.footnoteStrong)
+            .foregroundStyle(Color.raftTextSecondary)
+        if needsAnswer {
+            ViewThatFits(in: .horizontal) {
+                // As high as the count alone: the row does not move when the tag comes or goes.
+                HStack(spacing: 8) {
+                    count.fixedSize()
+                    NeedsAnswerTag().padding(.vertical, -2)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    count
+                    NeedsAnswerTag()
+                }
+            }
+        } else {
+            count
+        }
+    }
+
     private var a11yLabel: String {
+        needsAnswer ? "\(spokenReplies), \(NeedsAnswerTag.text)" : spokenReplies
+    }
+
+    private var spokenReplies: String {
         guard let last = replies.last else { return countText }
         let name = context.directory.persona(type: last.senderType, id: last.senderId, name: last.senderName).name
         return L10n.f("ios_thread_preview_a11y", "%1$@, latest from %2$@: %3$@", countText, name, PlainText.preview(last.preview))

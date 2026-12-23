@@ -11,6 +11,7 @@ enum QuestionCardFixtures {
 
     static var enabled: Bool {
         ProcessInfo.processInfo.environment["RAFT_QCARD_FIXTURES"] == "1" || PreviewGallery.screen == Batch1PreviewGallery.question
+            || Batch2AskPreviewGallery.handles(PreviewGallery.screen)
     }
 
     static func isFixture(_ messageId: String) -> Bool { messageId.hasPrefix(prefix) }

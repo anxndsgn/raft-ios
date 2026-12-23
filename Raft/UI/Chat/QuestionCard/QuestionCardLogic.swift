@@ -149,10 +149,10 @@ enum QuestionCardRules {
     /// Answers are truncated to this many characters on the answered card (§6).
     static let answerLimit = 50
 
-    /// How long "Submitted · Undo" waits before the answer is sent (§8.1): 1.5 s, the web's
-    /// `QUESTION_SUBMIT_UNDO_MS`; 5 s while VoiceOver runs, to reach Undo.
+    /// How long "Submitted · Undo" waits before the answer is sent (§8.1): 4 s (batch 2
+    /// design; the web's `QUESTION_SUBMIT_UNDO_MS` is 1.5 s); 5 s while VoiceOver runs, to reach Undo.
     static func undoWindow(voiceOverRunning: Bool) -> Duration {
-        voiceOverRunning ? .seconds(5) : .milliseconds(1500)
+        voiceOverRunning ? .seconds(5) : .seconds(4)
     }
 
     // MARK: State

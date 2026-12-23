@@ -146,6 +146,8 @@ final class QuestionCardCenter {
         guard session.phase == .editing, !values.isEmpty else { return }
         session.submission = .init(message: message, values: values, fromSheet: fromSheet, clearsOnUndo: chip)
         session.phase = chip ? .settling : .undo
+        // Off the "to answer" count from now; back with Undo or a refusal.
+        workspace?.toAnswer.hold(message.id)
         if !chip { showUndo(session) }
         let window = QuestionCardRules.undoWindow(voiceOverRunning: voiceOverRunning())
         let sleep = sleep
@@ -177,6 +179,7 @@ final class QuestionCardCenter {
         }
         session.submission = nil
         session.phase = .editing
+        workspace?.toAnswer.release(messageId)
         haptic(.selection)
     }
 
@@ -193,7 +196,9 @@ final class QuestionCardCenter {
 
     /// The card ended (a `message:updated`) while its answer waited: nothing is sent, no toast.
     func cardChanged(_ messageId: String, state: ActionCardState) {
-        guard state != .prepared, let session = sessions[messageId] else { return }
+        guard state != .prepared else { return }
+        workspace?.toAnswer.end(messageId)
+        guard let session = sessions[messageId] else { return }
         if session.phase == .settling || session.phase == .undo {
             session.timer?.cancel()
             session.timer = nil
@@ -213,6 +218,7 @@ final class QuestionCardCenter {
         guard let card = held.questionCard, card.state == .prepared else {
             session.submission = nil
             session.phase = .editing
+            workspace?.toAnswer.end(held.id)
             return
         }
         session.phase = .sending
@@ -233,6 +239,7 @@ final class QuestionCardCenter {
         } else {
             session.phase = .editing
         }
+        noteOutcome(outcome, messageId: held.id)
         switch outcome {
         case .answered(let answered):
             session.draft = QuestionDraft()
@@ -254,6 +261,26 @@ final class QuestionCardCenter {
             if submission.fromSheet, let field = failure.reopenField {
                 session.page = QuestionCardRules.page(of: field, in: card) ?? session.page
                 sheet = QuestionSheetTarget(id: held.id, message: held)
+            }
+        }
+    }
+
+    /// The "to answer" count after the server's word: the card is done with, or waits again.
+    private func noteOutcome(_ outcome: Outcome, messageId: String) {
+        guard let toAnswer = workspace?.toAnswer else { return }
+        switch outcome {
+        case .answered:
+            toAnswer.end(messageId)
+        case .readOnly:
+            toAnswer.release(messageId)
+        case .refused(let refusal):
+            switch refusal.error {
+            case .alreadyExecuted, .expired, .withdrawn:
+                toAnswer.end(messageId)
+            default:
+                toAnswer.release(messageId)
+                // Refused for a reason the list may know by now.
+                toAnswer.scheduleRefresh()
             }
         }
     }

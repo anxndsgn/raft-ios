@@ -76,6 +76,7 @@ struct MessageTaskChips: View {
     var interactive = true
 
     @Environment(AppModel.self) private var app: AppModel?
+    @Environment(Workspace.self) private var workspace: Workspace?
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -101,6 +102,7 @@ struct MessageTaskChips: View {
             MessageTaskChip(
                 task: task,
                 action: store.canEdit(task) && !store.preferences.readOnly ? MessageTaskChipAction(status: task.status) : nil,
+                needsAnswer: workspace?.toAnswer.index.waiting(in: task) ?? false,
                 open: { app?.openTask(task) },
                 perform: { action in
                     guard let app else { return }
@@ -165,6 +167,8 @@ struct MessageTaskChip: View {
     let task: TaskItem
     /// nil: no write rights, the menu has Open task only.
     let action: MessageTaskChipAction?
+    /// A question in the task waits on this person.
+    var needsAnswer = false
     let open: () -> Void
     let perform: (MessageTaskChipAction) -> Void
 
@@ -188,9 +192,11 @@ struct MessageTaskChip: View {
                     .foregroundStyle(task.status.isFinished ? Color.raftTextSecondary : Color.raftTextPrimary)
                     .lineLimit(1)
                     .truncationMode(.tail)
+                // Never cut: the title gives way.
+                if needsAnswer { NeedsAnswerTag() }
             }
             .padding(.leading, 7)
-            .padding(.trailing, 10)
+            .padding(.trailing, needsAnswer ? 4 : 10)
             .frame(minHeight: height)
             .animation(.easeInOut(duration: 0.2), value: task.status)
         }
@@ -211,7 +217,7 @@ struct MessageTaskChip: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
-        .accessibilityLabel(Text(verbatim: MessageTaskChipStrings.a11y(task)))
+        .accessibilityLabel(Text(verbatim: MessageTaskChipStrings.a11y(task, needsAnswer: needsAnswer)))
         .accessibilityHint(Text(verbatim: MessageTaskChipStrings.openHint))
         .accessibilityAction { open() }
         .accessibilityActions {
@@ -260,7 +266,8 @@ enum MessageTaskChipStrings {
     /// "#12 · In progress".
     static func menuHeader(_ number: Int, _ status: TaskStatus) -> String { "#\(number) · \(TaskStrings.statusName(status))" }
     /// "Task 12, Fix login crash on iPad, In progress".
-    static func a11y(_ task: TaskItem) -> String {
-        L10n.f("ios_task_chip_a11y", "Task %1$d, %2$@, %3$@", task.number, task.title, TaskStrings.statusName(task.status))
+    static func a11y(_ task: TaskItem, needsAnswer: Bool = false) -> String {
+        let label = L10n.f("ios_task_chip_a11y", "Task %1$d, %2$@, %3$@", task.number, task.title, TaskStrings.statusName(task.status))
+        return needsAnswer ? "\(label), \(NeedsAnswerTag.text)" : label
     }
 }

@@ -8,6 +8,19 @@ struct ActivityView: View {
     @State private var showsSpinner = false
 
     private var store: ActivityStore { workspace.activity }
+    private var toAnswer: ToAnswerStore { workspace.toAnswer }
+
+    /// The rows on screen: the segment's, less those with nothing waiting under "to answer".
+    private var rows: [InboxItem] {
+        guard toAnswer.isFiltering else { return store.items }
+        return toAnswer.filtered(store.items, addingMissing: store.filter == .all)
+    }
+
+    /// Unread and Mentions under "to answer": conversations not among the loaded rows may be
+    /// further down the list. (All adds its own rows for them.)
+    private var searchesFurther: Bool {
+        store.hasMore && store.filter != .all && !toAnswer.missing(from: store.items).isEmpty
+    }
 
     private var filterStorageKey: String { "raft.activity.filter.\(workspace.accountId)" }
 
@@ -27,6 +40,14 @@ struct ActivityView: View {
 
     var body: some View {
         List {
+            if toAnswer.count > 0 {
+                ToAnswerFilterRow(count: toAnswer.count, isOn: toAnswer.isFiltering) {
+                    withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) { toAnswer.setFiltering(!toAnswer.isFiltering) }
+                }
+                .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 4, trailing: 16))
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.raftCanvas)
+            }
             filterPicker
                 .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 4, trailing: 16))
                 .listRowSeparator(.hidden)
@@ -51,7 +72,13 @@ struct ActivityView: View {
                 .accessibilityIdentifier("activity-mark-all-read")
             }
         }
-        .refreshable { await detachedRefresh { await store.load() } }
+        .refreshable {
+            await detachedRefresh {
+                async let answers: Void = toAnswer.refresh()
+                await store.load()
+                await answers
+            }
+        }
         .resolvesAvatars(workspace.directory, avatarNeeds)
         .task {
             let filter = loadStoredFilter()
@@ -75,6 +102,7 @@ struct ActivityView: View {
     }
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The segmented control; at AX sizes a horizontally scrolling row of capsules instead, so no
     /// title is truncated (大字号补充 C).
@@ -164,7 +192,10 @@ struct ActivityView: View {
             }
             .plainRow()
         case .loaded:
-            if store.items.isEmpty {
+            let rows = self.rows
+            if toAnswer.isFiltering, searchesFurther, rows.isEmpty {
+                furtherRows
+            } else if rows.isEmpty {
                 EmptyStateView(title: L10n.t("ios_activity_empty_title", "You’re all caught up"), detail: emptyDetail, top: 72) {
                     AllReadSticker()
                 }
@@ -172,7 +203,7 @@ struct ActivityView: View {
                 .transition(.opacity)
             } else {
                 let names = channelNames
-                ForEach(groups, id: \.day) { group in
+                ForEach(groups(rows), id: \.day) { group in
                     Text(verbatim: group.title)
                         .raftFont(.footnoteStrong)
                         .foregroundStyle(Color.raftTextTertiary)
@@ -183,7 +214,9 @@ struct ActivityView: View {
                         row(item, channelNames: names)
                     }
                 }
-                if store.hasMore {
+                if toAnswer.isFiltering {
+                    if searchesFurther { furtherRows }
+                } else if store.hasMore {
                     ProgressView()
                         .tint(.raftTextSecondary)
                         .frame(maxWidth: .infinity)
@@ -193,6 +226,22 @@ struct ActivityView: View {
                 }
             }
         }
+    }
+
+    /// Loads on while a waiting conversation has no row yet. Stops when a page brings nothing.
+    private var furtherRows: some View {
+        ProgressView()
+            .tint(.raftTextSecondary)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 16)
+            .plainRow()
+            .task {
+                while searchesFurther, !Task.isCancelled {
+                    let before = store.items.count
+                    await store.loadMore()
+                    if store.items.count == before { return }
+                }
+            }
     }
 
     private var emptyDetail: String {
@@ -209,10 +258,10 @@ struct ActivityView: View {
         var items: [InboxItem]
     }
 
-    private var groups: [DayGroup] {
+    private func groups(_ items: [InboxItem]) -> [DayGroup] {
         var result: [DayGroup] = []
         let calendar = Calendar.current
-        for item in store.items {
+        for item in items {
             let date = RaftDate.parse(item.activityAt) ?? .distantPast
             let day = calendar.startOfDay(for: date)
             if let last = result.indices.last, result[last].day == day {
@@ -226,8 +275,8 @@ struct ActivityView: View {
 
     private func row(_ item: InboxItem, channelNames: Set<String>) -> some View {
         let unread = item.unreadCount > 0
-        let route = store.route(for: item)
-        let label = ActivityRow(item: item, persona: persona(for: item), currentUserId: workspace.currentUserId, channelNames: channelNames, selfDMTitle: selfDMTitle(for: item), tappable: route != nil)
+        let route = destination(of: item)
+        let label = ActivityRow(item: item, persona: persona(for: item), currentUserId: workspace.currentUserId, channelNames: channelNames, selfDMTitle: selfDMTitle(for: item), needsAnswer: toAnswer.index.waiting(in: item), tappable: route != nil)
         // A row with nowhere to go (an app object, a notice without a conversation) is not a
         // button: no press highlight, nothing that looks tappable.
         return Group {
@@ -279,6 +328,26 @@ struct ActivityView: View {
         .accessibilityIdentifier("activity-row-\(item.id)")
     }
 
+    /// Under "to answer" a conversation opens at the question that waits.
+    private func destination(of item: InboxItem) -> AppRoute? {
+        guard toAnswer.isFiltering, let messageId = toAnswer.newestMessageId(in: item) else { return store.route(for: item) }
+        // A row made from the question does not say the task's number: the held task does.
+        if item.kind == "task", item.taskNumber == nil, let id = item.threadChannelId,
+           let task = workspace.taskStore.task(conversationChannelId: id) {
+            return .task(TaskRef(task))
+        }
+        switch store.route(for: item) {
+        case .conversation(var ref):
+            ref.focusMessageId = messageId
+            return .conversation(ref)
+        case .thread(var ref):
+            ref.focusMessageId = messageId
+            return .thread(ref)
+        case let route:
+            return route
+        }
+    }
+
     private var channelNames: Set<String> {
         Set(workspace.channelList.channels.map { $0.name.lowercased() })
     }
@@ -318,7 +387,7 @@ struct ActivityView: View {
     /// The rows' people (most rows carry the sender's photo; the rest are looked up).
     private var avatarNeeds: AvatarNeeds {
         var needs = AvatarNeeds()
-        for item in store.items where !ActivityRow.isSystemSender(item) {
+        for item in rows where !ActivityRow.isSystemSender(item) {
             if item.isArtifactObject {
                 let actorType = item.latestEvent?.actorType ?? item.senderType ?? "user"
                 let actorId = item.latestEvent?.actorId ?? item.senderId
@@ -415,6 +484,8 @@ struct ActivityRowLayout<Title: View>: View {
     let time: String?
     let location: String
     let preview: Text
+    /// "Needs your answer" after the location.
+    var needsAnswer = false
     @ViewBuilder let title: () -> Title
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -441,12 +512,15 @@ struct ActivityRowLayout<Title: View>: View {
                         timeText
                     }
                 }
-                if !location.isEmpty {
-                    Text(verbatim: location)
-                        .raftFont(.footnoteMedium)
-                        // Read rows go quiet as a whole: title, location and preview secondary.
-                        .foregroundStyle(unread ? Color.raftTextTertiary : Color.raftTextSecondary)
-                        .lineLimit(ax ? 2 : 1)
+                if ax {
+                    locationText(lines: 2)
+                    if needsAnswer { NeedsAnswerTag().padding(.vertical, 2) }
+                } else if needsAnswer || !location.isEmpty {
+                    HStack(spacing: 8) {
+                        locationText(lines: 1)
+                        // The line keeps its height: tagged rows are as high as the others.
+                        if needsAnswer { NeedsAnswerTag().padding(.vertical, -2) }
+                    }
                 }
                 preview
                     .lineLimit(ax ? 2 : 1)
@@ -468,6 +542,16 @@ struct ActivityRowLayout<Title: View>: View {
             }
         }
         .contentShape(Rectangle())
+    }
+
+    @ViewBuilder private func locationText(lines: Int) -> some View {
+        if !location.isEmpty {
+            Text(verbatim: location)
+                .raftFont(.footnoteMedium)
+                // Read rows go quiet as a whole: title, location and preview secondary.
+                .foregroundStyle(unread ? Color.raftTextTertiary : Color.raftTextSecondary)
+                .lineLimit(lines)
+        }
     }
 
     @ViewBuilder private var timeText: some View {
@@ -509,6 +593,8 @@ struct ActivityRow: View {
     /// Set for a DM with yourself ("XIN (you)"): "You sent a message" alone does not say
     /// where, so the location names it instead of "Direct message".
     var selfDMTitle: String?
+    /// A question here waits on this person.
+    var needsAnswer = false
     /// Opens a conversation when tapped (VoiceOver reads it as a button).
     var tappable = true
 
@@ -781,7 +867,8 @@ struct ActivityRow: View {
                 font: .preview,
                 color: unread ? .raftTextPrimary : .raftTextSecondary,
                 pills: false
-            ).text
+            ).text,
+            needsAnswer: needsAnswer
         ) {
             titleView
                 .foregroundStyle(unread ? Color.raftTextPrimary : Color.raftTextSecondary)
@@ -798,6 +885,7 @@ struct ActivityRow: View {
         let preview = previewText
         if !preview.isEmpty { parts.append(preview) }
         if let date { parts.append(RaftFormat.spoken(date)) }
+        if needsAnswer { parts.append(NeedsAnswerTag.text) }
         return parts.joined(separator: ". ")
     }
 }

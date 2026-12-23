@@ -56,6 +56,8 @@ final class Workspace {
     let computers: ComputersStore
     /// Artifacts feature flags, batch summary cache, image cache, and Home dashboard (§17).
     let artifactFlags: ArtifactFeatureFlagStore
+    /// The questions waiting on this person ("Needs your answer"), where the team has them.
+    let toAnswer: ToAnswerStore
     let artifactSummaries: ArtifactSummaryStore
     let artifactImages: ArtifactImageStore
     let artifactsHome: ArtifactsHomeStore
@@ -146,6 +148,7 @@ final class Workspace {
             preferences: preferences
         )
         computers = ComputersStore(api: api, serverId: serverId, currentUserId: currentUserId, preferences: preferences)
+        toAnswer = ToAnswerStore(api: api, serverId: serverId)
         artifactFlags = ArtifactFeatureFlagStore(api: api, accountId: resolvedAccountId, serverId: serverId)
         artifactSummaries = ArtifactSummaryStore(api: api, serverId: serverId, flags: artifactFlags)
         artifactImages = ArtifactImageStore(api: api, serverId: serverId)
@@ -212,6 +215,9 @@ final class Workspace {
         tasks.append(Task { [weak self] in
             await self?.artifactFlags.load()
         })
+        tasks.append(Task { [weak self] in
+            await self?.toAnswer.refresh()
+        })
         await channelList.load()
     }
 
@@ -229,6 +235,7 @@ final class Workspace {
         for store in conversations.values { store.isVisible = false }
         activeComposers.removeAll()
         savedDrafts.removeAll()
+        toAnswer.clear()
         artifactFlags.clear()
         artifactSummaries.clear()
         artifactImages.clear()
@@ -265,7 +272,8 @@ final class Workspace {
         async let computersRefresh: Void = { @MainActor in
             if refreshComputers { await self.computers.refreshIfStale() }
         }()
-        _ = await (check, agentsRefresh, computersRefresh)
+        async let toAnswerRefresh: Void = toAnswer.refresh()
+        _ = await (check, agentsRefresh, computersRefresh, toAnswerRefresh)
     }
 
     // MARK: Drafts
@@ -666,6 +674,7 @@ final class Workspace {
             agents.handle(name: name, payload: payload, isSubscribed: isSubscribed)
             agentAdvanced.handle(name: name, payload: payload)
             computers.handle(name: name, payload: payload)
+            toAnswer.handle(name: name, payload: payload)
             dispatchDMActivityEvent(name: name, payload: payload)
         default:
             break
@@ -830,6 +839,7 @@ final class Workspace {
             }
             group.addTask { await self.taskStore.refreshLoaded() }
             group.addTask { await self.directory.load() }
+            group.addTask { await self.toAnswer.refresh() }
             if shouldReloadAgents {
                 group.addTask { await self.agents.load() }
             }
