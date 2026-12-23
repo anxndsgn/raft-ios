@@ -50,12 +50,14 @@ final class FakeRealtime: RealtimeSource, @unchecked Sendable {
     private let lock = NSLock()
     private var joined: [String] = []
     private var left: [String] = []
+    private var checked = 0
     private var subscribedAgents: [[String]] = []
     private var unsubscribedAgents: [[String]] = []
     private var continuation: AsyncStream<RealtimeEvent>.Continuation?
 
     var joins: [String] { lock.withLock { joined } }
     var leaves: [String] { lock.withLock { left } }
+    var checks: Int { lock.withLock { checked } }
     var agentSubscribes: [[String]] { lock.withLock { subscribedAgents } }
     var agentUnsubscribes: [[String]] { lock.withLock { unsubscribedAgents } }
 
@@ -77,6 +79,7 @@ final class FakeRealtime: RealtimeSource, @unchecked Sendable {
     func start() async {}
     func stop(reason: String) async {}
     func reconnectNow() async {}
+    func checkConnection() async { lock.withLock { checked += 1 } }
 
     func push(_ event: RealtimeEvent) {
         _ = lock.withLock { continuation }?.yield(event)
@@ -717,6 +720,33 @@ struct WorkspaceRoutingTests {
         monitor.update(satisfied: true)
         monitor.update(satisfied: true)
         #expect(restores == 1)
+    }
+
+    @Test func networkMonitorSaysWhenTheDeviceMovesToAnotherNetwork() {
+        let monitor = NetworkMonitor()
+        var restores = 0
+        var changes = 0
+        monitor.onRestore = { restores += 1 }
+        monitor.onChange = { changes += 1 }
+        monitor.update(satisfied: true, network: "en0")
+        monitor.update(satisfied: true, network: "en0")
+        #expect(changes == 0)
+        monitor.update(satisfied: true, network: "pdp_ip0")
+        #expect(changes == 1)
+        // Lost and back elsewhere: the restore covers it.
+        monitor.update(satisfied: false, network: "")
+        monitor.update(satisfied: true, network: "en0")
+        #expect(changes == 1)
+        #expect(restores == 1)
+    }
+
+    /// A socket that says "connected" is checked too: it may have died while suspended.
+    @Test func comingBackChecksTheSocketEvenWhenConnected() async {
+        let core = TestCore(session: sampleSession())
+        let (workspace, realtime) = makeWorkspace(core)
+        await workspace.resumeForeground()
+        #expect(realtime.checks == 1)
+        workspace.channelList.unreadRefresh.cancel()
     }
 
     @Test func membershipEventsForThisUserReloadServers() async {

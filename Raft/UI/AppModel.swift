@@ -278,6 +278,9 @@ final class AppModel {
         network.onRestore = { [weak self] in
             Task { await self?.foreground() }
         }
+        network.onChange = { [weak self] in
+            Task { await self?.workspace?.checkConnection() }
+        }
         network.start()
         #if DEBUG
         scheduleOutageFromEnvironment()

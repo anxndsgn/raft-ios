@@ -129,6 +129,8 @@ enum RealtimeError: Error, Sendable, Equatable {
 ///   `pingInterval + pingTimeout` (from the open packet) or no app `heartbeat` arrives within
 ///   `heartbeatTimeout` (the server sends one every 15 s).
 /// - Reconnects with `ReconnectPolicy` backoff; `reconnectNow()` skips the wait.
+/// - `checkConnection()` (foreground, another network) asks the server for an answer, so a socket
+///   that died silently is replaced within seconds instead of at the ping timeout.
 /// - Sync (server `socket/syncResume.ts`): after `rooms:joined`, `sync:resume { lastSeq,
 ///   sinceHorizon? }` when a seq is known. `sinceHorizon` goes only on a round's first resume; the
 ///   `hasMore` follow-ups of that round omit it; the next round's `sinceHorizon` is the `horizon`
@@ -144,6 +146,8 @@ actor RealtimeClient {
         var heartbeatTimeout: Double = 90
         var watchdogInterval: Double = 1
         var ackTimeout: Double = 10
+        /// How long `checkConnection()` waits for a sign of life.
+        var checkTimeout: Double = 3
         var capabilities = ["agent_activity_subscriptions_v1"]
         var clientKind = "mobile"
         var maxResumePages = 20
@@ -171,6 +175,9 @@ actor RealtimeClient {
     private var lastInboundAt = Date.distantPast
     private var lastHeartbeatAt: Date?
     private var endReason: String?
+    /// The current connection was dropped on purpose: connect again without a backoff wait.
+    private var reconnectsAtOnce = false
+    private var isChecking = false
     private var nextAckId = 0
     static let agentActivitySubscribeMaxIds = 200
 
@@ -280,11 +287,40 @@ actor RealtimeClient {
         if let backoff {
             backoff.cancel()
         } else if let connection {
-            endReason = "forced_reconnect"
-            connection.close()
+            drop(connection, reason: "forced_reconnect")
         } else if loop == nil {
             start()
         }
+    }
+
+    private func drop(_ socket: any WebSocketConnection, reason: String) {
+        endReason = reason
+        reconnectsAtOnce = true
+        socket.close()
+    }
+
+    /// The app came back or the network changed: the socket can be dead with nothing having said
+    /// so. Skips a backoff wait; asks a connected server for an answer (`sync:horizon`, acked) and
+    /// connects again at once when nothing at all arrives; gives up a handshake that hangs. A
+    /// stopped client stays stopped.
+    func checkConnection() async {
+        if let backoff {
+            backoff.cancel()
+            return
+        }
+        guard loop != nil, !isChecking, let socket = connection else { return }
+        isChecking = true
+        defer { isChecking = false }
+        let checked = generation
+        let askedAt = now()
+        if isConnected {
+            // The reply is not kept: `horizon` only moves with a resume, or events would be missed.
+            guard (try? await emitWithAck(SocketEventName.syncHorizon, [], timeout: config.checkTimeout)) == nil else { return }
+        } else {
+            try? await sleep(config.checkTimeout)
+        }
+        guard loop != nil, generation == checked, connection === socket, lastInboundAt <= askedAt else { return }
+        drop(socket, reason: "no_answer")
     }
 
     /// Where `sync:resume` starts after the next `rooms:joined`.
@@ -449,6 +485,10 @@ actor RealtimeClient {
                 failures += 1
             }
             if Task.isCancelled { break }
+            if reconnectsAtOnce {
+                reconnectsAtOnce = false
+                continue
+            }
             let delay = config.policy.delay(failures: failures)
             setStatus(.reconnecting(after: delay, failures: failures, reason: reason))
             let sleep = self.sleep
@@ -554,6 +594,7 @@ actor RealtimeClient {
             let newSid = packet.data?["sid"]?.stringValue ?? ""
             sid = newSid
             isConnected = true
+            reconnectsAtOnce = false
             lastHeartbeatAt = now()
             setStatus(.connected(sid: newSid))
             for channelId in joinedChannels.sorted() {

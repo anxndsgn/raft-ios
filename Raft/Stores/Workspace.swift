@@ -14,6 +14,8 @@ protocol RealtimeSource: RealtimeChannelJoining {
     func start() async
     func stop(reason: String) async
     func reconnectNow() async
+    /// Replaces a socket that died silently, and skips a reconnect wait.
+    func checkConnection() async
     func subscribeAgentActivity(_ agentIds: [String]) async
     func unsubscribeAgentActivity(_ agentIds: [String]) async
 }
@@ -241,10 +243,16 @@ final class Workspace {
     }
     #endif
 
-    /// The app came back to the foreground, or the network came back: skip a reconnect wait
-    /// and refresh counts in parallel.
+    /// The device moved to another network: the socket may belong to the old one. Reconnecting
+    /// runs `resync()`, which fetches what was missed.
+    func checkConnection() async {
+        await realtime?.checkConnection()
+    }
+
+    /// The app came back to the foreground, or the network came back: check the socket (it can
+    /// have died while the app was suspended) and refresh counts in parallel.
     func resumeForeground() async {
-        if case .reconnecting = connection { await realtime?.reconnectNow() }
+        async let check: Void = checkConnection()
         channelList.scheduleUnreadRefresh()
         activity.scheduleRefresh()
         let refreshAgents = agents.phase == .loaded
@@ -255,7 +263,7 @@ final class Workspace {
         async let computersRefresh: Void = { @MainActor in
             if refreshComputers { await self.computers.refreshIfStale() }
         }()
-        _ = await (agentsRefresh, computersRefresh)
+        _ = await (check, agentsRefresh, computersRefresh)
     }
 
     // MARK: Drafts

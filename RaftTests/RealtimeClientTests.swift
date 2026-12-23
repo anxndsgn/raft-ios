@@ -111,13 +111,13 @@ actor FakeTokens: RealtimeTokenSource {
 }
 
 struct RealtimeClientTests {
-    private func makeClient(_ connector: FakeConnector, _ tokens: FakeTokens, heartbeatTimeout: Double = 90) -> RealtimeClient {
+    private func makeClient(_ connector: FakeConnector, _ tokens: FakeTokens, heartbeatTimeout: Double = 90, longestSleep: Double = 0.02) -> RealtimeClient {
         var config = RealtimeClient.Configuration(socketBaseURL: URL(string: "https://api.raft.build")!, serverId: "srv-1", appInfo: testAppInfo)
         config.heartbeatTimeout = heartbeatTimeout
         config.watchdogInterval = 0.02
         return RealtimeClient(config: config, tokens: tokens, connector: connector, sleep: { seconds in
             // Backoff and watchdog waits are shortened so tests stay fast.
-            try await Task.sleep(nanoseconds: UInt64(min(seconds, 0.02) * 1_000_000_000))
+            try await Task.sleep(nanoseconds: UInt64(min(seconds, longestSleep) * 1_000_000_000))
         })
     }
 
@@ -271,6 +271,42 @@ struct RealtimeClientTests {
         #expect(await eventually { await client.status == .stopped(reason: "not_member") })
         try? await Task.sleep(nanoseconds: 100_000_000)
         #expect(connector.sockets.count == 1, "no reconnect after a terminal refusal")
+    }
+
+    /// Back in the foreground on a socket that died silently: replaced at once, no backoff, and
+    /// what was missed is asked for from the last seq.
+    @Test func aSilentSocketIsReplacedAtOnceAndCatchesUp() async throws {
+        let connector = FakeConnector()
+        let client = makeClient(connector, FakeTokens())
+        await client.setResumePoint(lastSeq: 41, horizon: nil)
+        let statuses = await client.statuses()
+        await client.start()
+        let first = try await connect(client, connector)
+        await client.checkConnection()
+        #expect(first.sent.contains { $0.contains("sync:horizon") })
+        #expect(first.isClosed)
+        let second = try await connect(client, connector, index: 1)
+        second.push(#"42["rooms:joined",{}]"#)
+        let resume = await second.waitForSent { $0.contains("sync:resume") }
+        #expect(resume?.contains(#""lastSeq":41"#) == true)
+        let seen = await collect(statuses) { items in items.filter(\.isConnected).count >= 2 }
+        #expect(!seen.contains { if case .reconnecting = $0 { true } else { false } })
+        await client.stop()
+    }
+
+    @Test func aLiveSocketPassesTheCheckAndKeepsItsResumePoint() async throws {
+        let connector = FakeConnector()
+        let client = makeClient(connector, FakeTokens(), longestSleep: 3)
+        await client.start()
+        let socket = try await connect(client, connector)
+        async let check: Void = client.checkConnection()
+        _ = try #require(await socket.waitForSent { $0.hasPrefix("420[") })
+        socket.push(#"430[{"horizon":"12345"}]"#)
+        await check
+        #expect(!socket.isClosed)
+        #expect(connector.sockets.count == 1)
+        #expect(await client.horizon == nil)
+        await client.stop()
     }
 
     @Test func missingHeartbeatDropsAndReconnects() async throws {

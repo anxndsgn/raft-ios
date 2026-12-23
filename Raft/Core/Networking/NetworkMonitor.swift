@@ -2,12 +2,15 @@ import Foundation
 import Network
 
 /// Watches the device's network path. `onRestore` runs when it comes back after being lost, so
-/// the socket reconnects at once instead of waiting out its backoff (up to 30 s).
+/// the socket reconnects at once instead of waiting out its backoff (up to 30 s). `onChange` runs
+/// when the device moves to another network without losing the path (Wi-Fi to cellular).
 @MainActor
 final class NetworkMonitor {
     var onRestore: (() -> Void)?
+    var onChange: (() -> Void)?
     private let monitor = NWPathMonitor()
     private var wasSatisfied = true
+    private var lastNetwork: String?
     private var started = false
 
     func start() {
@@ -15,14 +18,24 @@ final class NetworkMonitor {
         started = true
         monitor.pathUpdateHandler = { [weak self] path in
             let satisfied = path.status == .satisfied
-            Task { @MainActor in self?.update(satisfied: satisfied) }
+            // The interface in use and its router: another Wi-Fi keeps the interface's name.
+            let network = ([path.availableInterfaces.first?.name ?? ""] + path.gateways.map(\.debugDescription)).joined(separator: " ")
+            Task { @MainActor in self?.update(satisfied: satisfied, network: network) }
         }
         monitor.start(queue: DispatchQueue(label: "raft.network-monitor"))
     }
 
-    func update(satisfied: Bool) {
-        defer { wasSatisfied = satisfied }
-        if satisfied && !wasSatisfied { onRestore?() }
+    func update(satisfied: Bool, network: String? = nil) {
+        defer {
+            wasSatisfied = satisfied
+            if satisfied { lastNetwork = network }
+        }
+        guard satisfied else { return }
+        if !wasSatisfied {
+            onRestore?()
+        } else if let lastNetwork, lastNetwork != network {
+            onChange?()
+        }
     }
 }
 
