@@ -519,6 +519,28 @@ struct ConversationStoreTests {
         #expect(core.server.requests("POST channels/c1/read").map { $0.json?["seq"]?.int64Value } == [5, 6])
     }
 
+    /// Marked unread (Home, Activity) while the receipt is on its way: it does not read as read.
+    @Test func aReadReceiptOvertakenByMarkUnreadSaysNothing() async {
+        let core = TestCore(session: sampleSession())
+        core.server.on("GET messages/channel/c1", .json(200, pageJSON([messageJSON(id: "m1", seq: 5)])))
+        core.server.on("POST channels/c1/read", .json(200, "{}"))
+        let store = conversationStore(core)
+        store.markReadCoalescer.delay = .seconds(60)
+        var reads: [Int64] = []
+        store.onRead = { _, seq in reads.append(seq) }
+        await store.start()
+        store.isVisible = true
+        core.server.latency = 0.1
+        let receipt = Task { await store.markReadIfNeeded() }
+        #expect(await eventually { core.server.count("POST channels/c1/read") == 1 })
+        _ = store.readWrites.ask("c1", read: false)
+        await receipt.value
+        #expect(reads.isEmpty)
+        await store.markReadIfNeeded()
+        #expect(reads == [5])
+        store.markReadCoalescer.cancel()
+    }
+
     @Test func aFailedReadReceiptIsSentAgainABoundedNumberOfTimes() async {
         let core = TestCore(session: sampleSession())
         core.server.on("GET messages/channel/c1", .json(200, pageJSON([messageJSON(id: "m1", seq: 5)])))

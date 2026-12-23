@@ -18,26 +18,31 @@ extension Workspace {
     func markRead(channelIds: [String]) async throws {
         guard !preferences.readOnly else { throw StoreError.readOnly }
         let api = self.api
-        var waiting = channelIds.makeIterator()
+        let writes = readWrites
+        // In order as of now: one marked unread while its read still waits stays unread.
+        var waiting = channelIds.map { writes.ask($0, read: true) }.makeIterator()
         var newest: [String: Int64] = [:]
         var failedIds: [String] = []
         var firstError: (any Error)?
-        await withTaskGroup(of: (String, (any Error)?).self) { group in
+        await withTaskGroup(of: (String, ReadOutcome).self) { group in
             for _ in 0..<Self.markReadsInFlight {
-                guard let id = waiting.next() else { break }
-                newest[id] = channelList.newestSeq(id)
-                group.addTask { (id, await Self.readAll(id, api: api)) }
+                guard let ticket = waiting.next() else { break }
+                newest[ticket.channelId] = channelList.newestSeq(ticket.channelId)
+                group.addTask { (ticket.channelId, await Self.readAll(ticket, writes: writes, api: api)) }
             }
-            while let (id, error) = await group.next() {
-                if let error {
+            while let (id, outcome) = await group.next() {
+                switch outcome {
+                case .failed(let error):
                     failedIds.append(id)
                     firstError = firstError ?? error
-                } else {
+                case .read:
                     channelList.noteLocallyReadAll(channelId: id, newest: newest[id])
+                case .superseded:
+                    break
                 }
                 if let next = waiting.next() {
-                    newest[next] = channelList.newestSeq(next)
-                    group.addTask { (next, await Self.readAll(next, api: api)) }
+                    newest[next.channelId] = channelList.newestSeq(next.channelId)
+                    group.addTask { (next.channelId, await Self.readAll(next, writes: writes, api: api)) }
                 }
             }
         }
@@ -49,13 +54,24 @@ extension Workspace {
         }
     }
 
-    /// `read-all` of one conversation; the error when it failed.
-    private nonisolated static func readAll(_ channelId: String, api: RaftAPI) async -> (any Error)? {
+    private enum ReadOutcome: Sendable {
+        case read
+        /// Marked unread since.
+        case superseded
+        case failed(any Error)
+    }
+
+    /// `read-all` of one conversation.
+    private nonisolated static func readAll(_ ticket: ReadWriteQueue.Ticket, writes: ReadWriteQueue, api: RaftAPI) async -> ReadOutcome {
+        let channelId = ticket.channelId
         do {
-            try await api.markChannelReadAll(channelId: channelId)
-            return nil
+            let landed: Bool? = try await writes.run(ticket) {
+                try await api.markChannelReadAll(channelId: channelId)
+                return true
+            }
+            return landed == nil ? .superseded : .read
         } catch {
-            return error
+            return .failed(error)
         }
     }
 
@@ -91,13 +107,18 @@ extension Workspace {
         var undo: ActivityStore.Undo?
         applying { undo = activity.markLocally(item, read: read) }
         let newest = channelList.newestSeq(scope)
+        let api = self.api
+        let ticket = readWrites.ask(scope, read: read)
         do {
-            if read {
-                try await api.markChannelReadAll(channelId: scope)
-                channelList.noteLocallyReadAll(channelId: scope, newest: newest)
-            } else {
-                try await api.markChannelUnread(channelId: scope)
+            let landed: Bool? = try await readWrites.run(ticket) {
+                if read {
+                    try await api.markChannelReadAll(channelId: scope)
+                } else {
+                    _ = try await api.markChannelUnread(channelId: scope)
+                }
+                return true
             }
+            if landed != nil, read { channelList.noteLocallyReadAll(channelId: scope, newest: newest) }
         } catch {
             if let undo { applying { activity.undo(undo) } }
             throw error
@@ -189,7 +210,9 @@ extension Workspace {
 
     // MARK: Home rows (§19.1)
 
-    /// Home's Read / Unread: optimistic, the row's unread put back when the write fails.
+    /// Home's Read / Unread: optimistic. When the write fails the row's unread is put back, unless
+    /// something newer changed it meanwhile, and the server is asked. One that a later Read / Unread
+    /// replaced leaves the row to that one.
     func setHomeRowRead(_ channelId: String, read: Bool) async throws {
         guard !preferences.readOnly else { throw StoreError.readOnly }
         let before = channelList.unreadSnapshot(channelId)
@@ -198,19 +221,30 @@ extension Workspace {
         } else {
             channelList.noteLocallyMarkedUnread(channelId: channelId)
         }
+        let shown = channelList.unreadSnapshot(channelId)
+        let api = self.api
+        let ticket = readWrites.ask(channelId, read: read)
         do {
             if read {
-                try await api.markChannelReadAll(channelId: channelId)
+                let landed: Bool? = try await readWrites.run(ticket) {
+                    try await api.markChannelReadAll(channelId: channelId)
+                    return true
+                }
+                guard landed != nil else { return }
             } else {
-                let result = try await api.markChannelUnread(channelId: channelId)
+                let answer: MarkUnreadResult? = try await readWrites.run(ticket) {
+                    try await api.markChannelUnread(channelId: channelId)
+                }
+                guard let result = answer else { return }
                 if result.changedNothing {
-                    channelList.restoreUnread(channelId, before)
+                    channelList.restoreUnread(channelId, before, ifStill: shown)
                 } else {
                     channelList.noteMarkedUnread(channelId: channelId, result: result)
                 }
             }
         } catch {
-            channelList.restoreUnread(channelId, before)
+            channelList.restoreUnread(channelId, before, ifStill: shown)
+            channelList.scheduleUnreadRefresh()
             throw error
         }
         activity.scheduleRefresh()

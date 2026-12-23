@@ -165,6 +165,8 @@ final class ConversationStore {
     #endif
     /// Called after a read receipt was accepted (`channelId`, `seq`).
     @ObservationIgnored var onRead: ((String, Int64) -> Void)?
+    /// The workspace's, shared with its other read / unread writes.
+    @ObservationIgnored var readWrites = ReadWriteQueue()
     @ObservationIgnored let markReadCoalescer = Coalescer(delay: .seconds(1))
     @ObservationIgnored private var typingEntries: [String: TypingEntry] = [:]
     @ObservationIgnored private var typingPrune: Task<Void, Never>?
@@ -785,10 +787,18 @@ final class ConversationStore {
         guard let newest = newestSeq, newest > (lastReadSeq ?? 0) else { return }
         markingRead = true
         markReadRetry?.cancel()
+        let api = self.api
+        let channelId = self.channelId
+        let ticket = readWrites.ask(channelId, read: true)
         do {
-            try await api.markRead(channelId: channelId, seq: newest)
+            let landed: Bool? = try await readWrites.run(ticket) {
+                try await api.markRead(channelId: channelId, seq: newest)
+                return true
+            }
             markingRead = false
             markReadFailures = 0
+            // Marked unread since: it stays so until the next message or visit.
+            guard landed != nil else { return }
             lastReadSeq = newest
             onRead?(channelId, newest)
             // A message that came in meanwhile (the write can wait a while when the server is busy)

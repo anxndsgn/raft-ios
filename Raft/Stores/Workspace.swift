@@ -36,6 +36,8 @@ final class Workspace {
     var identityKey: String { "\(accountId)|\(serverId)" }
     let channelList: ChannelListStore
     let activity: ActivityStore
+    /// Every read / unread write of a conversation goes through here.
+    @ObservationIgnored let readWrites = ReadWriteQueue()
     /// People and agents (loaded by the app, not by `start()`).
     let directory: DirectoryStore
     /// Channels' agent members, for the "working here" capsule (read when a channel opens).
@@ -499,6 +501,7 @@ final class Workspace {
     }
 
     private func register(_ store: ConversationStore) {
+        store.readWrites = readWrites
         store.onRead = { [weak self] channelId, seq in
             self?.channelList.noteLocallyRead(channelId: channelId, seq: seq)
             self?.activity.noteLocallyRead(scopeId: channelId, seq: seq)

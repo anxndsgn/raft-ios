@@ -630,7 +630,10 @@ final class ChannelListStore {
         (unread[channelId], threadUnread[channelId])
     }
 
-    func restoreUnread(_ channelId: String, _ snapshot: (ScopeUnread?, UnreadSummary.ThreadUnread?)) {
+    /// Puts `snapshot` back if the state is still `shown` (what the write showed meanwhile); an
+    /// event or a refresh that changed it since is newer and stays.
+    func restoreUnread(_ channelId: String, _ snapshot: (ScopeUnread?, UnreadSummary.ThreadUnread?), ifStill shown: (ScopeUnread?, UnreadSummary.ThreadUnread?)) {
+        guard unread[channelId] == shown.0, threadUnread[channelId] == shown.1 else { return }
         unread[channelId] = snapshot.0
         threadUnread[channelId] = snapshot.1
     }

@@ -145,6 +145,15 @@ struct HomeRowMenuTests {
 
 // MARK: Actions
 
+private actor SentWrites {
+    private(set) var names: [String] = []
+
+    func add(_ name: String) -> Int {
+        names.append(name)
+        return names.count
+    }
+}
+
 @MainActor
 struct HomeRowWriteTests {
     @Test func markUnreadShowsADotWithoutANumber() async throws {
@@ -176,6 +185,77 @@ struct HomeRowWriteTests {
         let workspace = await homeWorkspace(core)
         await #expect(throws: (any Error).self) { try await workspace.setHomeRowRead("c1", read: true) }
         #expect(workspace.channelList.row(id: "c1")?.unreadCount == 2)
+    }
+
+    /// The count that came in while the write was failing is newer than the one held before it.
+    @Test func aFailedReadKeepsNewerStateAndAsksTheServer() async {
+        let core = TestCore(session: sampleSession())
+        core.server.on("POST channels/c1/read-all", .json(500, "{}"))
+        let workspace = await homeWorkspace(core)
+        core.server.latency = 0.1
+        let write = Task { try await workspace.setHomeRowRead("c1", read: true) }
+        #expect(await eventually { core.server.count("POST channels/c1/read-all") == 1 })
+        #expect(workspace.channelList.row(id: "c1")?.unreadCount == 0)
+        workspace.channelList.applyReadState(readUpdate(#"{"scopeId":"c1","readStateVersion":50,"unreadCount":7}"#))
+        await #expect(throws: (any Error).self) { try await write.value }
+        #expect(workspace.channelList.row(id: "c1")?.unreadCount == 7)
+        #expect(workspace.channelList.unreadRefresh.isPending)
+        workspace.channelList.unreadRefresh.cancel()
+    }
+
+    @Test func markUnreadWaitsForTheReadBeforeIt() async throws {
+        let core = TestCore(session: sampleSession())
+        core.server.on("POST channels/c2/read-all", .json(500, "{}"))
+        core.server.on("POST channels/c2/unread", .json(200, #"{"ok":true,"unreadCount":0,"markedUnread":true,"outcome":"marked"}"#))
+        let workspace = await homeWorkspace(core)
+        core.server.latency = 0.1
+        let read = Task { try await workspace.setHomeRowRead("c2", read: true) }
+        #expect(await eventually { core.server.count("POST channels/c2/read-all") == 1 })
+        let unread = Task { try await workspace.setHomeRowRead("c2", read: false) }
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(core.server.count("POST channels/c2/unread") == 0)
+        // The read failed, but it was replaced: no error, no rollback.
+        try await read.value
+        try await unread.value
+        #expect(core.server.count("POST channels/c2/unread") == 1)
+        #expect(workspace.channelList.row(id: "c2")?.markedUnread == true)
+        workspace.channelList.unreadRefresh.cancel()
+    }
+
+    @Test func aWaitingWriteIsDroppedWhenTheOppositeIsAsked() async throws {
+        let queue = ReadWriteQueue()
+        let sent = SentWrites()
+        let first = queue.ask("c1", read: true)
+        let second = queue.ask("c1", read: false)
+        let third = queue.ask("c1", read: true)
+        // Another conversation is on its own.
+        let other = queue.ask("c2", read: false)
+        let firstSent: Int? = try await queue.run(first) { await sent.add("first") }
+        let secondSent: Int? = try await queue.run(second) { await sent.add("second") }
+        let thirdSent: Int? = try await queue.run(third) { await sent.add("third") }
+        let otherSent: Int? = try await queue.run(other) { await sent.add("other") }
+        #expect(firstSent == nil)
+        #expect(secondSent == nil)
+        #expect(thirdSent == 1)
+        #expect(otherSent == 2)
+        #expect(await sent.names == ["third", "other"])
+    }
+
+    /// "Mark all read" has not reached c2 yet when it is marked unread: it stays unread.
+    @Test func markAllReadDoesNotUndoALaterMarkUnread() async throws {
+        let core = TestCore(session: sampleSession())
+        let ids = (0..<Workspace.markReadsInFlight).map { "x\($0)" }
+        for id in ids { core.server.on("POST channels/\(id)/read-all", .json(200, "{}")) }
+        core.server.on("POST channels/c2/read-all", .json(200, "{}"))
+        core.server.on("POST channels/c2/unread", .json(200, #"{"ok":true,"unreadCount":0,"markedUnread":true,"outcome":"marked"}"#))
+        let workspace = await homeWorkspace(core)
+        core.server.latency = 0.1
+        let all = Task { try await workspace.markRead(channelIds: ids + ["c2"]) }
+        #expect(await eventually { core.server.count("POST channels/x0/read-all") == 1 })
+        try await workspace.setHomeRowRead("c2", read: false)
+        try await all.value
+        #expect(core.server.count("POST channels/c2/read-all") == 0)
+        #expect(workspace.channelList.row(id: "c2")?.markedUnread == true)
     }
 
     @Test func pinWritesTheWholeListAndRollsBack() async throws {
