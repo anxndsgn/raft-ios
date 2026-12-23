@@ -118,6 +118,8 @@ final class ImageViewerModel {
     private(set) var hostMetrics = ImageViewerHostMetrics()
 
     @ObservationIgnored var reduceMotionOverride: Bool?
+    /// The wait before an original is asked for again (tests replace it).
+    @ObservationIgnored var retrySleep: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     /// Injectable animation runner for deterministic unit testing of mid-flight states (defaults to
     /// `SwiftUI.withAnimation`).
     @ObservationIgnored var performAnimation: (
@@ -475,7 +477,7 @@ final class ImageViewerModel {
 
     private func loadOriginal(_ attachment: MessageAttachment, in activeSession: Session) async {
         do {
-            let file = try await activeSession.attachments.localFile(for: attachment)
+            let file = try await downloadOriginal(attachment, in: activeSession)
             guard !Task.isCancelled, session?.id == activeSession.id else { return }
             files[attachment.id] = file
             let path = file.path
@@ -489,6 +491,16 @@ final class ImageViewerModel {
             guard !Task.isCancelled, session?.id == activeSession.id else { return }
             unavailable.insert(attachment.id)
         }
+    }
+
+    /// The original, tried again twice by itself: the store signs a new URL after every failure.
+    private func downloadOriginal(_ attachment: MessageAttachment, in activeSession: Session) async throws -> URL {
+        for delay in MessageImageLoader.delays {
+            if let file = try? await activeSession.attachments.localFile(for: attachment) { return file }
+            try await retrySleep(delay)
+            guard session?.id == activeSession.id else { throw CancellationError() }
+        }
+        return try await activeSession.attachments.localFile(for: attachment)
     }
 
     // MARK: Sources & Thumbnails

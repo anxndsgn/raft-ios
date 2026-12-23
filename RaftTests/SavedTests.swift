@@ -350,6 +350,67 @@ struct AttachmentPrefetchTests {
 
 // MARK: Images
 
+@MainActor
+struct MessageImageLoaderTests {
+    private final class Log {
+        var asked: [String] = []
+        var waits: [Duration] = []
+    }
+
+    private func attachment(_ id: String, thumbnail: String? = nil) throws -> MessageAttachment {
+        let thumb = thumbnail.map { #","thumbnailUrl":"\#($0)""# } ?? ""
+        return try RaftJSON.decode(MessageAttachment.self, from: Data(#"{"id":"\#(id)","filename":"a.png","mimeType":"image/png"\#(thumb)}"#.utf8))
+    }
+
+    private func signing(_ id: String) -> (AttachmentStore, TestCore) {
+        let core = TestCore(session: sampleSession())
+        core.server.on("GET attachments/\(id)/url") { _, index in
+            .json(200, #"{"url":"https://r2.example/\#(id)?sig=\#(index)"}"#)
+        }
+        return (AttachmentStore(api: core.api), core)
+    }
+
+    @Test func aFailedImageIsAskedAgainWithANewlySignedURL() async throws {
+        let (store, _) = signing("img-a")
+        let log = Log()
+        let drawn = UIImage()
+        let image = await MessageImageLoader.load(try attachment("img-a"), store: store, fetch: { url in
+            log.asked.append(url.absoluteString)
+            return log.asked.count == 2 ? drawn : nil
+        }, sleep: { log.waits.append($0) })
+        #expect(image === drawn)
+        #expect(Set(log.asked).count == 2)
+        #expect(log.waits == [MessageImageLoader.delays[0]])
+    }
+
+    /// Given up after three; a tap later does not reuse the URL that failed.
+    @Test func givesUpAfterThreeAndATapSignsAnother() async throws {
+        let (store, core) = signing("img-b")
+        let log = Log()
+        let item = try attachment("img-b")
+        let fetch: @MainActor (URL) async -> UIImage? = { log.asked.append($0.absoluteString); return nil }
+        #expect(await MessageImageLoader.load(item, store: store, fetch: fetch, sleep: { _ in }) == nil)
+        #expect(log.asked.count == 3)
+        #expect(await MessageImageLoader.load(item, store: store, fetch: fetch, sleep: { _ in }) == nil)
+        #expect(Set(log.asked).count == 6)
+        #expect(core.server.count("GET attachments/img-b/url") == 6)
+    }
+
+    @Test func aThumbnailThatNeverComesFallsBackToTheOriginal() async throws {
+        let (store, _) = signing("img-c")
+        let thumb = "https://cdn.raft.test/thumbs/\(UUID().uuidString).webp"
+        let log = Log()
+        let drawn = UIImage()
+        let image = await MessageImageLoader.load(try attachment("img-c", thumbnail: thumb), store: store, fetch: { url in
+            log.asked.append(url.absoluteString)
+            return url.host == "r2.example" ? drawn : nil
+        }, sleep: { _ in })
+        #expect(image === drawn)
+        #expect(log.asked.prefix(2) == [thumb, thumb])
+        #expect(log.asked.count == 3)
+    }
+}
+
 struct MessageImageLayoutTests {
     @Test func firstImageIsFourByThreeWhenItsSizeIsUnknown() {
         #expect(MessageImageLayout.first(width: nil, height: nil, column: 300) == CGSize(width: 240, height: 180))

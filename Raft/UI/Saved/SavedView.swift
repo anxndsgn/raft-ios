@@ -380,11 +380,16 @@ struct SavedThumbnail: View {
                 failed = true
                 return
             }
-            if let loaded = await RaftImageCache.shared.load(url) {
-                image = loaded
-            } else {
-                failed = true
+            for delay in [.zero] + MessageImageLoader.delays {
+                if delay > .zero { try? await Task.sleep(for: delay) }
+                guard !Task.isCancelled else { return }
+                if let loaded = await RaftImageCache.shared.load(url) {
+                    image = loaded
+                    failed = false
+                    return
+                }
             }
+            if !Task.isCancelled { failed = true }
         }
     }
 }

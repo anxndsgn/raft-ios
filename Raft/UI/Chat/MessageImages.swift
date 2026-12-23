@@ -40,10 +40,7 @@ final class RaftImageCache {
         loads[url] = load
         let image = await load.value
         loads[url] = nil
-        if let image {
-            let cost = Int(image.size.width * image.scale * image.size.height * image.scale * 4)
-            images.setObject(image, forKey: url as NSURL, cost: max(1, cost))
-        }
+        if let image { keep(image, for: url) }
         return image
     }
 
@@ -70,12 +67,53 @@ final class RaftImageCache {
         return await image.byPreparingForDisplay() ?? image
     }
 
+    /// Keeps `image` as what `url` shows (its thumbnail was refused, the original was drawn).
+    func keep(_ image: UIImage, for url: URL) {
+        let cost = Int(image.size.width * image.scale * image.size.height * image.scale * 4)
+        images.setObject(image, forKey: url as NSURL, cost: max(1, cost))
+    }
+
     #if DEBUG
     /// Preview gallery: a locally drawn image behind a made-up URL (nothing is downloaded).
     func debugSeed(_ image: UIImage, for url: URL) {
         images.setObject(image, forKey: url as NSURL)
     }
     #endif
+}
+
+/// Loads what a tile draws, trying again by itself: a signed URL can expire and a weak network
+/// can drop a request, and neither should leave a grey tile. Every try after a failure signs a
+/// new URL; the last one takes the original when the thumbnail will not come.
+@MainActor
+enum MessageImageLoader {
+    /// Waits before the second and the third try.
+    static let delays: [Duration] = [.seconds(1), .seconds(3)]
+
+    static func load(
+        _ attachment: MessageAttachment,
+        store: AttachmentStore,
+        fetch: @MainActor (URL) async -> UIImage? = { await RaftImageCache.shared.load($0) },
+        sleep: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    ) async -> UIImage? {
+        let thumbnail = MessageImageLayout.thumbnailURL(attachment)
+        for attempt in 0...delays.count {
+            if attempt > 0 { try? await sleep(delays[attempt - 1]) }
+            guard !Task.isCancelled else { return nil }
+            let last = attempt == delays.count
+            if let thumbnail, !(last && MessageImageLayout.isDecodable(attachment.mimeType)) {
+                if let image = await fetch(thumbnail) { return image }
+                continue
+            }
+            guard let signed = try? await store.url(for: attachment.id) else { continue }
+            if let image = await fetch(signed) {
+                if let thumbnail { RaftImageCache.shared.keep(image, for: thumbnail) }
+                return image
+            }
+            // Expired or refused: the next try, automatic or by a tap, signs a new one.
+            store.forgetURL(for: attachment.id)
+        }
+        return nil
+    }
 }
 
 // MARK: Images this device sends
@@ -394,18 +432,18 @@ struct MessageImageTile: View {
             return
         }
         guard !LocalSendImages.isLocal(attachment.id) else { return }
-        var url = MessageImageLayout.thumbnailURL(attachment)
-        if let cached = url.flatMap({ RaftImageCache.shared.image(for: $0) }) {
+        if let cached = MessageImageLayout.thumbnailURL(attachment).flatMap({ RaftImageCache.shared.image(for: $0) }) {
             image = cached
             onImage(cached)
             viewer?.noteThumbnail(cached, for: attachment.id)
             return
         }
-        if url == nil { url = try? await store.url(for: attachment.id) }
-        guard let url, let loaded = await RaftImageCache.shared.load(url) else {
-            failed = true
+        guard let loaded = await MessageImageLoader.load(attachment, store: store) else {
+            // Scrolled away: the row's next appearance loads again.
+            if !Task.isCancelled { failed = true }
             return
         }
+        failed = false
         image = loaded
         onImage(loaded)
         viewer?.noteThumbnail(loaded, for: attachment.id)
