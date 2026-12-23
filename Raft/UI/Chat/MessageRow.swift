@@ -665,6 +665,7 @@ struct MessageRowView: View {
                     .padding(.bottom, 2)
             } else if row.showsBody, litextBody {
                 let chips = artifactChips
+                let byBlock = MessageMarkup.hasBlocks(row.text)
                 QuotedMessageBody(
                     content: row.text,
                     mentions: row.mentions,
@@ -674,7 +675,11 @@ struct MessageRowView: View {
                     artifactChips: chips
                 )
                 .environment(\.messageCollapse, collapse)
-                .accessibilityLabel(Text(verbatim: a11yBody(chips: chips)))
+                .environment(\.readsByBlock, byBlock)
+                // Headings, tables, code: read one by one, what else there is to say (files, not
+                // sent) on their container. Folded, the whole text is one element.
+                .modifier(BlockReading(active: byBlock && !isFolded, folded: byBlock && isFolded))
+                .accessibilityLabel(Text(verbatim: byBlock && !isFolded ? a11yNotes : a11yBody(chips: chips)))
                 .modifier(ArtifactChipAccessibility(chips: chips, hint: false, open: openArtifactLink))
                 // §23.10: the full text is read; folded, "Collapsed" and a double-tap opens it.
                 .accessibilityValue(isFolded ? Text(L10n.t("ios_message_collapsed_a11y", "Collapsed")) : Text(verbatim: ""))
@@ -720,6 +725,14 @@ struct MessageRowView: View {
         let reply = hasQuote ? QuoteReply.replyText(row.text) : row.text
         let spoken = chips.isEmpty ? reply : ArtifactLinkChipResolver.spoken(reply, chips: chips)
         parts.append(PlainText.from(spoken).trimmingCharacters(in: .whitespacesAndNewlines))
+        return Self.sentences(parts + a11yNoteParts)
+    }
+
+    /// What the body's label says besides its text.
+    private var a11yNotes: String { Self.sentences(a11yNoteParts) }
+
+    private var a11yNoteParts: [String] {
+        var parts: [String] = []
         if row.attachments.count == 1 {
             parts.append(L10n.t("ios_attachment_one_a11y", "1 attachment"))
         } else if row.attachments.count > 1 {
@@ -729,8 +742,12 @@ struct MessageRowView: View {
         if continuation, isSaved { parts.append(L10n.t("thread_label_saved", "Saved")) }
         if row.isFailed { parts.append(L10n.t("ios_not_sent", "Not sent")) }
         if row.state == .pending { parts.append(L10n.t("ios_message_sending", "Sending…")) }
-        // One period between parts, not two when the text already ends a sentence.
-        return parts.filter { !$0.isEmpty }.reduce("") { result, part in
+        return parts
+    }
+
+    /// One period between parts, not two when the text already ends a sentence.
+    private static func sentences(_ parts: [String]) -> String {
+        parts.filter { !$0.isEmpty }.reduce("") { result, part in
             guard !result.isEmpty else { return part }
             return result + (".!?…".contains(result.last!) ? " " : ". ") + part
         }
@@ -1320,6 +1337,21 @@ struct FlowLayout: Layout {
     }
 }
 
+
+/// A body with headings, tables or code for VoiceOver: its blocks one by one, or (folded) one
+/// element. Other bodies as they are.
+private struct BlockReading: ViewModifier {
+    let active: Bool
+    let folded: Bool
+
+    func body(content: Content) -> some View {
+        if active || folded {
+            content.accessibilityElement(children: folded ? .ignore : .contain)
+        } else {
+            content
+        }
+    }
+}
 
 /// §18.4: each Artifact chip is a VoiceOver action, "Artifact, <full title>", that opens the
 /// viewer; the message's hint says what it does.

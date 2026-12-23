@@ -64,6 +64,8 @@ enum MessageCollapse {
         var height: CGFloat
         /// A text block's lines, top to bottom, from the block's top (none: not known).
         var lines: [ClosedRange<CGFloat>] = []
+        /// The space above it (`MessageBlocks.gap`): a cut over the block goes there.
+        var gapAbove: CGFloat = MessageCollapse.blockGap
 
         var maxY: CGFloat { y + height }
     }
@@ -90,13 +92,13 @@ enum MessageCollapse {
                 break
             case .code(let minVisible):
                 if cut - block.y < minVisible {
-                    cut = block.y - blockGap
+                    cut = block.y - block.gapAbove
                     if cut < CGFloat(minLines) * L { cut = min(block.y + minVisible, block.maxY) }
                 }
             case .solid:
                 // §23.4 #2/#3: never inside a card — 8 above its top, else (under 4 lines left
                 // above) the card whole and the cut 8 below it.
-                cut = block.y - blockGap
+                cut = block.y - block.gapAbove
                 if cut < CGFloat(minLines) * L { cut = block.maxY + blockGap }
             }
         }
@@ -373,6 +375,11 @@ private struct CollapseLinesKey: LayoutValueKey {
     static let defaultValue: CollapseLines? = nil
 }
 
+/// The space above a block (`MessageBlocks.gap`); nil: `blockGap`, none above the first.
+private struct CollapseGapKey: LayoutValueKey {
+    static let defaultValue: CGFloat? = nil
+}
+
 /// Thread-safe wrapper for the layout-time line-range callback.
 struct CollapseLines: Sendable {
     let compute: @Sendable (CGFloat) -> [ClosedRange<CGFloat>]
@@ -404,12 +411,14 @@ struct CollapseTextLines {
 struct CollapseBlockModifier: ViewModifier {
     var kind: MessageCollapse.Block.Kind
     var lines: (@Sendable (CGFloat) -> [ClosedRange<CGFloat>])?
+    var gap: CGFloat?
 
     func body(content: Content) -> some View {
         TopClipLayout { content }
             .clipShape(OpenTopClip())
             .layoutValue(key: CollapseBlockKey.self, value: kind)
             .layoutValue(key: CollapseLinesKey.self, value: lines.map(CollapseLines.init))
+            .layoutValue(key: CollapseGapKey.self, value: gap)
     }
 }
 
@@ -510,10 +519,11 @@ struct CollapsibleBodyLayout: Layout {
         var w: CGFloat = 0
         for (index, block) in blocks.enumerated() {
             let size = block.sizeThatFits(ProposedViewSize(width: width, height: nil))
-            if index > 0 { y += MessageCollapse.blockGap }
+            let gap = block[CollapseGapKey.self] ?? (index > 0 ? MessageCollapse.blockGap : 0)
+            y += gap
             sizes.append(size)
             ys.append(y)
-            models.append(.init(kind: block[CollapseBlockKey.self], y: y, height: size.height))
+            models.append(.init(kind: block[CollapseBlockKey.self], y: y, height: size.height, gapAbove: gap))
             y += size.height
             w = max(w, size.width)
         }
@@ -632,6 +642,9 @@ private struct ReachShape: Shape {
 struct CollapsibleBody<Content: View>: View {
     var font: RaftFont
     var leading: CGFloat
+    /// Between the blocks when the body never folds; 0 where the blocks bring their own gaps
+    /// (`collapseBlock(gap:)`).
+    var spacing: CGFloat = MessageCollapse.blockGap
     @ViewBuilder var content: () -> Content
 
     @Environment(\.messageCollapse) private var collapse
@@ -663,7 +676,7 @@ struct CollapsibleBody<Content: View>: View {
             // not known to be short (build 15: it was on every body with the setting on).
             .modifier(CollapseMaskModifier(active: masked, box: box, fade: MessageCollapse.fadeLines * L))
         } else {
-            VStack(alignment: .leading, spacing: MessageCollapse.blockGap) { content() }
+            VStack(alignment: .leading, spacing: spacing) { content() }
         }
     }
 }
@@ -683,8 +696,9 @@ private struct CollapseMaskModifier: ViewModifier {
 }
 
 extension View {
-    /// A body block's kind for the fold's cut; only applied inside a folding body.
-    @ViewBuilder func collapseBlock(_ kind: MessageCollapse.Block.Kind, active: Bool, lines: CollapseTextLines? = nil) -> some View {
-        if active { modifier(CollapseBlockModifier(kind: kind, lines: lines?.compute)) } else { self }
+    /// A body block's kind for the fold's cut; only applied inside a folding body. `gap`: the
+    /// space above it, in either body (nil: the stack's own spacing).
+    @ViewBuilder func collapseBlock(_ kind: MessageCollapse.Block.Kind, active: Bool, lines: CollapseTextLines? = nil, gap: CGFloat? = nil) -> some View {
+        if active { modifier(CollapseBlockModifier(kind: kind, lines: lines?.compute, gap: gap)) } else { padding(.top, gap ?? 0) }
     }
 }

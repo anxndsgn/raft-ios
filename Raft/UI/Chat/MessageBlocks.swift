@@ -1,8 +1,8 @@
-import SwiftUI
-import UIKit
+import CoreGraphics
+import Foundation
 
-/// A message body split into prose and code blocks. Message text is otherwise parsed inline only
-/// (`MessageMarkup.runs`), so the CommonMark block syntax for code is found here first:
+/// A message body split into prose, headings, tables and code blocks. Message text is otherwise parsed inline only
+/// (`MessageMarkup.runs`), so the block syntax is found here first:
 ///
 /// - fenced code: a line of 3+ backticks or tildes, indented 0–3 spaces, with an optional info
 ///   string (no backticks in a backtick fence's info), up to a closing fence of the same
@@ -14,6 +14,8 @@ import UIKit
 /// - indented code: 4+ spaces (a tab counts 4) after a blank line or at the start, outside a list
 ///   (inside one, the indentation is the item's continuation); blank lines inside it are kept,
 ///   trailing ones are not.
+/// - headings: 1-6 `#`, a space, the text, on a line of its own indented 0-3 spaces.
+/// - GFM tables (`MessageTable.parse`); malformed ones stay text.
 ///
 /// Everything else stays as text, exactly as written (the inline parse trims each text block).
 enum MessageBlock: Equatable, Sendable {
@@ -24,20 +26,42 @@ enum MessageBlock: Equatable, Sendable {
     /// A closed ```` ```mermaid ```` / `~~~mermaid` fence (any case, §21.1): the diagram's source.
     /// Unclosed (an agent still streaming it) it stays `.code`.
     case diagram(String)
+    /// `## Title`: its level (1-6) and its inline Markdown.
+    case heading(level: Int, text: String)
+    case table(MessageTable)
 
     /// A block of its own (code or diagram), not prose.
     var isCode: Bool {
         switch self {
         case .code, .diagram: true
-        case .text: false
+        case .text, .heading, .table: false
         }
+    }
+
+    var isText: Bool {
+        if case .text = self { return true }
+        return false
+    }
+
+    var isHeading: Bool {
+        if case .heading = self { return true }
+        return false
     }
 }
 
 enum MessageBlocks {
-    /// Bodies without a fence or an indented line skip the scan: `[.text(content)]`, untouched.
+    /// The space above `block`: a heading stands 14 from what comes before it (4 at the start of
+    /// the message) and 4 from what follows; other blocks are 8 apart.
+    static func gap(before block: MessageBlock, after previous: MessageBlock?) -> CGFloat {
+        guard let previous else { return block.isHeading ? 4 : 0 }
+        if block.isHeading { return 14 }
+        return previous.isHeading ? 4 : 8
+    }
+
+    /// Bodies without a fence, a `#`, a `|` or an indented line skip the scan: `[.text(content)]`, untouched.
     static func parse(_ content: String) -> [MessageBlock] {
-        guard content.contains("```") || content.contains("~~~") || content.contains("\n    ") || content.contains("\n\t") || content.hasPrefix("    ") || content.hasPrefix("\t") else {
+        guard content.contains("```") || content.contains("~~~") || content.contains("\n    ") || content.contains("\n\t") || content.hasPrefix("    ") || content.hasPrefix("\t")
+            || content.utf8.contains(where: { $0 == UInt8(ascii: "#") || $0 == UInt8(ascii: "|") }) else {
             return [.text(content)]
         }
         let normalized = content.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
@@ -113,6 +137,22 @@ enum MessageBlocks {
                 continue
             }
 
+            if let heading = heading(line) {
+                flushText()
+                blocks.append(.heading(level: heading.level, text: heading.text))
+                index += 1
+                previousBlank = true
+                continue
+            }
+
+            if let found = MessageTable.parse(lines, at: index, maxIndent: fenceIndentLimit) {
+                flushText()
+                blocks.append(.table(found.table))
+                index = found.next
+                previousBlank = true
+                continue
+            }
+
             if indent >= 4, previousBlank, listContent == nil {
                 flushText()
                 var body: [String] = []
@@ -138,8 +178,26 @@ enum MessageBlocks {
             index += 1
         }
         flushText()
-        if !blocks.contains(where: \.isCode) { return [.text(content)] }
+        if blocks.allSatisfy(\.isText) { return [.text(content)] }
         return blocks
+    }
+
+    /// An ATX heading: 0-3 spaces, 1-6 `#`, a space, the text (closing `#`s dropped). A `#` with
+    /// nothing after it, or right before a word (`#channel`, `#12`), is text.
+    static func heading(_ line: String) -> (level: Int, text: String)? {
+        let rest = line.drop(while: { $0 == " " })
+        guard line.count - rest.count <= 3 else { return nil }
+        let level = rest.prefix(while: { $0 == "#" }).count
+        guard (1...6).contains(level) else { return nil }
+        let after = rest.dropFirst(level)
+        guard let space = after.first, space == " " || space == "\t" else { return nil }
+        var text = after.trimmingCharacters(in: .whitespaces)
+        let closing = text.reversed().prefix(while: { $0 == "#" }).count
+        let before = text.dropLast(closing)
+        if closing > 0, before.isEmpty || before.last == " " || before.last == "\t" {
+            text = before.trimmingCharacters(in: .whitespaces)
+        }
+        return text.isEmpty ? nil : (level, text)
     }
 
     struct Fence: Equatable {
@@ -237,67 +295,28 @@ enum MessageBlocks {
             case .text(let text): inline(text.trimmingCharacters(in: .whitespacesAndNewlines))
             case .code(let code, _): code
             case .diagram(let source): diagram?(source) ?? source
+            case .heading(_, let text): inline(text)
+            // A line per row, a tab between cells (it pastes into a spreadsheet as a table).
+            case .table(let table):
+                ([table.header] + table.rows).map { $0.map(inline).joined(separator: "\t") }.joined(separator: "\n")
             }
         }
         .joined(separator: "\n")
     }
-}
 
-/// A code block in a message (official app: one rounded light-grey box with a thin ring, full
-/// width, monospaced, line breaks kept, long lines wrap inside, copy button at the top right).
-struct MessageCodeBlock: View {
-    let code: String
-    /// The body font the block sits in: the code follows its size level and Dynamic Type.
-    let font: RaftFont
-    var color: Color = .raftTextPrimary
-
-    @State private var copied = false
-    @ScaledMetric(relativeTo: .body) private var copySize: CGFloat = 15
-
-    /// 15pt mono next to a 17pt body (inline code pills are 13): the official app's blocks read
-    /// at about the body size.
-    private var monoSize: CGFloat { font.size * 15 / 17 }
-
-    var body: some View {
-        Text(verbatim: code.isEmpty ? " " : code)
-            .font(.custom(RaftFont.mono, size: monoSize, relativeTo: font.relativeTo))
-            .lineSpacing(3)
-            .foregroundStyle(color)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.leading, 12)
-            .padding(.trailing, 12 + copySize + 10)
-            .padding(.vertical, 10)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.raftFill)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(Color.raftHairline, lineWidth: 1)
-            )
-            .overlay(alignment: .topTrailing) {
-                Button(action: copy) {
-                    Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                        .font(.system(size: copySize, weight: .regular))
-                        .foregroundStyle(Color.raftTextSecondary)
-                        .frame(width: 36, height: 36)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .padding(.top, 1)
-                .padding(.trailing, 2)
-                .accessibilityLabel(Text(copied ? L10n.t("common_copied", "Copied") : L10n.t("common_copy", "Copy")))
+    /// `blocks` as inline Markdown for a text cut to a few lines (a folded task description): a
+    /// heading is bold, a table's cells follow each other. Code stays as it is written.
+    static func flattened(_ blocks: [MessageBlock]) -> String {
+        blocks.map { block in
+            switch block {
+            case .text(let text): text
+            case .code(let code, let info): "```\(info)\n\(code)\n```"
+            case .diagram(let source): "```mermaid\n\(source)\n```"
+            case .heading(_, let text): text.contains("**") ? text : "**\(text)**"
+            case .table(let table):
+                ([table.header] + table.rows).map { $0.filter { !$0.isEmpty }.joined(separator: "  ") }.joined(separator: "\n")
             }
-    }
-
-    private func copy() {
-        UIPasteboard.general.string = code
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        copied = true
-        Task {
-            try? await Task.sleep(for: .seconds(1.5))
-            copied = false
         }
+        .joined(separator: "\n")
     }
 }
