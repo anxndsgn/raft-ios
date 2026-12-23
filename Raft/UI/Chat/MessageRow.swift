@@ -1153,8 +1153,8 @@ extension RaftToastItem {
     /// "Deleted · Undo" (5 s) for a message that was not sent.
     @MainActor
     static func unsentDeleted(undo: @escaping @MainActor () -> Void) -> RaftToastItem {
-        RaftToastItem(
-            text: L10n.t("message_unsent_deleted_toast", "Deleted"),
+        .success(
+            L10n.t("message_unsent_deleted_toast", "Deleted"),
             action: Action(title: L10n.t("ios_task_chip_undo", "Undo"), perform: undo)
         )
     }
