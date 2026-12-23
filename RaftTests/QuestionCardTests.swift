@@ -121,14 +121,27 @@ struct QuestionCardDecodingTests {
     @Test func onlyTheAddresseeAnswersAUserCard() throws {
         let message = try decode(sampleObject())
         let card = try #require(message.questionCard)
-        #expect(card.canAnswer(currentUserId: addresseeId, isGuest: false, now: beforeExpiry))
-        #expect(message.canAnswerQuestion(currentUserId: addresseeId, isGuest: false, now: beforeExpiry))
-        #expect(!card.canAnswer(currentUserId: "someone-else", isGuest: false, now: beforeExpiry))
-        #expect(!card.canAnswer(currentUserId: addresseeId, isGuest: true, now: beforeExpiry))
-        #expect(!card.canAnswer(currentUserId: addresseeId, isGuest: false, now: afterExpiry))
-        #expect(!card.canAnswer(currentUserId: "", isGuest: false, now: beforeExpiry))
+        #expect(card.canAnswer(currentUserId: addresseeId, isGuest: false))
+        #expect(message.canAnswerQuestion(currentUserId: addresseeId, isGuest: false))
+        #expect(!card.canAnswer(currentUserId: "someone-else", isGuest: false))
+        #expect(!card.canAnswer(currentUserId: addresseeId, isGuest: true))
+        #expect(!card.canAnswer(currentUserId: "", isGuest: false))
         // The sender never answers their own card.
-        #expect(!card.canAnswer(currentUserId: addresseeId, isGuest: false, senderId: addresseeId, now: beforeExpiry))
+        #expect(!card.canAnswer(currentUserId: addresseeId, isGuest: false, senderId: addresseeId))
+    }
+
+    /// A question card's expiry is soft (slock #18039): past its deadline it reads "Expired" and
+    /// still takes an answer, until the server ends it.
+    @Test func anOpenCardPastItsDeadlineStillTakesAnAnswer() throws {
+        let card = try #require(try decode(sampleObject()).questionCard)
+        #expect(!card.isPastDeadline(now: beforeExpiry))
+        #expect(card.isPastDeadline(now: afterExpiry))
+        #expect(card.isShownExpired(now: afterExpiry))
+        #expect(card.canAnswer(currentUserId: addresseeId, isGuest: false))
+
+        let ended = try #require(try sampleMessage { metadata, _ in metadata["state"] = "expired" }.questionCard)
+        #expect(!ended.isPastDeadline(now: afterExpiry))
+        #expect(!ended.canAnswer(currentUserId: addresseeId, isGuest: false))
     }
 
     @Test func theSampleFitsInlineLikeTheServerSays() throws {
@@ -155,7 +168,7 @@ struct QuestionCardDecodingTests {
         #expect(result.answers == ["report_style": .choice(selected: ["results_only"], other: "也报风险")])
         #expect(!card.isOpen(now: beforeExpiry))
         #expect(!card.isShownExpired(now: afterExpiry))
-        #expect(!card.canAnswer(currentUserId: addresseeId, isGuest: false, now: beforeExpiry))
+        #expect(!card.canAnswer(currentUserId: addresseeId, isGuest: false))
     }
 
     @Test func expiredDeclinedAndWithdrawnCardsAreClosed() throws {
@@ -163,7 +176,7 @@ struct QuestionCardDecodingTests {
         #expect(expired.state == .expired)
         #expect(expired.isShownExpired(now: beforeExpiry))
         #expect(!expired.isOpen(now: beforeExpiry))
-        #expect(!expired.canAnswer(currentUserId: addresseeId, isGuest: false, now: beforeExpiry))
+        #expect(!expired.canAnswer(currentUserId: addresseeId, isGuest: false))
 
         let declined = try #require(try sampleMessage { metadata, _ in metadata["state"] = "declined" }.questionCard)
         #expect(declined.state == .expired)
@@ -176,7 +189,7 @@ struct QuestionCardDecodingTests {
         #expect(withdrawn.withdrawnAt == "2026-11-28T01:00:00.000Z")
         #expect(!withdrawn.isOpen(now: beforeExpiry))
         #expect(!withdrawn.isShownExpired(now: beforeExpiry))
-        #expect(!withdrawn.canAnswer(currentUserId: addresseeId, isGuest: false, now: beforeExpiry))
+        #expect(!withdrawn.canAnswer(currentUserId: addresseeId, isGuest: false))
     }
 
     @Test func anUnknownStateIsKeptAndViewOnly() throws {
@@ -184,7 +197,7 @@ struct QuestionCardDecodingTests {
         #expect(card.state == .unknown("snoozed"))
         #expect(card.state.wire == "snoozed")
         #expect(!card.isOpen(now: beforeExpiry))
-        #expect(!card.canAnswer(currentUserId: addresseeId, isGuest: false, now: beforeExpiry))
+        #expect(!card.canAnswer(currentUserId: addresseeId, isGuest: false))
         let frozen = try #require(try sampleMessage { metadata, _ in metadata["state"] = "frozen" }.questionCard)
         #expect(frozen.state == .frozen)
         let missing = try #require(try sampleMessage { metadata, _ in metadata["state"] = nil }.questionCard)
@@ -220,9 +233,9 @@ struct QuestionCardDecodingTests {
         #expect(!card.isConfirmButton)
 
         // Anyone but a Guest (and the sender) may answer.
-        #expect(card.canAnswer(currentUserId: "u-anyone", isGuest: false, now: beforeExpiry))
-        #expect(!card.canAnswer(currentUserId: "u-anyone", isGuest: true, now: beforeExpiry))
-        #expect(!message.canAnswerQuestion(currentUserId: agentId, isGuest: false, now: beforeExpiry))
+        #expect(card.canAnswer(currentUserId: "u-anyone", isGuest: false))
+        #expect(!card.canAnswer(currentUserId: "u-anyone", isGuest: true))
+        #expect(!message.canAnswerQuestion(currentUserId: agentId, isGuest: false))
     }
 
     @Test func answersOfEveryKind() throws {
@@ -352,7 +365,7 @@ struct QuestionCardDecodingTests {
         #expect(!card.answererCanClose)
         #expect(card.confirmationVersion == 4)
         #expect(card.addressee == .unknown("team"))
-        #expect(!card.canAnswer(currentUserId: addresseeId, isGuest: false, now: beforeExpiry))
+        #expect(!card.canAnswer(currentUserId: addresseeId, isGuest: false))
         #expect(card.expiresInMinutes == nil)
         #expect(card.questions.map(\.id) == ["a", "b"])
         let a = card.questions[0]

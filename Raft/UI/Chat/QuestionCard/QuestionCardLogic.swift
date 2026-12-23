@@ -42,7 +42,8 @@ enum QuestionCardDisplay: Equatable, Sendable {
     case answered
     case withdrawn
     case ended(QuestionCardEnding)
-    /// Prepared: answerable (`block` nil) or read-only.
+    /// Prepared: answerable (`block` nil) or read-only. Past its deadline too: the card is then
+    /// labelled "Expired" (`QuestionCard.isPastDeadline`) and stays answerable.
     case open(block: QuestionCardBlock?)
     /// Not drawn as a card: the message's text shows instead (§10).
     case unsupported
@@ -158,7 +159,7 @@ enum QuestionCardRules {
 
     /// What the card shows to this person now (§2.1, §2.2). `refused`: the server said this
     /// person is not the addressee (403), so the card stays read-only here.
-    static func display(_ card: QuestionCard, senderId: String?, access: QuestionCardAccess, refused: Bool = false, now: Date = Date()) -> QuestionCardDisplay {
+    static func display(_ card: QuestionCard, senderId: String?, access: QuestionCardAccess, refused: Bool = false) -> QuestionCardDisplay {
         switch card.state {
         case .executed: return .answered
         case .withdrawn: return .withdrawn
@@ -167,7 +168,6 @@ enum QuestionCardRules {
         case .closed: return .ended(.closed)
         case .reconfirmRequired, .unknown: return .unsupported
         case .prepared:
-            if card.isShownExpired(now: now) { return .ended(.expired) }
             return .open(block: block(card, senderId: senderId, access: access, refused: refused))
         }
     }
@@ -334,6 +334,14 @@ enum QuestionCardRules {
             return L10n.f("qcard_left_hours", "%lld hours left", Int64(seconds / 3_600))
         }
         return L10n.f("qcard_left_min", "%lld min left", Int64(max(1, seconds / 60)))
+    }
+
+    /// The line under "Expired" on a card still open past its deadline: who did not answer, and,
+    /// for a person who can, that they still can.
+    static func pastDeadlineLine(_ expiredLine: String, canAnswer: Bool) -> String {
+        guard canAnswer else { return expiredLine }
+        let still = L10n.t("actionCard.question.expired.canAnswer", "You can still answer.")
+        return expiredLine + (still.first?.isASCII == true ? " " : "") + still
     }
 
     private static let waitedFormatterLock = NSLock()

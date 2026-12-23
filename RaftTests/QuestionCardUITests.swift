@@ -78,8 +78,8 @@ private func uiCard(
 
 private func card(_ message: Message) -> QuestionCard { message.questionCard! }
 
-private func display(_ message: Message, _ access: QuestionCardAccess = QuestionCardAccess(currentUserId: me), refused: Bool = false, now: Date = beforeDeadline) -> QuestionCardDisplay {
-    QuestionCardRules.display(card(message), senderId: message.senderId, access: access, refused: refused, now: now)
+private func display(_ message: Message, _ access: QuestionCardAccess = QuestionCardAccess(currentUserId: me), refused: Bool = false) -> QuestionCardDisplay {
+    QuestionCardRules.display(card(message), senderId: message.senderId, access: access, refused: refused)
 }
 
 /// The string `key` in `language`'s table of the app, formatted (the catalog as built).
@@ -106,10 +106,25 @@ struct QuestionCardDisplayTests {
         #expect(card(uiSample { metadata, _ in metadata["state"] = "closed" }).state == .closed)
     }
 
-    @Test func anOpenCardPastItsDeadlineShowsExpired() {
+    /// Past its deadline an open card is labelled "Expired", its options
+    /// still enabled for the person asked, still read-only for others.
+    @Test func anOpenCardPastItsDeadlineIsStillAnswerable() {
         let message = uiSample()
-        #expect(display(message, now: beforeDeadline) == .open(block: nil))
-        #expect(display(message, now: afterDeadline) == .ended(.expired))
+        #expect(card(message).isPastDeadline(now: afterDeadline))
+        #expect(!card(message).isPastDeadline(now: beforeDeadline))
+        #expect(display(message).canAnswer)
+        #expect(display(message, QuestionCardAccess(currentUserId: "someone-else")) == .open(block: .notAddressee))
+    }
+
+    /// "You can still answer." only for the person who can.
+    @Test func aCardPastItsDeadlineSaysItStillTakesAnAnswer() throws {
+        let line = "Maya didn’t answer within 7 days. Luke was told."
+        #expect(QuestionCardRules.pastDeadlineLine(line, canAnswer: false) == line)
+        let mine = QuestionCardRules.pastDeadlineLine(line, canAnswer: true)
+        #expect(mine.hasPrefix(line))
+        #expect(mine.count > line.count)
+        #expect(try catalog("actionCard.question.expired.canAnswer", "en") == "You can still answer.")
+        #expect(try catalog("actionCard.question.expired.canAnswer", "zh-Hans") == "你仍可回答。")
     }
 
     @Test func onlyTheAddresseeAnswers() {

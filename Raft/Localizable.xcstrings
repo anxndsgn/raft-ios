@@ -361,6 +361,23 @@
         }
       }
     },
+    "actionCard.question.expired.canAnswer" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can still answer."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你仍可回答。"
+          }
+        }
+      }
+    },
     "actionCard.question.expiredLine" : {
       "comment" : "gen-strings: Raft/UI/Chat/QuestionCard/QuestionCardView.swift:169",
       "extractionState" : "manual",

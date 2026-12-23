@@ -88,7 +88,7 @@ private struct QuestionCardContent: View {
     @AccessibilityFocusState private var undoFocused: Bool
 
     private var display: QuestionCardDisplay {
-        QuestionCardRules.display(card, senderId: message.senderId, access: access, refused: session.refused, now: now)
+        QuestionCardRules.display(card, senderId: message.senderId, access: access, refused: session.refused)
     }
 
     private var agent: String { QuestionCardNames.agent(message: message, card: card, directory: context.directory) }
@@ -131,6 +131,7 @@ private struct QuestionCardContent: View {
                     forMe: forMe,
                     agent: agent,
                     addressee: QuestionCardNames.addressee(card, directory: context.directory),
+                    expiredLine: card.isPastDeadline(now: now) ? expiredLine : nil,
                     now: now,
                     undoFocused: $undoFocused
                 )
@@ -286,6 +287,8 @@ private struct QuestionOpenBody: View {
     let forMe: Bool
     let agent: String
     let addressee: String?
+    /// Past its deadline: "Maya didn’t answer within 7 days. Luke was told."
+    let expiredLine: String?
     let now: Date
     var undoFocused: AccessibilityFocusState<Bool>.Binding
 
@@ -301,7 +304,16 @@ private struct QuestionOpenBody: View {
     private var draft: QuestionDraft { session.draft }
 
     var body: some View {
-        QuestionCardHeader(icon: "questionmark.bubble", title: title)
+        if let expiredLine {
+            QuestionCardHeader(icon: "clock", title: L10n.t("actionCard.person.status.expired", "Expired"))
+            Text(verbatim: QuestionCardRules.pastDeadlineLine(expiredLine, canAnswer: answers))
+                .raftFont(.footnote)
+                .foregroundStyle(Color.raftTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 6)
+        } else {
+            QuestionCardHeader(icon: "questionmark.bubble", title: title)
+        }
         if let reason = card.reason?.trimmingCharacters(in: .whitespacesAndNewlines), !reason.isEmpty {
             QuestionReason(text: reason).padding(.top, 8)
         }
@@ -515,7 +527,7 @@ private struct QuestionOpenBody: View {
     }
 
     private var remaining: String? {
-        guard let deadline = card.expiresAt else { return nil }
+        guard expiredLine == nil, let deadline = card.expiresAt else { return nil }
         return QuestionCardRules.remaining(until: deadline, now: now)
     }
 
@@ -542,6 +554,8 @@ private struct QuestionOpenBody: View {
     @ViewBuilder private var footerText: some View {
         let lead: String? = {
             if let blockedText { return blockedText }
+            // The line under "Expired" says it.
+            if expiredLine != nil { return nil }
             guard let block else { return L10n.f("qcard_waiting_you", "%1$@ is waiting for your answer", agent) }
             switch block {
             case .notAddressee, .jointCopy, .ownCard:

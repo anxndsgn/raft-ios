@@ -267,7 +267,8 @@ struct QuestionCard: Sendable, Hashable {
         raw = metadata
     }
 
-    /// When the card stops being answerable: `metadata.expiresAt`, else `action.expiresAt`.
+    /// The card's deadline: `metadata.expiresAt`, else `action.expiresAt`. Past it an open card
+    /// reads "Expired" and still takes an answer (slock #18039); only the server ends it.
     var expiresAt: Date? {
         (metadataExpiresAt.flatMap(Self.parseDate)) ?? (actionExpiresAt.flatMap(Self.parseDate))
     }
@@ -286,11 +287,17 @@ struct QuestionCard: Sendable, Hashable {
         return state == .prepared && !isOpen(now: now)
     }
 
-    /// Whether this person may answer now: the card is open, they are not a server Guest, they did
+    /// Open past its deadline (web `isQuestionCardPastDeadline`): labelled "Expired", still
+    /// answerable.
+    func isPastDeadline(now: Date = Date()) -> Bool {
+        state == .prepared && !isOpen(now: now)
+    }
+
+    /// Whether this person may answer now: the card is open (past its deadline too), they are not a server Guest, they did
     /// not send it, and it asks them (or anyone). Channel access, archived channels and joint copies
     /// are the caller's to check.
-    func canAnswer(currentUserId: String, isGuest: Bool, senderId: String? = nil, now: Date = Date()) -> Bool {
-        guard isOpen(now: now), !isGuest, !currentUserId.isEmpty else { return false }
+    func canAnswer(currentUserId: String, isGuest: Bool, senderId: String? = nil) -> Bool {
+        guard state == .prepared, !isGuest, !currentUserId.isEmpty else { return false }
         if let senderId, senderId == currentUserId { return false }
         switch addressee {
         case .user(let userId, _): return userId == currentUserId
@@ -354,8 +361,8 @@ extension Message {
     var questionCard: QuestionCard? { QuestionCard(metadata: actionMetadata) }
 
     /// `QuestionCard.canAnswer`, with this message's sender (a sender never answers their own card).
-    func canAnswerQuestion(currentUserId: String, isGuest: Bool, now: Date = Date()) -> Bool {
-        questionCard?.canAnswer(currentUserId: currentUserId, isGuest: isGuest, senderId: senderId, now: now) ?? false
+    func canAnswerQuestion(currentUserId: String, isGuest: Bool) -> Bool {
+        questionCard?.canAnswer(currentUserId: currentUserId, isGuest: isGuest, senderId: senderId) ?? false
     }
 }
 
