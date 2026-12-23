@@ -3,7 +3,7 @@ import SwiftUI
 /// "Needs your answer": on Activity rows, thread previews and task chips. Read as part of the
 /// row it is on (`text`), never on its own.
 struct NeedsAnswerTag: View {
-    static var text: String { L10n.t("question_needs_you_tag", "Needs your answer") }
+    nonisolated static var text: String { L10n.t("question_needs_you_tag", "Needs your answer") }
 
     private static let font = RaftFont(name: RaftFont.semibold, size: 11, lineHeight: 16, relativeTo: .caption2)
     @ScaledMetric(relativeTo: .caption2) private var height: CGFloat = 20
