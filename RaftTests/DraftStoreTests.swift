@@ -182,6 +182,25 @@ struct DraftStoreTests {
         guard case .failed? = back.first?.state else { Issue.record("not failed"); return }
     }
 
+    @Test func spacesAloneAreNoDraft() {
+        let core = TestCore(session: sampleSession())
+        let space = workspace(core)
+        space.composer(forKey: "chat:c1").text = " \n "
+        space.drafts.flush(wait: true)
+        #expect(space.drafts.preview(channelId: "c1") == nil)
+        #expect(!space.hasUnsentDrafts)
+    }
+
+    @Test func aMessageOverTheLimitIsRefusedWithItsQuote() {
+        let composer = ComposerModel()
+        composer.text = String(repeating: "a", count: SendMessageBody.maxContentLength)
+        #expect(!composer.isTooLong)
+        composer.text += "a"
+        #expect(composer.isTooLong)
+        composer.text = "\n" + String(repeating: "a", count: SendMessageBody.maxContentLength) + "  "
+        #expect(!composer.isTooLong)
+    }
+
     @Test func attachmentsAloneAreCounted() {
         #expect(DraftPreview(text: "", attachments: 2).line.contains("2"))
         #expect(DraftPreview.oneLine(" a\n\nb  c ") == "a b c")

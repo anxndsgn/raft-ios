@@ -1009,6 +1009,10 @@ struct ThreadView: View {
             model.showToast(.above(draft.top, ComposerModel.failedUploadNotice))
             return
         }
+        guard !draft.isTooLong else {
+            model.showToast(.above(draft.top, ComposerModel.tooLongNotice))
+            return
+        }
         // As `ChatView.send`: images' previews are made off the main thread before the row joins.
         if draft.needsPreviews {
             preparingSend = true
@@ -1247,7 +1251,7 @@ struct ThreadView: View {
             early ? store.discardBeforeThread(randomId) : replies?.discard(randomId)
         }
         guard let removed = taken else { return }
-        model.showToast(.unsentDeleted { [store] in
+        model.showToast(.unsentDeleted(over: composer.top) { [store] in
             withAnimation(.raftSend) {
                 guard !early else { return store.restoreBeforeThread(removed) }
                 replies?.restore(removed)

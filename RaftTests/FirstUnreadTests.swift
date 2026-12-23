@@ -102,6 +102,27 @@ struct FirstUnreadTests {
         #expect(!store.isDetached && !store.hasNewer)
     }
 
+    @Test func aWindowLeftInTheHistoryIsNotWhatTheNextVisitOpensOn() async {
+        let core = TestCore(session: sampleSession())
+        serve(core, total: 200)
+        let store = conversationStore(core)
+        store.pageSize = 50
+        await store.loadLatest()
+        _ = await store.loadFirstUnread(after: 50, newestAtEntry: 200) {}
+        store.receive(makeMessage(messageJSON(id: "m201", seq: 201)))
+        #expect(store.isDetached && store.missedWhileDetached == 1)
+        store.beginVisit(keepsWindow: true)
+        #expect(store.isDetached && store.missedWhileDetached == 0)
+        store.beginVisit(keepsWindow: false)
+        await store.start()
+        #expect(!store.isDetached && !store.hasNewer)
+        #expect(store.newestSeq == 200)
+        #expect(store.missedWhileDetached == 0)
+        // On the newest messages already: nothing to drop.
+        store.beginVisit(keepsWindow: false)
+        #expect(store.newestSeq == 200)
+    }
+
     @Test func aFirstUnreadPageThatMeetsWhatIsHeldJoinsIt() async {
         let core = TestCore(session: sampleSession())
         serve(core, total: 100)

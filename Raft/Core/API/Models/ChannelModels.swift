@@ -596,7 +596,10 @@ struct AgentProfile: Sendable, Hashable, Decodable, Identifiable {
         if let stuck = AgentStuck(payload["toolStuck"]) {
             toolStuck = stuck
         } else if coarse {
-            if !["working", "thinking", "error"].contains(activity ?? "") { toolStuck = nil }
+            if !["working", "thinking", "error"].contains(activity ?? "") {
+                toolStuck = nil
+                if activityDetailKind == "runtime_stalled" { activityDetailKind = nil }
+            }
         } else if payload["isHeartbeat"]?.boolValue != true {
             toolStuck = nil
         }

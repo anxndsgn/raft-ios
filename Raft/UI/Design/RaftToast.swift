@@ -30,6 +30,8 @@ struct RaftToastItem: Identifiable, Equatable {
     /// Shown over this (global) line instead of at the usual place, with room for all its text:
     /// a notice about something in the composer must not lie on it.
     var line: CGFloat?
+    /// The usual toast, 8pt over this (global) line: the composer's top, whatever its height.
+    var floor: CGFloat?
 
     init(text: String, subtitle: String? = nil, kind: Kind = .plain, action: Action? = nil, duration: Duration? = nil) {
         id = UUID()
@@ -237,11 +239,16 @@ struct RaftToastOverlay: ViewModifier {
                             model.toastTop = toast.keepsListClear && model.toast?.id == toast.id ? top : nil
                         }
                         .padding(.horizontal, 32)
-                        .padding(.bottom, toast.line.map { max(110, bottom - $0 + 10) } ?? 110)
+                        .padding(.bottom, padding(toast))
                         .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 12)))
                         .id(toast.id)
                 }
             }
             .animation(reduceMotion ? .easeOut(duration: 0.2) : .snappy(duration: 0.25), value: model.toast)
+    }
+
+    private func padding(_ toast: RaftToastItem) -> CGFloat {
+        if let floor = toast.floor { return max(8, bottom - floor + 8) }
+        return toast.line.map { max(110, bottom - $0 + 10) } ?? 110
     }
 }

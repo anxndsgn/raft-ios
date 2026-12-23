@@ -1150,13 +1150,15 @@ struct FailedLine: View {
 }
 
 extension RaftToastItem {
-    /// "Deleted · Undo" (5 s) for a message that was not sent.
+    /// "Deleted · Undo" (5 s) for a message that was not sent, 8pt over the composer's top.
     @MainActor
-    static func unsentDeleted(undo: @escaping @MainActor () -> Void) -> RaftToastItem {
-        .success(
+    static func unsentDeleted(over composerTop: CGFloat?, undo: @escaping @MainActor () -> Void) -> RaftToastItem {
+        var item = success(
             L10n.t("message_unsent_deleted_toast", "Deleted"),
             action: Action(title: L10n.t("ios_task_chip_undo", "Undo"), perform: undo)
         )
+        item.floor = composerTop
+        return item
     }
 }
 

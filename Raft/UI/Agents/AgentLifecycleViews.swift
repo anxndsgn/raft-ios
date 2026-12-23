@@ -12,13 +12,19 @@ struct AgentResetRequest: Identifiable, Hashable {
 }
 
 extension View {
-    func agentResetConfirmations(_ request: Binding<AgentResetRequest?>) -> some View {
-        modifier(AgentResetConfirmationsModifier(request: request))
+    /// `perform`: what to do once confirmed, in place of the reset and its toasts (a DM shows the
+    /// restart in its own reminder).
+    func agentResetConfirmations(
+        _ request: Binding<AgentResetRequest?>,
+        perform: ((AgentResetRequest) -> Void)? = nil
+    ) -> some View {
+        modifier(AgentResetConfirmationsModifier(request: request, perform: perform))
     }
 }
 
 private struct AgentResetConfirmationsModifier: ViewModifier {
     @Binding var request: AgentResetRequest?
+    let perform: ((AgentResetRequest) -> Void)?
     @Environment(AppModel.self) private var model
     @Environment(Workspace.self) private var workspace
 
@@ -86,6 +92,7 @@ private struct AgentResetConfirmationsModifier: ViewModifier {
     }
 
     private func runReset(_ req: AgentResetRequest) {
+        if let perform { return perform(req) }
         if req.mode == .full {
             UINotificationFeedbackGenerator().notificationOccurred(.warning)
         }

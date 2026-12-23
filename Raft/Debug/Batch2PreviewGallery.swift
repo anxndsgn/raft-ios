@@ -76,7 +76,7 @@ enum Batch2PreviewGallery {
         Task {
             try? await Task.sleep(for: .seconds(1))
             guard let removed = store.discard(item.randomId) else { return }
-            var toast = RaftToastItem.unsentDeleted { store.restore(removed) }
+            var toast = RaftToastItem.unsentDeleted(over: workspace.composer(forKey: "chat:\(store.channelId)").top) { store.restore(removed) }
             toast.duration = .seconds(60)
             model.showToast(toast)
         }

@@ -59,6 +59,8 @@ final class ComposerModel {
     /// send, `sentText`, is kept.
     func successor(sentText: String) -> ComposerModel {
         let next = ComposerModel()
+        // The panel does not move as the model changes, so it is not measured again.
+        next.top = top
         if text != sentText, text.hasPrefix(sentText) { next.text = String(text.dropFirst(sentText.count)) }
         return next
     }
@@ -103,12 +105,23 @@ final class ComposerModel {
         L10n.t("composer_attachment_failed_notice", "An attachment didn’t upload, so your message wasn’t sent. Retry the upload or remove the attachment.")
     }
 
+    /// Longer than the server takes, the quote included.
+    var isTooLong: Bool {
+        let content = quote?.sendArtifacts(body: trimmedText).content ?? trimmedText
+        return content.count > SendMessageBody.maxContentLength
+    }
+    static var tooLongNotice: String {
+        L10n.t("composer_too_long_notice", "This message is too long to send. Shorten it and try again.")
+    }
+
     /// The panel's top on screen (global), where a notice about its files goes over.
     @ObservationIgnored var top: CGFloat?
 
     var isUploading: Bool { attachments.contains { $0.state == .uploading } }
     /// Unsent text or files: keeps the composer expanded with the keyboard down.
     var hasDraft: Bool { !sent && (!text.isEmpty || !attachments.isEmpty || quote != nil) }
+    /// A draft worth keeping: not spaces and line breaks alone.
+    var hasKeptDraft: Bool { !sent && (!trimmedText.isEmpty || !attachments.isEmpty || quote != nil) }
     /// Drawn empty: no text, or sent (`sent`).
     var showsEmpty: Bool { sent || text.isEmpty }
 

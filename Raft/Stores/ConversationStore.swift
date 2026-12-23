@@ -374,6 +374,21 @@ final class ConversationStore {
         phase = .idle
     }
 
+    /// The page opens. A held window that does not reach the newest messages is forgotten, so
+    /// that `start` loads those (`keepsWindow`: the page goes to a message, maybe in it). What
+    /// was missed before is in the visit's own unread count.
+    func beginVisit(keepsWindow: Bool) {
+        missedWhileDetached = 0
+        guard !keepsWindow, phase == .loaded, isDetached else { return }
+        messages = []
+        threads = [:]
+        hasOlder = false
+        hasNewer = false
+        isDetached = false
+        focusMessageId = nil
+        phase = .idle
+    }
+
     /// The held messages start at the first one, and newer ones follow by `loadNewer` or live
     /// (not a jump's window, whose newer messages only Jump to latest brings).
     private var startsAtOldest: Bool { !hasOlder && (!isDetached || hasNewer) }

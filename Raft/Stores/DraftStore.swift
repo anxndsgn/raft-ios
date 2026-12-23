@@ -166,7 +166,7 @@ final class DraftStore {
     }
 
     /// Something not sent is held here.
-    var isEmpty: Bool { state.drafts.isEmpty && state.sends.isEmpty && changed.values.allSatisfy { !$0.hasDraft } }
+    var isEmpty: Bool { state.drafts.isEmpty && state.sends.isEmpty && changed.values.allSatisfy { !$0.hasKeptDraft } }
 
     /// Home's line for a conversation; nil without a draft.
     func preview(channelId: String) -> DraftPreview? { previews["chat:\(channelId)"] }
@@ -215,7 +215,7 @@ final class DraftStore {
     }
 
     private static func draft(of composer: ComposerModel) -> SavedDraft? {
-        guard composer.hasDraft else { return nil }
+        guard composer.hasKeptDraft else { return nil }
         return SavedDraft(
             text: composer.text,
             quote: composer.quote,
@@ -299,8 +299,8 @@ final class DraftStore {
         guard !isClosed else { return }
         changed[key] = composer
         let held = state.drafts[key]
-        if composer.hasDraft { keepFiles(of: composer) }
-        if composer.hasDraft != (held != nil) || composer.attachments.map(\.id) != (held?.files.map(\.id) ?? []) {
+        if composer.hasKeptDraft { keepFiles(of: composer) }
+        if composer.hasKeptDraft != (held != nil) || composer.attachments.map(\.id) != (held?.files.map(\.id) ?? []) {
             collect()
             scheduleSave(after: 0)
             return

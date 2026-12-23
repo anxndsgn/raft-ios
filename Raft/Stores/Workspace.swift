@@ -343,10 +343,10 @@ final class Workspace {
     /// conversation or thread has pending/failed outgoing messages.
     var hasUnsentDrafts: Bool {
         activeComposers = activeComposers.filter { $0.value.value != nil }
-        if activeComposers.values.contains(where: { $0.value?.hasDraft == true }) {
+        if activeComposers.values.contains(where: { $0.value?.hasKeptDraft == true }) {
             return true
         }
-        if savedDrafts.values.contains(where: { $0.hasDraft }) || !drafts.isEmpty {
+        if savedDrafts.values.contains(where: { $0.hasKeptDraft }) || !drafts.isEmpty {
             return true
         }
         if conversations.values.contains(where: { !$0.pending.isEmpty }) {

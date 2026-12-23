@@ -4185,6 +4185,23 @@
         }
       }
     },
+    "composer_too_long_notice" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This message is too long to send. Shorten it and try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "消息太长，无法发送。请缩短后再试。"
+          }
+        }
+      }
+    },
     "dm_agent_restarting" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -6875,7 +6892,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@发了一条消息"
+            "value" : "%1$@ 发了一条消息"
           }
         }
       }
@@ -6893,7 +6910,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@回复了消息列"
+            "value" : "%1$@ 回复了消息列"
           }
         }
       }
@@ -6911,7 +6928,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@给你发了一条消息"
+            "value" : "%1$@ 给你发了一条消息"
           }
         }
       }
@@ -7001,7 +7018,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@把一个任务改成了「%2$@」"
+            "value" : "%1$@ 把一个任务改成了「%2$@」"
           }
         }
       }
@@ -7037,7 +7054,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@发了一条消息"
+            "value" : "%1$@ 发了一条消息"
           }
         }
       }
@@ -29837,7 +29854,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@提到了你"
+            "value" : "%1$@ 提到了你"
           }
         }
       }

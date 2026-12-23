@@ -237,11 +237,13 @@ struct JumpToLatestButton: View {
                 .frame(width: 44, height: 44)
                 .contentShape(Circle())
                 .glassEffect(.regular.interactive(), in: .circle)
-                .overlay(alignment: .topTrailing) {
+                .overlay(alignment: .topLeading) {
                     if count > 0 {
-                        // The unread count's sticker (Home), on the button's corner.
+                        // The unread count's sticker (Home), over the button's right edge. It
+                        // starts right of the arrow whatever its digits, clear of it by 2pt or
+                        // more, and grows outwards.
                         RaftSticker(kind: .count(count))
-                            .offset(x: 6, y: -6)
+                            .offset(x: 34, y: -6)
                             .transition(.scale.combined(with: .opacity))
                     }
                 }
@@ -553,7 +555,8 @@ struct ChatView: View {
         let top = ref.focusMessageId == nil && (task?.opensAtTop(loadedCount: store.phase == .loaded ? store.messages.count : nil) ?? false)
         _opensAtTop = State(initialValue: top)
         if top { _position = State(initialValue: ScrollPosition(edge: .top)) }
-        _landing = State(initialValue: ref.focusMessageId != nil)
+        // Also held back: a window left in the middle of the history, until the newest page is in.
+        _landing = State(initialValue: ref.focusMessageId != nil || (task == nil && store.isDetached))
         _holdsBottom = State(initialValue: ref.focusMessageId == nil && !top)
         _loadedAtOpen = State(initialValue: store.phase == .loaded)
         _showsSpinner = State(initialValue: store.phase == .idle || store.phase == .loading)
@@ -980,6 +983,9 @@ struct ChatView: View {
     private func start() async {
         slog("start phase \(store.phase) loadedAtOpen \(loadedAtOpen)")
         // The task page starts at its head over the discussion's first messages (§15.5).
+        // Opened again after a visit that ended in the middle of the history (the first unread, a
+        // message gone to): on the newest messages. Not when a page over it goes: the place stays.
+        if !didFocus, task == nil { store.beginVisit(keepsWindow: ref.focusMessageId != nil) }
         await store.start(focusMessageId: ref.focusMessageId, from: task != nil ? .oldest : .newest)
         slog("started phase \(store.phase) messages \(store.messages.count)")
         if usesLVK {
@@ -2343,6 +2349,11 @@ struct ChatView: View {
             model.showToast(.above(draft.top, ComposerModel.failedUploadNotice))
             return
         }
+        // Refused before anything is cleared: the draft stays.
+        guard !draft.isTooLong else {
+            model.showToast(.above(draft.top, ComposerModel.tooLongNotice))
+            return
+        }
         // An image's preview (its row's bitmap) not made yet: made off the main thread first,
         // then sent. Never decoded on the main thread as the row joins (send-flow b6 #12).
         if draft.needsPreviews {
@@ -2949,7 +2960,7 @@ struct ChatView: View {
     /// Deletes a message that was not sent; Undo puts it back, still not sent.
     private func deleteUnsent(_ randomId: String) {
         guard let removed = withAnimation(.raftSend, { store.discard(randomId) }) else { return }
-        model.showToast(.unsentDeleted { [store] in
+        model.showToast(.unsentDeleted(over: composer.top) { [store] in
             withAnimation(.raftSend) { store.restore(removed) }
         })
     }
@@ -3052,6 +3063,9 @@ private struct ChatComposerBarView: View {
     @Environment(AppModel.self) private var model
     @Environment(Workspace.self) private var workspace
     @State private var agentReminder = DMAgentReminderModel()
+    /// A restart waiting for its confirmation (the agent page's): an agent that has not
+    /// responded may still be at work.
+    @State private var restartRequest: AgentResetRequest?
     let composer: ComposerModel
     /// The agent of a DM.
     let dmAgentId: String?
@@ -3086,7 +3100,12 @@ private struct ChatComposerBarView: View {
         guard let dmAgentId, let reminder = agentReminder.reminder(agentId: dmAgentId, workspace: workspace) else { return nil }
         let name = DMAgentReminderModel.agent(dmAgentId, in: workspace)?.visibleName ?? ""
         return DMAgentReminderBar(reminder: reminder, name: name) { action in
-            agentReminder.perform(action, agentId: dmAgentId, workspace: workspace, model: model)
+            switch action {
+            case .start:
+                agentReminder.perform(.start, agentId: dmAgentId, workspace: workspace, model: model)
+            case .restart:
+                restartRequest = AgentResetRequest(mode: .restart, agentId: dmAgentId, agentName: name)
+            }
         }
     }
 
@@ -3131,6 +3150,9 @@ private struct ChatComposerBarView: View {
             await workspace.agents.refreshAgent(dmAgentId)
         }
         .task(id: reminderBar?.reminder.spokenKey) { await agentReminder.announce(reminderBar) }
+        .agentResetConfirmations($restartRequest) { request in
+            agentReminder.perform(.restart, agentId: request.agentId, workspace: workspace, model: model)
+        }
         .composerBarInsets(focused: focus.wrappedValue)
         .animation(.smooth(duration: 0.2), value: candidates.isEmpty)
         .animation(.streamPush, value: workingHereVisible)

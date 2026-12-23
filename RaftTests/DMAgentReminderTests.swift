@@ -62,5 +62,13 @@ struct DMAgentReminderTests {
         #expect(stuck.stuck != nil)
         stuck.absorbStuck(JSONValue.parse(Data(#"{"activity":"working"}"#.utf8)) ?? .null, coarse: false)
         #expect(stuck.stuck == nil)
+
+        // A stalled runtime that came back, told by the coarse event alone.
+        var stalled = agent(activity: "working")
+        stalled.activityDetailKind = "runtime_stalled"
+        #expect(stalled.stuck != nil)
+        stalled.activity = "online"
+        stalled.absorbStuck(JSONValue.parse(Data(#"{"activity":"online"}"#.utf8)) ?? .null, coarse: true)
+        #expect(stalled.stuck == nil)
     }
 }
