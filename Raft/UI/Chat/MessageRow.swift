@@ -19,6 +19,14 @@ struct ChatEntry: Identifiable, Hashable {
 
     /// A message sent from this device (pending, failed, or the server's copy of it): `p:` ids.
     var isLocalSend: Bool { id.hasPrefix("p:") }
+
+    /// The server's id of the message shown (nil: a date line, a pending send).
+    var messageId: String? {
+        switch kind {
+        case .message(let message, _), .system(let message), .taskHandoff(let message, _): message.id
+        case .date, .pending: nil
+        }
+    }
 }
 
 extension Array where Element == ChatEntry {

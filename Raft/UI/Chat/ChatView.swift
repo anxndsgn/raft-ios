@@ -2091,10 +2091,12 @@ struct ChatView: View {
         if store.isLoadingOlder { items.append(LVKChatItem(id: "lvk.older", kind: .loadingOlder)) }
         let firstUnread = task == nil ? unread.resolve(store) : nil
         for var item in streamItems {
-            if let firstUnread, case .message(let message, _)? = item.entry?.kind, message.id == firstUnread, let entry = item.entry {
+            if let firstUnread, let entry = item.entry, entry.messageId == firstUnread {
                 items.append(LVKChatItem(id: FirstUnread.rowId, kind: .header(FirstUnread.headerKey)))
                 // Under the line the message has its name row again.
-                item.entry = ChatEntry(id: entry.id, kind: .message(message, continuation: false))
+                if case .message(let message, true) = entry.kind {
+                    item.entry = ChatEntry(id: entry.id, kind: .message(message, continuation: false))
+                }
             }
             if TypingHandoff.isTypingId(item.id) {
                 let typingPresence = item.slot.map { workspace.directory.presence(forAgent: $0.agentId) }
