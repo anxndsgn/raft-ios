@@ -16,7 +16,8 @@ final class ComposerModel {
             case failed(String)
         }
 
-        let id = UUID()
+        /// Also its file's name on disk (`DraftStore`).
+        var id = UUID()
         var filename: String
         var mimeType: String
         var data: Data
@@ -35,12 +36,14 @@ final class ComposerModel {
         var localId: String { "local:\(id.uuidString.lowercased())" }
     }
 
-    var text = ""
+    var text = "" { didSet { if text != oldValue { onChange?() } } }
     /// §24.5: the message being quoted (one at a time; a new one replaces it).
-    var quote: ComposerQuote?
-    var mentions: [MessageMention] = []
-    var asTask = false
-    var attachments: [DraftAttachment] = []
+    var quote: ComposerQuote? { didSet { onChange?() } }
+    var mentions: [MessageMention] = [] { didSet { onChange?() } }
+    var asTask = false { didSet { onChange?() } }
+    var attachments: [DraftAttachment] = [] { didSet { onChange?() } }
+    /// The draft changed: the workspace saves it (`DraftStore`).
+    @ObservationIgnored var onChange: (() -> Void)?
     /// The highlighted picker row (hardware keyboard ↑↓).
     var highlightedMention = 0
     /// The query whose picker was closed by a tap on the stream.
@@ -50,7 +53,7 @@ final class ComposerModel {
     /// new model once that frame is committed (`retiresAfterCommit`). Clearing the text view in
     /// the send's transaction pushed its emptied text to the screen 2 frames before the panel's
     /// layout (send-flow b6 #13).
-    var sent = false
+    var sent = false { didSet { onChange?() } }
 
     /// The model that replaces this sent one: what was typed into the (hidden) field since the
     /// send, `sentText`, is kept.
@@ -141,6 +144,28 @@ final class ComposerModel {
 
     /// Where the files go: a sent draft's failed ones are uploaded there again (`finish`).
     @ObservationIgnored private var uploadTarget: (channelId: String, api: RaftAPI)?
+    var uploadChannelId: String? { uploadTarget?.channelId }
+
+    /// The files of a saved draft or unsent message, back under their ids. `uploads`: uploaded
+    /// again now (a draft; the server's copies of files never sent are not relied on), else when
+    /// the message is retried (`finish`).
+    func restore(_ files: [(id: UUID, file: UploadFile)], channelId: String?, api: RaftAPI, readOnly: Bool, uploads: Bool) {
+        guard let channelId, !files.isEmpty else { return }
+        uploadTarget = (channelId, api)
+        for (id, file) in files {
+            let draft = DraftAttachment(
+                id: id,
+                filename: file.filename,
+                mimeType: file.mimeType,
+                data: file.data,
+                thumbnail: nil,
+                state: uploads ? .uploading : .failed("")
+            )
+            attachments.append(draft)
+            if uploads { upload(id, channelId: channelId, api: api, readOnly: readOnly) }
+            if draft.isImage { decodePreview(id, data: file.data) }
+        }
+    }
 
     /// Adds files and uploads them at once (refused while read-only).
     func add(_ files: [UploadFile], channelId: String, api: RaftAPI, readOnly: Bool) {
@@ -336,6 +361,8 @@ struct ComposerPanel: View {
     var join: ComposerJoin?
     /// A tap on the quote's preview (§24.5): to the quoted message.
     var openQuote: () -> Void = {}
+    /// The DM's agent will not answer now: a row over everything else in the panel.
+    var reminder: DMAgentReminderBar?
 
     private var placeholder: String {
         switch mode {
@@ -392,6 +419,7 @@ struct ComposerPanel: View {
         }
         .animation(.raftSend, value: model.attachments.count)
         .animation(.raftSend, value: model.quote)
+        .animation(.raftSend, value: reminder?.reminder.spokenKey)
     }
 
     private func setExpanded(_ target: Bool) {
@@ -420,6 +448,9 @@ struct ComposerPanel: View {
                 joinContent(join)
                     .transition(.opacity.animation(.easeOut(duration: 0.15)))
             } else {
+                if let reminder {
+                    reminder.transition(.opacity)
+                }
                 if expanded, let quote = model.quote, !model.sent {
                     // §24.5 (137): over the text, a hairline under it.
                     VStack(spacing: 0) {

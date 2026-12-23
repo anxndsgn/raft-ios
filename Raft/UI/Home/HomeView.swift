@@ -254,13 +254,14 @@ struct HomeView: View {
 
     private func homeRow(_ row: HomeRow, pinned: Bool, selfNames: Set<String>) -> some View {
         let actions = HomeRowActions.make(row: row, isPinned: pinned, channel: list.channel(id: row.id))
+        let draft = workspace.drafts.preview(channelId: row.id)
         return Button {
             pushOnHome(.conversation(ref(for: row)))
         } label: {
             if row.kind == .channel {
-                ChannelRowView(row: row)
+                ChannelRowView(row: row, draft: draft)
             } else {
-                DMRowView(row: row, persona: persona(for: row), selfNames: selfNames)
+                DMRowView(row: row, persona: persona(for: row), selfNames: selfNames, draft: draft)
             }
         }
         .buttonStyle(RowButtonStyle())
@@ -500,7 +501,7 @@ struct HomeView: View {
 
     private func unreadCard(_ row: HomeRow, fixed: Bool) -> some View {
         Button { pushOnHome(.conversation(ref(for: row))) } label: {
-            UnreadCard(row: row, persona: row.kind == .directMessage ? persona(for: row) : nil, preview: extras.previews[row.id], selfNames: selfNames, currentUserId: workspace.currentUserId, fixed: fixed)
+            UnreadCard(row: row, persona: row.kind == .directMessage ? persona(for: row) : nil, preview: extras.previews[row.id], selfNames: selfNames, currentUserId: workspace.currentUserId, fixed: fixed, draft: workspace.drafts.preview(channelId: row.id))
         }
         .buttonStyle(CardButtonStyle())
         .contextMenu { rowMenu(row, actions: HomeRowActions.make(row: row, isPinned: false, channel: list.channel(id: row.id))) }
@@ -700,8 +701,21 @@ struct HomeChip<Trailing: View>: View {
     }
 }
 
+/// "Draft: …" where a row or a card has its preview: the prefix in the danger colour.
+struct DraftLine: View {
+    let draft: DraftPreview
+    let font: RaftFont
+
+    var body: some View {
+        (Text(verbatim: DraftPreview.prefix).foregroundStyle(Color.raftDanger)
+            + Text(verbatim: draft.line).foregroundStyle(Color.raftTextSecondary))
+            .raftFont(font)
+    }
+}
+
 struct ChannelRowView: View {
     let row: HomeRow
+    var draft: DraftPreview?
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -713,11 +727,25 @@ struct ChannelRowView: View {
                         .padding(.top, 2)
                     VStack(alignment: .leading, spacing: 2) {
                         name.lineLimit(3)
+                        if let draft { DraftLine(draft: draft, font: .preview).lineLimit(2) }
                         trailing
                     }
                     Spacer(minLength: 0)
                 }
                 .padding(.vertical, 12)
+            } else if let draft {
+                // Two lines, as a direct message's row.
+                HStack(spacing: 12) {
+                    ChannelTile(isPrivate: row.channelType == "private", isMuted: row.isMuted, row: true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            name.lineLimit(1)
+                            Spacer(minLength: 0)
+                            trailing
+                        }
+                        DraftLine(draft: draft, font: .preview).lineLimit(1)
+                    }
+                }
             } else {
                 HStack(spacing: 12) {
                     ChannelTile(isPrivate: row.channelType == "private", isMuted: row.isMuted, row: true)
@@ -728,10 +756,10 @@ struct ChannelRowView: View {
             }
         }
         .padding(.horizontal, 14)
-        .frame(minHeight: 60)
+        .frame(minHeight: draft == nil ? 60 : 62)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: HomeA11y.label(row)))
+        .accessibilityLabel(Text(verbatim: HomeA11y.label(row, preview: draft?.spoken)))
         .accessibilityAddTraits(.isButton)
     }
 
@@ -769,12 +797,14 @@ struct DMRowView: View {
     let row: HomeRow
     let persona: Persona
     var selfNames: Set<String> = []
+    var draft: DraftPreview?
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let ax = typeSize.isAccessibilitySize
         let previewText = HomeA11y.dmPreview(row, selfNames: selfNames)
+        let spokenPreview = draft?.spoken ?? previewText
         HStack(alignment: ax ? .top : .center, spacing: 12) {
             AvatarView(persona: persona, size: .row, showsPresence: true, ringColor: .raftCard)
                 .padding(.top, ax ? 2 : 0)
@@ -791,10 +821,16 @@ struct DMRowView: View {
                     }
                 }
                 HStack(spacing: 6) {
-                    Text(verbatim: previewText)
-                        .raftFont(.preview)
-                        .foregroundStyle(Color.raftTextTertiary)
-                        .lineLimit(ax ? 2 : 1)
+                    Group {
+                        if let draft {
+                            DraftLine(draft: draft, font: .preview)
+                        } else {
+                            Text(verbatim: previewText)
+                                .raftFont(.preview)
+                                .foregroundStyle(Color.raftTextTertiary)
+                        }
+                    }
+                    .lineLimit(ax ? 2 : 1)
                     Spacer(minLength: 0)
                     UnreadStickers(unread: row.unreadCount, mention: row.hasMention, threadUnread: row.threadUnreadCount, muted: row.isMuted)
                     if row.markedUnread { MarkedUnreadDot() }
@@ -806,7 +842,7 @@ struct DMRowView: View {
         .frame(minHeight: 62)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: HomeA11y.label(row, preview: previewText, presence: persona.presence)))
+        .accessibilityLabel(Text(verbatim: HomeA11y.label(row, preview: spokenPreview, presence: persona.presence)))
         .accessibilityAddTraits(.isButton)
     }
 
@@ -834,6 +870,7 @@ struct UnreadCard: View {
     var selfNames: Set<String>
     var currentUserId: String
     var fixed: Bool
+    var draft: DraftPreview?
 
     var body: some View {
         let renderedPreview = preview?.threadTitle.map { PlainText.preview($0) }
@@ -841,6 +878,7 @@ struct UnreadCard: View {
             ? PlainText.preview(preview?.text ?? (row.kind == .directMessage ? row.preview : nil))
             : ""
         let a11yPreview: String = {
+            if let draft { return draft.spoken }
             if let renderedPreview {
                 return L10n.f("ios_thread_reply_preview", "%1$@ replied in “%2$@”", preview?.sender ?? "", renderedPreview)
             }
@@ -874,9 +912,15 @@ struct UnreadCard: View {
                         .fixedSize()
                 }
             }
-            previewText(threadPreview: renderedPreview, bodyPreview: renderedBody)
-                .lineLimit(3)
-                .padding(.top, 3)
+            Group {
+                if let draft {
+                    DraftLine(draft: draft, font: .footnote)
+                } else {
+                    previewText(threadPreview: renderedPreview, bodyPreview: renderedBody)
+                }
+            }
+            .lineLimit(3)
+            .padding(.top, 3)
             if fixed { Spacer(minLength: 0) }
         }
         .padding(12)

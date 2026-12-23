@@ -291,7 +291,8 @@ struct AppModelMultiAccountTests {
             tabLayout: TabLayoutStore.inMemory(),
             secure: secure,
             initialRegistry: registry,
-            coreFactory: makeCore
+            coreFactory: makeCore,
+            draftVault: DraftVault(root: URL.temporaryDirectory.appendingPathComponent("raft-drafts-\(UUID().uuidString)", isDirectory: true))
         )
         return (model, secure, vault)
     }
@@ -353,26 +354,8 @@ struct AppModelMultiAccountTests {
         #expect(model.toast?.kind == .failure)
     }
 
-    @Test func draftWarningBlocksSwitchUntilConfirmed() async throws {
-        let s1 = makeTestSession(userId: "u-1", name: "Alice", email: "alice@acme.com", accessToken: "tok-1")
-        let s2 = makeTestSession(userId: "u-2", name: "Bob", email: "bob@acme.com", accessToken: "tok-2")
-        let (model, _, _) = try makeModel(accounts: [(.production, s1, false), (.production, s2, false)], activeIndex: 0)
-        await model.start()
-
-        let composer = ComposerModel()
-        composer.text = "unsent draft"
-        model.workspace?.registerComposer(composer)
-        #expect(model.hasUnsentDrafts == true)
-
-        model.requestSwitchAccount(model.accounts[1])
-        #expect(model.pendingSwitchDraft?.target.id == model.accounts[1].id)
-        #expect(model.activeAccount?.userId == "u-1")
-
-        composer.text = ""
-        #expect(model.hasUnsentDrafts == false)
-    }
-
-    @Test func retainedChannelDraftSurvivesLeaveAndTriggersSwitchWarning() async throws {
+    /// A switch asks nothing; the draft is back when the person returns.
+    @Test func switchKeepsDrafts() async throws {
         let s1 = makeTestSession(userId: "u-1", name: "Alice", email: "alice@acme.com", accessToken: "tok-1")
         let s2 = makeTestSession(userId: "u-2", name: "Bob", email: "bob@acme.com", accessToken: "tok-2")
         let (model, _, _) = try makeModel(accounts: [(.production, s1, false), (.production, s2, false)], activeIndex: 0)
@@ -381,21 +364,39 @@ struct AppModelMultiAccountTests {
         let ws = try #require(model.workspace)
         let draft = ws.composer(forKey: "chat:c-general")
         draft.text = "half typed message"
-        // Simulates leaving the channel (Composer.onDisappear unregisters active composer, ChatView calls pruneEmptyComposer).
-        ws.unregisterComposer(draft)
         ws.pruneEmptyComposer(forKey: "chat:c-general")
-
         #expect(model.hasUnsentDrafts == true)
         #expect(ws.composer(forKey: "chat:c-general") === draft)
 
-        model.requestSwitchAccount(model.accounts[1])
-        #expect(model.pendingSwitchDraft?.target.id == model.accounts[1].id)
-        #expect(model.activeAccount?.userId == "u-1")
-
-        // Clearing the draft removes the warning on leave.
-        draft.text = ""
-        ws.pruneEmptyComposer(forKey: "chat:c-general")
+        await model.switchAccount(to: model.accounts[1].id)
+        #expect(model.activeAccount?.userId == "u-2")
         #expect(model.hasUnsentDrafts == false)
+        #expect(model.workspace?.composer(forKey: "chat:c-general").text == "")
+
+        await model.switchAccount(to: model.accounts[0].id)
+        let back = try #require(model.workspace)
+        #expect(back.drafts.preview(channelId: "c-general")?.line == "half typed message")
+        let again = back.composer(forKey: "chat:c-general")
+        #expect(again.text == "half typed message")
+        again.text = ""
+        back.pruneEmptyComposer(forKey: "chat:c-general")
+        #expect(model.hasUnsentDrafts == false)
+    }
+
+    @Test func signOutDeletesOnlyThatAccountsDrafts() async throws {
+        let s1 = makeTestSession(userId: "u-1", name: "Alice", email: "alice@acme.com", accessToken: "tok-1")
+        let s2 = makeTestSession(userId: "u-2", name: "Bob", email: "bob@acme.com", accessToken: "tok-2")
+        let (model, _, _) = try makeModel(accounts: [(.production, s1, false), (.production, s2, false)], activeIndex: 0)
+        await model.start()
+        let ids = model.accounts.map(\.id)
+        let server = try #require(model.workspace?.serverId)
+        model.workspace?.composer(forKey: "chat:c-general").text = "from Alice"
+        await model.switchAccount(to: ids[1])
+        model.workspace?.composer(forKey: "chat:c-general").text = "from Bob"
+
+        await model.signOutAccount(id: ids[1])
+        #expect(model.draftVault.store(accountId: ids[1], serverId: server).isEmpty)
+        #expect(model.draftVault.store(accountId: ids[0], serverId: server).preview(channelId: "c-general")?.line == "from Alice")
     }
 
     @Test func accountLimitBlocksAddButAllowsReauth() async throws {

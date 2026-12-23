@@ -3811,6 +3811,42 @@
         }
       }
     },
+    "chat_first_unread_hint_a11y" : {
+      "comment" : "batch2 copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jumps to the first unread message"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跳到第一条未读消息"
+          }
+        }
+      }
+    },
+    "chat_unread_divider" : {
+      "comment" : "batch2 copy.md",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unread messages"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未读消息"
+          }
+        }
+      }
+    },
     "code_block_a11y" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4149,6 +4185,152 @@
         }
       }
     },
+    "dm_agent_restarting" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restarting…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在重启…"
+          }
+        }
+      }
+    },
+    "dm_agent_starting" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starting…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在启动…"
+          }
+        }
+      }
+    },
+    "dm_agent_stopped" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ is stopped and won’t get messages until it’s started"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 已停止，启动后才会收到消息"
+          }
+        }
+      }
+    },
+    "dm_agent_stuck" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ isn’t responding"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 没有响应"
+          }
+        }
+      }
+    },
+    "dm_agent_stuck_hours" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ hasn’t responded for %#@hours@"
+          },
+          "substitutions" : {
+            "hours" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg hour"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg hours"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 已 %2$lld 小时没有响应"
+          }
+        }
+      }
+    },
+    "dm_agent_stuck_minutes" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ hasn’t responded for %#@minutes@"
+          },
+          "substitutions" : {
+            "minutes" : {
+              "argNum" : 2,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg minute"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg minutes"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 已 %2$lld 分钟没有响应"
+          }
+        }
+      }
+    },
     "error_session_expired" : {
       "comment" : "gen-strings: Raft/UI/Auth/AuthViews.swift:145",
       "extractionState" : "manual",
@@ -4361,6 +4543,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "下载完成"
+          }
+        }
+      }
+    },
+    "home_draft_attachments" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 attachment"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld attachments"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld 个附件"
+          }
+        }
+      }
+    },
+    "home_draft_prefix" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Draft: "
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "草稿："
           }
         }
       }
@@ -6562,60 +6790,6 @@
         }
       }
     },
-    "ios_accounts_switch_action" : {
-      "comment" : "multi-account",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Switch"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "切换"
-          }
-        }
-      }
-    },
-    "ios_accounts_switch_draft_message" : {
-      "comment" : "multi-account",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Drafts that haven’t been sent will be lost."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未发送的草稿会丢失。"
-          }
-        }
-      }
-    },
-    "ios_accounts_switch_draft_title" : {
-      "comment" : "multi-account",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Switch to %1$@?"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "切换到 %1$@？"
-          }
-        }
-      }
-    },
     "ios_accounts_switch_failed" : {
       "comment" : "multi-account",
       "extractionState" : "manual",
@@ -6990,6 +7164,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重启"
+          }
+        }
+      }
+    },
+    "ios_agent_action_restart_named" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restart %1$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重启 %1$@"
           }
         }
       }
@@ -11471,6 +11662,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法重启 %1$@，请重试。"
+          }
+        }
+      }
+    },
+    "ios_agent_error_start_failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t start %1$@. Try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法启动 %1$@，请重试。"
           }
         }
       }
@@ -23845,18 +24053,6 @@
         }
       }
     },
-    "ios_new_messages_count" : {
-      "comment" : "gen-strings: Raft/UI/Chat/ChatView.swift:252",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$d new messages"
-          }
-        }
-      }
-    },
     "ios_not_sent" : {
       "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:707",
       "extractionState" : "manual",
@@ -23871,24 +24067,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未发送"
-          }
-        }
-      }
-    },
-    "ios_not_sent_tap_to_retry" : {
-      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:1022",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Not sent · Tap to retry"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未发送 · 轻点重试"
           }
         }
       }
@@ -24363,24 +24541,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "移除 %1$@"
-          }
-        }
-      }
-    },
-    "ios_retry_hint" : {
-      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:678",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Double-tap to retry"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "轻点两下以重试"
           }
         }
       }
@@ -29643,6 +29803,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$d 位成员"
+          }
+        }
+      }
+    },
+    "message_unsent_deleted_toast" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deleted"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已删除"
           }
         }
       }

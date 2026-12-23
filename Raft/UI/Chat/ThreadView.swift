@@ -1239,9 +1239,26 @@ struct ThreadView: View {
         }
     }
 
+    /// As `ChatView.deleteUnsent`: from the replies, or from before the thread existed.
+    private func deleteUnsent(_ randomId: String) {
+        let early = store.pendingBeforeThread.contains { $0.randomId == randomId }
+        let replies = store.replies
+        let taken = withAnimation(.raftSend) {
+            early ? store.discardBeforeThread(randomId) : replies?.discard(randomId)
+        }
+        guard let removed = taken else { return }
+        model.showToast(.unsentDeleted { [store] in
+            withAnimation(.raftSend) {
+                guard !early else { return store.restoreBeforeThread(removed) }
+                replies?.restore(removed)
+            }
+        })
+    }
+
     private func pendingActions(_ row: MessageRowModel, _ pending: PendingSend) -> MessageRowActions {
         var actions = MessageRowActions()
         actions.retry = { retry(pending.randomId) }
+        actions.delete = { deleteUnsent(pending.randomId) }
         actions.copyText = { copy(row.plainText) }
         actions.longPress = { frame in
             composerFocused = false
@@ -1251,10 +1268,7 @@ struct ThreadView: View {
                     retry(pending.randomId)
                 }, at: 0)
                 items.append(MessageMenuItem(id: "delete", title: L10n.t("common_delete", "Delete"), systemImage: "trash", destructive: true) {
-                    withAnimation {
-                        replies?.discard(pending.randomId)
-                        store.discardBeforeThread(pending.randomId)
-                    }
+                    deleteUnsent(pending.randomId)
                 })
                 items.append(MessageMenuItem(id: "details", title: L10n.t("thread_send_failure_details", "Details"), systemImage: "info.circle") {
                     interactions.showFailure(reason)

@@ -249,7 +249,7 @@ struct JumpToLatestButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(L10n.t("ios_jump_to_latest", "Jump to latest")))
-        .accessibilityValue(Text(verbatim: count > 0 ? L10n.f("ios_new_messages_count", "%1$d new messages", count) : ""))
+        .accessibilityValue(Text(verbatim: count > 0 ? L10n.f("ios_unread_count_a11y", "%1$d unread", count) : ""))
         .accessibilityHint(Text(L10n.t("ios_jump_to_latest_hint", "Scrolls to the newest message")))
         .accessibilityIdentifier("jump-to-latest")
         .scaleEffect(isShown ? 1 : 0.8)
@@ -264,9 +264,11 @@ extension View {
     /// The jump-to-latest button over this scroll view, its bottom 12pt above the top of the
     /// bottom bar. Apply it to the scroll view before `safeAreaBar(edge: .bottom)`: the overlay
     /// keeps to the safe area, whose bottom is then the bar's top.
-    func jumpToLatest(shown: Bool, count: Int = 0, action: @escaping () -> Void) -> some View {
+    /// `unread`: its count below the visible area is the number (channels and DMs); it changes as
+    /// the list scrolls and is read by the button alone.
+    func jumpToLatest(shown: Bool, count: Int = 0, unread: FirstUnread? = nil, action: @escaping () -> Void) -> some View {
         overlay(alignment: .bottom) {
-            JumpToLatestOverlay(shown: shown, count: count, action: action)
+            JumpToLatestOverlay(shown: shown, count: count, unread: unread, action: action)
         }
     }
 }
@@ -278,10 +280,11 @@ private struct JumpToLatestOverlay: View {
     @Environment(QuestionCardCenter.self) private var questionCards: QuestionCardCenter?
     let shown: Bool
     let count: Int
+    let unread: FirstUnread?
     let action: () -> Void
 
     var body: some View {
-        JumpToLatestButton(isShown: shown && questionCards?.fieldFocus == nil, count: count, action: action)
+        JumpToLatestButton(isShown: shown && questionCards?.fieldFocus == nil, count: unread?.below ?? count, action: action)
             .padding(.bottom, 12)
     }
 }
@@ -502,6 +505,8 @@ struct ChatView: View {
     @State private var dismissDrag = false
     /// VoiceOver lands on the message the conversation opened at (29c).
     @AccessibilityFocusState private var focusedEntry: String?
+    /// This visit's unread messages: the pill, the line, the count below (batch 2 §3).
+    @State private var unread: FirstUnread
     /// DM top capsule live activity session (Agent DMs only, strictly in-memory).
     @State private var dmActivity: DMActivityTracker?
     @State private var dmActivityAnchor = DMActivityAnchor()
@@ -539,11 +544,12 @@ struct ChatView: View {
     /// §23.7: turning it on or off measures every row again (the reading position kept).
     @AppStorage(MessageCollapse.storageKey) private var collapsesLong = false
 
-    init(store: ConversationStore, ref: ConversationRef, task: TaskPageContext? = nil, composer: ComposerModel = ComposerModel()) {
+    init(store: ConversationStore, ref: ConversationRef, task: TaskPageContext? = nil, composer: ComposerModel = ComposerModel(), unread: UnreadEntry? = nil) {
         self.store = store
         self.ref = ref
         self.task = task
         _composer = State(initialValue: composer)
+        _unread = State(initialValue: FirstUnread(entry: unread))
         let top = ref.focusMessageId == nil && (task?.opensAtTop(loadedCount: store.phase == .loaded ? store.messages.count : nil) ?? false)
         _opensAtTop = State(initialValue: top)
         if top { _position = State(initialValue: ScrollPosition(edge: .top)) }
@@ -2014,15 +2020,19 @@ struct ChatView: View {
                 guard let id else { return }
                 interactions.flash(id)
                 focusedEntry = id
-            }
+            },
+            watchedRow: FirstUnread.rowId,
+            onShown: { [unread, store] seq, line in unread.shown(lastSeq: seq, line: line, store: store) }
         )
         .environment(\.quoteActions, quoteActions)
+        .modifier(FirstUnreadOverlay(unread: unread, store: store, topInset: headerInset, action: jumpToFirstUnread))
         .overlay(alignment: .bottom) { backToReplyOverlay }
         .overlay(alignment: .top) { if task == nil { lvkPhaseState } }
         .overlay(alignment: .top) { pinnedEmptyState }
         .jumpToLatest(
             shown: backToReply == nil && JumpToLatest.isShown(farFromEnd: jumpShown, detached: store.isDetached, unseen: unseenCount, atEnd: holdsBottom, landing: false, loaded: store.phase == .loaded),
             count: unseenCount,
+            unread: task == nil && !isTask ? unread : nil,
             action: {
                 Task {
                     if store.isDetached {
@@ -2079,7 +2089,15 @@ struct ChatView: View {
             guard store.phase == .loaded, !isEmpty else { return [] }
         }
         if store.isLoadingOlder { items.append(LVKChatItem(id: "lvk.older", kind: .loadingOlder)) }
-        for item in streamItems {
+        let firstUnread = task == nil ? unread.resolve(store) : nil
+        for var item in streamItems {
+            if let firstUnread, let entry = item.entry, entry.messageId == firstUnread {
+                items.append(LVKChatItem(id: FirstUnread.rowId, kind: .header(FirstUnread.headerKey)))
+                // Under the line the message has its name row again.
+                if case .message(let message, true) = entry.kind {
+                    item.entry = ChatEntry(id: entry.id, kind: .message(message, continuation: false))
+                }
+            }
             if TypingHandoff.isTypingId(item.id) {
                 let typingPresence = item.slot.map { workspace.directory.presence(forAgent: $0.agentId) }
                 items.append(LVKChatItem(id: item.id, kind: .typing(agentId: item.slot?.agentId, presence: typingPresence, entry: item.entry), row: item.entry.flatMap { messageRow($0)?.row }))
@@ -2128,6 +2146,8 @@ struct ChatView: View {
             return AnyView(EmptyView())
         case "task.empty":
             return AnyView(TaskDiscussionEmpty())
+        case FirstUnread.headerKey:
+            return AnyView(UnreadLine().accessibilityFocused($focusedEntry, equals: FirstUnread.rowId))
         case "phase.loading":
             return AnyView(
                 ProgressView()
@@ -2215,6 +2235,7 @@ struct ChatView: View {
     private var composerBar: some View {
         ChatComposerBarView(
             composer: composer,
+            dmAgentId: dmAgentPeerId,
             directory: workspace.directory,
             currentUserId: store.currentUserId,
             workingHere: workingHere,
@@ -2768,6 +2789,7 @@ struct ChatView: View {
             actions.longPress = { frame in lift(row, message: message, frame: frame) }
         } else if let pending = row.pending {
             actions.retry = { Task { await store.retry(pending.randomId) } }
+            actions.delete = { deleteUnsent(pending.randomId) }
             actions.copyText = { copy(row.plainText) }
             actions.longPress = { frame in liftPending(row, pending: pending, frame: frame) }
         }
@@ -2866,6 +2888,40 @@ struct ChatView: View {
         }
     }
 
+    /// The pill: the line at the top of the visible area, its message under it. Not loaded yet:
+    /// the page around the read point first (`loadFirstUnread`).
+    private func jumpToFirstUnread() {
+        guard !unread.isJumping, let entry = unread.entry else { return }
+        composerFocused = false
+        if unread.resolve(store) != nil, lvk.bringToTop(FirstUnread.rowId, animated: !reduceMotion) {
+            focusUnreadLine()
+            return
+        }
+        unread.isJumping = true
+        Task {
+            defer { unread.isJumping = false }
+            let loaded = await store.loadFirstUnread(after: entry.lastReadSeq, newestAtEntry: unread.newestAtEntry) {
+                lvk.nextUpdate = .jump(LVKLanding(id: FirstUnread.rowId, placement: .top))
+            }
+            guard loaded else { return }
+            // Deleted or hidden since: there is no first unread to go to.
+            guard unread.resolve(store) != nil else {
+                unread.markedAllRead(store)
+                return
+            }
+            focusUnreadLine()
+        }
+    }
+
+    /// VoiceOver goes to the line once it is in place.
+    private func focusUnreadLine() {
+        guard UIAccessibility.isVoiceOverRunning else { return }
+        Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            focusedEntry = FirstUnread.rowId
+        }
+    }
+
     private func offerBackToReply(_ entryId: String) {
         Task { @MainActor in
             // Once the jump's scroll has run: only when the reply left the screen.
@@ -2890,6 +2946,14 @@ struct ChatView: View {
         }
     }
 
+    /// Deletes a message that was not sent; Undo puts it back, still not sent.
+    private func deleteUnsent(_ randomId: String) {
+        guard let removed = withAnimation(.raftSend, { store.discard(randomId) }) else { return }
+        model.showToast(.unsentDeleted { [store] in
+            withAnimation(.raftSend) { store.restore(removed) }
+        })
+    }
+
     private func liftPending(_ row: MessageRowModel, pending: PendingSend, frame: CGRect) {
         composerFocused = false
         var items: [MessageMenuItem] = []
@@ -2899,7 +2963,7 @@ struct ChatView: View {
             })
             items.append(MessageMenuItem(id: "copy", title: L10n.t("file_preview_action_copy_text", "Copy text"), systemImage: "doc.on.doc") { copy(row.plainText) })
             items.append(MessageMenuItem(id: "delete", title: L10n.t("common_delete", "Delete"), systemImage: "trash", destructive: true) {
-                withAnimation { store.discard(pending.randomId) }
+                deleteUnsent(pending.randomId)
             })
             items.append(MessageMenuItem(id: "details", title: L10n.t("thread_send_failure_details", "Details"), systemImage: "info.circle") {
                 interactions.showFailure(reason)
@@ -2985,7 +3049,12 @@ struct WindowAttachObserver: UIViewRepresentable {
 /// Isolated composer bar for `ChatView`: observes `@Observable composer` and `workingHere`
 /// without invalidating the parent chat stream on every keystroke or working-here transition.
 private struct ChatComposerBarView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(Workspace.self) private var workspace
+    @State private var agentReminder = DMAgentReminderModel()
     let composer: ComposerModel
+    /// The agent of a DM.
+    let dmAgentId: String?
     let directory: DirectoryStore
     let currentUserId: String
     let workingHere: WorkingHereThrottle
@@ -3011,6 +3080,14 @@ private struct ChatComposerBarView: View {
     private var workingHereVisible: Bool {
         guard let shown = workingHere.shown else { return false }
         return !(shown.summary.isAllTyping && holdsBottom)
+    }
+
+    private var reminderBar: DMAgentReminderBar? {
+        guard let dmAgentId, let reminder = agentReminder.reminder(agentId: dmAgentId, workspace: workspace) else { return nil }
+        let name = DMAgentReminderModel.agent(dmAgentId, in: workspace)?.visibleName ?? ""
+        return DMAgentReminderBar(reminder: reminder, name: name) { action in
+            agentReminder.perform(action, agentId: dmAgentId, workspace: workspace, model: model)
+        }
     }
 
     var body: some View {
@@ -3043,10 +3120,17 @@ private struct ChatComposerBarView: View {
                     isPickingAttachment: isPickingAttachment,
                     retryUpload: retryUpload,
                     join: join,
-                    openQuote: openQuote
+                    openQuote: openQuote,
+                    reminder: reminderBar
                 )
             }
         }
+        .task(id: DMAgentReminderModel.refreshKey(agentId: dmAgentId, workspace: workspace)) {
+            // What the lists say can be minutes old.
+            guard let dmAgentId, !model.isPreview else { return }
+            await workspace.agents.refreshAgent(dmAgentId)
+        }
+        .task(id: reminderBar?.reminder.spokenKey) { await agentReminder.announce(reminderBar) }
         .composerBarInsets(focused: focus.wrappedValue)
         .animation(.smooth(duration: 0.2), value: candidates.isEmpty)
         .animation(.streamPush, value: workingHereVisible)

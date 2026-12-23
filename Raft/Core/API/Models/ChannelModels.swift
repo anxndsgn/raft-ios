@@ -515,6 +515,20 @@ struct AgentManagedByApp: Sendable, Hashable, Decodable {
     }
 }
 
+/// An agent's `toolStuck`: a tool it runs has stopped answering.
+struct AgentStuck: Sendable, Hashable {
+    /// Since when, when the server says so; never guessed.
+    var since: Date?
+
+    init(since: Date?) { self.since = since }
+
+    /// Nil for a missing, null or false value.
+    init?(_ value: JSONValue?) {
+        guard let value, !value.isNull, value.boolValue != false else { return nil }
+        since = ["since", "stuckSince", "toolStartedAt", "startedAt"].lazy.compactMap { RaftDate.parseTimestamp(value[$0]) }.first
+    }
+}
+
 /// An agent row of `GET agents` / `GET agents/{id}` (server `routes/agents.ts`
 /// `buildAgentListItems`): only the fields the app shows. `avatarUrl` is `pixel:<key>` for the
 /// built-in pixel faces.
@@ -572,6 +586,26 @@ struct AgentProfile: Sendable, Hashable, Decodable, Identifiable {
     var workspacePath: String?
     /// `runtimeProfile.current.reasoningEffort`.
     var reasoningEffort: String?
+    /// The server says a tool it runs has stopped answering (`toolStuck`).
+    var toolStuck: AgentStuck?
+
+    /// Takes `toolStuck` from an activity event. The full event says it when it holds, a
+    /// heartbeat may leave it out, and the coarse one never says it (but an idle or stopped
+    /// agent is not stuck).
+    mutating func absorbStuck(_ payload: JSONValue, coarse: Bool) {
+        if let stuck = AgentStuck(payload["toolStuck"]) {
+            toolStuck = stuck
+        } else if coarse {
+            if !["working", "thinking", "error"].contains(activity ?? "") { toolStuck = nil }
+        } else if payload["isHeartbeat"]?.boolValue != true {
+            toolStuck = nil
+        }
+    }
+
+    /// It is not responding, as the server says: a stuck tool, or a stalled runtime.
+    var stuck: AgentStuck? {
+        toolStuck ?? (activityDetailKind == "runtime_stalled" ? AgentStuck(since: nil) : nil)
+    }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, displayName, avatarUrl, runtime, activity, status, deletedAt
@@ -579,7 +613,7 @@ struct AgentProfile: Sendable, Hashable, Decodable, Identifiable {
         case description, model, machineId, computerId, computerName, computerHostname, runtimeProfile
         case creatorType, creatorId, creator, lastSeenAt, external
         case serverRole, executionMode, daemonVersion, createdAt
-        case assistantOwnerUserId, managedByAppInstallId, managedByApp, profileProjection, workspacePath
+        case assistantOwnerUserId, managedByAppInstallId, managedByApp, profileProjection, workspacePath, toolStuck
     }
 
     init(
@@ -616,8 +650,10 @@ struct AgentProfile: Sendable, Hashable, Decodable, Identifiable {
         managedByApp: AgentManagedByApp? = nil,
         profileProjection: String? = nil,
         workspacePath: String? = nil,
-        reasoningEffort: String? = nil
+        reasoningEffort: String? = nil,
+        toolStuck: AgentStuck? = nil
     ) {
+        self.toolStuck = toolStuck
         self.id = id
         self.name = name
         self.displayName = displayName
@@ -700,6 +736,7 @@ struct AgentProfile: Sendable, Hashable, Decodable, Identifiable {
         managedByAppInstallId = c.lenient(.managedByAppInstallId)
         managedByApp = c.lenient(.managedByApp)
         profileProjection = c.lenient(.profileProjection)
+        toolStuck = AgentStuck(c.lenient(.toolStuck, as: JSONValue.self))
     }
 
     /// An external agent (`runtime == "external"`, or the payload says so).

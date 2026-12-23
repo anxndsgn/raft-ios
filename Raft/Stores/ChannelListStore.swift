@@ -95,6 +95,9 @@ final class ChannelListStore {
     }
 
     private(set) var phase: Phase = .idle
+    /// Counts the times a conversation was marked read as a whole here (not by opening it): its
+    /// open page takes its unread pill away.
+    private(set) var readAllMarks: [String: Int] = [:]
     private(set) var channels: [Channel] = [] {
         didSet { invalidateChannelDerived() }
     }
@@ -499,6 +502,8 @@ final class ChannelListStore {
 
     #if DEBUG
     /// Preview gallery: a list state without a server round trip.
+    func debugSetUnread(_ id: String, _ value: ScopeUnread) { unread[id] = value }
+
     func debugSeed(phase: Phase, channels: [Channel] = [], directMessages: [DirectMessageChannel] = [], unread: [String: ScopeUnread] = [:], threadUnread: [String: UnreadSummary.ThreadUnread] = [:]) {
         self.phase = phase
         self.channels = channels
@@ -600,6 +605,7 @@ final class ChannelListStore {
     /// The conversation was read entirely here (`POST channels/{id}/read-all`). `newest`: its
     /// `newestSeq` when that was asked; a message after it keeps the count for the server's.
     func noteLocallyReadAll(channelId: String, newest: Int64?) {
+        readAllMarks[channelId, default: 0] += 1
         if let current = newestSeqs[channelId], current > (newest ?? 0) {
             scheduleUnreadRefresh()
             return

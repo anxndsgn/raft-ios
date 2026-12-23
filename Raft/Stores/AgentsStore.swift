@@ -378,6 +378,7 @@ final class AgentsStore {
                 agent.activityDetail = previous.activityDetail
                 agent.activityDetailKind = previous.activityDetailKind
                 agent.activityKind = previous.activityKind
+                agent.toolStuck = previous.toolStuck
             }
             next[agent.id] = agent
         }
@@ -411,6 +412,7 @@ final class AgentsStore {
             agent.activityDetail = previous.activityDetail
             agent.activityDetailKind = previous.activityDetailKind
             agent.activityKind = previous.activityKind
+            agent.toolStuck = previous.toolStuck
         }
         if previous?.avatarUrl != agent.avatarUrl {
             let base = baseURL
@@ -448,6 +450,7 @@ final class AgentsStore {
                 serverSeq: payload["serverSeq"]?.int64Value,
                 heartbeat: payload["isHeartbeat"]?.boolValue == true
             )
+            noteStuck(id, payload: payload, coarse: false)
         case SocketEventName.agentActivityState:
             guard let id = payload["agentId"]?.stringValue else { return true }
             let seq = payload["serverSeq"]?.int64Value
@@ -476,6 +479,7 @@ final class AgentsStore {
                 heartbeat: false,
                 keepDetail: true
             )
+            noteStuck(id, payload: payload, coarse: true)
         case SocketEventName.machineStatus:
             if let id = payload["machineId"]?.stringValue, var machine = machines[id] {
                 machine.status = payload["status"]?.stringValue ?? machine.status
@@ -510,6 +514,14 @@ final class AgentsStore {
             return false
         }
         return true
+    }
+
+    /// `toolStuck` of an activity event just applied (not of one older than what is shown).
+    private func noteStuck(_ agentId: String, payload: JSONValue, coarse: Bool) {
+        if let seq = payload["serverSeq"]?.int64Value, let last = lastActivitySeq[agentId], seq < last { return }
+        guard var agent = agents[agentId] else { return }
+        agent.absorbStuck(payload, coarse: coarse)
+        if agent != agents[agentId] { agents[agentId] = agent }
     }
 
     func applyActivity(
@@ -657,6 +669,7 @@ final class AgentsStore {
             agent.activity = "online"
         }
         agent.activityDetail = nil
+        agent.toolStuck = nil
         agent.activityKind = nil
         agents[agentId] = agent
         onAgentMutated?(agent)
