@@ -6,6 +6,7 @@ enum HeaderName {
     static let userAgent = "User-Agent"
     static let clientPlatform = "X-Raft-Client-Platform"
     static let clientVersion = "X-Raft-Client-Version"
+    static let clientCapabilities = "X-Raft-Client-Capabilities"
     static let traceparent = "traceparent"
     static let requestId = "x-request-id"
     static let refreshAttemptId = "X-Slock-Auth-Refresh-Attempt-Id"

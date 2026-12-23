@@ -37,3 +37,80 @@ struct MessageSearchFailureTests {
         #expect(await failure(.json(500, "{}")) == .failed(.other))
     }
 }
+
+/// A search the server stops at its scan budget (`incomplete`, `nextCursor`).
+@MainActor
+struct MessageSearchIncompleteTests {
+    private nonisolated static func page(_ ids: [String] = [], cursor: String? = nil) -> FakeServer.Reply {
+        let rows = ids.map { #"{"id":"\#($0)","channelId":"c1","content":"hello"}"# }.joined(separator: ",")
+        let more = cursor.map { #","incomplete":true,"nextCursor":"\#($0)""# } ?? ""
+        return .json(200, #"{"results":[\#(rows)],"hasMore":false\#(more)}"#)
+    }
+
+    private func searched(_ replies: [FakeServer.Reply]) async -> (MessageSearchStore, TestCore) {
+        let core = TestCore(session: sampleSession())
+        core.server.on("GET messages/search", replies: replies)
+        let store = searchStore(core)
+        store.searchAgain("hello")
+        await settle(store)
+        return (store, core)
+    }
+
+    @Test func goesOnFromTheCursorUntilSomethingMatches() async {
+        let (store, core) = await searched([Self.page(cursor: "k1"), Self.page(cursor: "k2"), Self.page(["m1"])])
+        #expect(store.phase == .loaded)
+        #expect(store.results.map(\.id) == ["m1"])
+        #expect(!store.needsContinue)
+        #expect(core.server.requests("GET messages/search").map { $0.query["cursor"] } == [nil, "k1", "k2"])
+    }
+
+    @Test func noMatchOnlyOnceTheSearchIsFinished() async {
+        let (store, _) = await searched([Self.page(cursor: "k1"), Self.page()])
+        #expect(store.phase == .loaded)
+        #expect(store.results.isEmpty)
+        #expect(!store.needsContinue)
+    }
+
+    @Test func stopsAfterFiveAndKeepsSearchingWhenAsked() async {
+        let core = TestCore(session: sampleSession())
+        core.server.on("GET messages/search") { _, index in
+            index < 7 ? Self.page(cursor: "k\(index)") : Self.page(["m1"])
+        }
+        let store = searchStore(core)
+        store.searchAgain("hello")
+        await settle(store)
+        #expect(core.server.count("GET messages/search") == MessageSearchStore.pagesAtOnce)
+        #expect(store.results.isEmpty)
+        #expect(store.needsContinue)
+        store.keepSearching()
+        await settle(store)
+        #expect(store.results.map(\.id) == ["m1"])
+        #expect(core.server.requests("GET messages/search")[5].query["cursor"] == "k4")
+    }
+
+    @Test func moreResultsAlsoStopAfterFiveEmptyAnswers() async {
+        let core = TestCore(session: sampleSession())
+        core.server.on("GET messages/search") { _, index in
+            index == 0 ? Self.page(["m1"], cursor: "k0") : Self.page(cursor: "k\(index)")
+        }
+        let store = searchStore(core)
+        store.searchAgain("hello")
+        await settle(store)
+        store.loadMore()
+        await settle(store)
+        #expect(core.server.count("GET messages/search") == 1 + MessageSearchStore.pagesAtOnce)
+        #expect(store.needsContinue)
+        // Scrolling does not go on by itself.
+        store.loadMore()
+        #expect(!store.isLoadingMore)
+    }
+
+    @Test func aFailurePartWayIsRetriedFromThere() async {
+        let (store, core) = await searched([Self.page(cursor: "k1"), .json(503, #"{"code":"SEARCH_TIMEOUT"}"#), Self.page(["m2"])])
+        #expect(store.phase == .failed(.timeout))
+        store.retry()
+        await settle(store)
+        #expect(store.results.map(\.id) == ["m2"])
+        #expect(core.server.requests("GET messages/search").map { $0.query["cursor"] } == [nil, "k1", "k1"])
+    }
+}

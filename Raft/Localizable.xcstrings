@@ -30236,6 +30236,74 @@
         }
       }
     },
+    "search_incomplete_continue" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep searching"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "继续搜索"
+          }
+        }
+      }
+    },
+    "search_incomplete_detail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There’s a lot to search, and nothing has matched yet."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索范围较大，目前还没有找到匹配的消息。"
+          }
+        }
+      }
+    },
+    "search_incomplete_more" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search isn’t finished. There may be more results."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未搜索完，可能还有更多结果。"
+          }
+        }
+      }
+    },
+    "search_incomplete_title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search isn’t finished"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未搜索完"
+          }
+        }
+      }
+    },
     "search_not_joined" : {
       "comment" : "gen-strings: Raft/UI/Browse/BrowseChannelsView.swift:137",
       "extractionState" : "manual",

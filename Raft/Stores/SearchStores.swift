@@ -163,6 +163,8 @@ final class MessageSearchStore {
     static let minimumLength = 2
     static let maximumLength = 200
     static let pageSize = 30
+    /// Answers in a row that may match nothing before the page says the search is not finished.
+    static let pagesAtOnce = 5
     static let debounce: Duration = .milliseconds(300)
 
     /// The search field's text.
@@ -174,6 +176,9 @@ final class MessageSearchStore {
     private(set) var canLoadMore = false
     private(set) var isLoadingMore = false
     private(set) var loadMoreFailed = false
+    /// The server has more to look through, but the last `pagesAtOnce` answers added nothing: the
+    /// page says the search is not finished instead of going on by itself.
+    private(set) var needsContinue = false
     /// The page was sorted newest first: too many matches to rank (`relevanceFallback`).
     private(set) var isRelevanceFallback = false
     /// The any-word fallback was skipped (`relaxedSkipped`): an empty page says why.
@@ -243,7 +248,8 @@ final class MessageSearchStore {
 
     func retry() {
         guard query.count >= Self.minimumLength else { return }
-        run(query, after: nil)
+        // It failed part way through: go on from there.
+        if nextCursor != nil, results.isEmpty { resumeFirst() } else { run(query, after: nil) }
     }
 
     /// Loaded or loading (not failed): Return does not search the same text again.
@@ -271,6 +277,7 @@ final class MessageSearchStore {
         results = []
         canLoadMore = false
         nextCursor = nil
+        needsContinue = false
         isRelevanceFallback = false
         isRelaxedSkipped = false
         phase = .loading
@@ -283,6 +290,8 @@ final class MessageSearchStore {
         }
     }
 
+    /// Asks until something matches, the search is finished, or `pagesAtOnce` answers matched
+    /// nothing; starts over, or goes on from `nextCursor` (Keep searching, Retry).
     private func loadFirst(_ next: String) async {
         guard let api else { return }
         guard !isOffline() else {
@@ -290,15 +299,20 @@ final class MessageSearchStore {
             return
         }
         do {
-            let page = try await api.searchMessages(query: next, limit: Self.pageSize, offset: 0)
-            guard !Task.isCancelled, next == query else { return }
-            results = Self.unique(page.results)
-            absorb(page)
+            for _ in 0..<Self.pagesAtOnce {
+                let cursor = nextCursor
+                let page = try await api.searchMessages(query: next, limit: Self.pageSize, offset: 0, cursor: cursor)
+                guard !Task.isCancelled, next == query else { return }
+                results = Self.unique(page.results)
+                absorb(page)
+                if !results.isEmpty || !canLoadMore || nextCursor == cursor { break }
+            }
+            needsContinue = results.isEmpty && canLoadMore
             phase = .loaded
             resultsVersion += 1
         } catch {
             guard !Task.isCancelled, next == query else { return }
-            if let apiError = error as? APIError, apiError.status == 400 {
+            if nextCursor == nil, let apiError = error as? APIError, apiError.status == 400 {
                 // INVALID_QUERY (too long, nothing searchable): no results, not an error (§12.2).
                 results = []
                 canLoadMore = false
@@ -311,32 +325,54 @@ final class MessageSearchStore {
     }
 
     /// The next page: near the end of the list, or `retrying` from the Retry line under it (a
-    /// failed page is not asked for again by scrolling alone).
+    /// failed page is not asked for again by scrolling alone) or from Keep searching.
     func loadMore(retrying: Bool = false) {
-        guard phase == .loaded, canLoadMore, !isLoadingMore, retrying || !loadMoreFailed, let api else { return }
+        guard phase == .loaded, canLoadMore, !isLoadingMore, retrying || !(loadMoreFailed || needsContinue) else { return }
         let current = query
-        let offset = results.count
-        let cursor = nextCursor
         isLoadingMore = true
         loadMoreFailed = false
-        moreTask = Task { [weak self] in
-            do {
-                let page = try await api.searchMessages(query: current, limit: Self.pageSize, offset: offset, cursor: cursor)
-                guard let self, !Task.isCancelled, current == self.query else { return }
-                let known = Set(self.results.map(\.id))
-                self.results += Self.unique(page.results).filter { !known.contains($0.id) }
-                self.absorb(page)
-                self.isLoadingMore = false
-            } catch {
-                guard let self, !Task.isCancelled, current == self.query else { return }
-                self.isLoadingMore = false
-                self.loadMoreFailed = true
+        needsContinue = false
+        moreTask = Task { [weak self] in await self?.loadNext(current) }
+    }
+
+    private func loadNext(_ current: String) async {
+        guard let api else { return }
+        do {
+            for _ in 0..<Self.pagesAtOnce {
+                let cursor = nextCursor
+                let page = try await api.searchMessages(query: current, limit: Self.pageSize, offset: results.count, cursor: cursor)
+                guard !Task.isCancelled, current == query else { return }
+                let known = Set(results.map(\.id))
+                let fresh = Self.unique(page.results).filter { !known.contains($0.id) }
+                results += fresh
+                absorb(page)
+                needsContinue = fresh.isEmpty && canLoadMore && nextCursor != nil
+                if !needsContinue || nextCursor == cursor { break }
             }
+            isLoadingMore = false
+        } catch {
+            guard !Task.isCancelled, current == query else { return }
+            isLoadingMore = false
+            needsContinue = false
+            loadMoreFailed = true
         }
     }
 
+    /// Keep searching: from where the unfinished search stopped.
+    func keepSearching() {
+        guard phase == .loaded, needsContinue else { return }
+        if results.isEmpty { resumeFirst() } else { loadMore(retrying: true) }
+    }
+
+    private func resumeFirst() {
+        let current = query
+        needsContinue = false
+        phase = .loading
+        searchTask = Task { [weak self] in await self?.loadFirst(current) }
+    }
+
     private func absorb(_ page: MessageSearchPage) {
-        canLoadMore = page.canContinue && !page.results.isEmpty
+        canLoadMore = page.canContinue
         nextCursor = page.nextCursor
         if page.relevanceFallback == "too_broad" { isRelevanceFallback = true }
         if page.relaxedSkipped == "too_broad" { isRelaxedSkipped = true }

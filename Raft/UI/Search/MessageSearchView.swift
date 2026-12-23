@@ -275,7 +275,14 @@ struct MessageSearchView: View {
                 }
                 .padding(.top, 12)
             case .loaded:
-                if store.results.isEmpty {
+                if store.results.isEmpty, store.needsContinue {
+                    SearchEmptyBlock(
+                        title: L10n.t("search_incomplete_title", "Search isn’t finished"),
+                        detail: L10n.t("search_incomplete_detail", "There’s a lot to search, and nothing has matched yet."),
+                        top: 150
+                    )
+                    keepSearchingButton
+                } else if store.results.isEmpty {
                     SearchEmptyBlock(
                         title: L10n.f("ios_search_no_match", "No messages match “%1$@”", store.query),
                         detail: store.isRelaxedSkipped
@@ -375,7 +382,31 @@ struct MessageSearchView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("search-load-more-retry")
+        } else if store.needsContinue {
+            Text(L10n.t("search_incomplete_more", "Search isn’t finished. There may be more results."))
+                .raftFont(.footnote)
+                .foregroundStyle(Color.raftTextTertiary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 20)
+                .padding(.top, 12)
+            keepSearchingButton
         }
+    }
+
+    private var keepSearchingButton: some View {
+        Button {
+            store.keepSearching()
+        } label: {
+            Text(L10n.t("search_incomplete_continue", "Keep searching"))
+                .raftFont(.footnoteStrong)
+                .foregroundStyle(Color.raftTextSecondary)
+                .frame(maxWidth: .infinity)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("search-keep-searching")
     }
 
     /// The results' people (search sends no avatars): the rosters of the first few conversations,
@@ -457,7 +488,9 @@ struct MessageSearchView: View {
         guard store.phase == .loaded else { return }
         if store.results.isEmpty {
             announcedCount = 0
-            AccessibilityNotification.Announcement(L10n.f("ios_search_no_match", "No messages match “%1$@”", store.query)).post()
+            AccessibilityNotification.Announcement(store.needsContinue
+                ? L10n.t("search_incomplete_title", "Search isn’t finished")
+                : L10n.f("ios_search_no_match", "No messages match “%1$@”", store.query)).post()
         } else if store.results.count != announcedCount {
             announcedCount = store.results.count
             AccessibilityNotification.Announcement(L10n.t("ios_search_results_updated", "Results updated")).post()

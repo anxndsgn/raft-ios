@@ -100,8 +100,9 @@ struct MessageSearchPage: Sendable, Hashable, Decodable {
         relevanceFallback = c.lenient(.relevanceFallback)
     }
 
-    /// Another page can be asked for.
-    var canContinue: Bool { hasMore || (incomplete && nextCursor != nil) }
+    /// Another page can be asked for. An `incomplete` page says so even when it is empty: the
+    /// server stopped at its scan budget, and older messages were not looked at.
+    var canContinue: Bool { (hasMore && !results.isEmpty) || (incomplete && nextCursor != nil) }
 }
 
 extension RaftAPI {
@@ -114,7 +115,10 @@ extension RaftAPI {
         } else {
             items.append(URLQueryItem(name: "offset", value: String(offset)))
         }
-        return try await client.send(.get("messages/search", query: items), as: MessageSearchPage.self)
+        var request = APIRequest.get("messages/search", query: items)
+        // The official app's declaration that it continues `incomplete` relevance answers.
+        request.headers[HeaderName.clientCapabilities] = "search-incomplete-relevance@1"
+        return try await client.send(request, as: MessageSearchPage.self)
     }
 
     /// `POST channels/dm` with `{ agentId }` or `{ userId }`: finds or creates the DM with that peer
