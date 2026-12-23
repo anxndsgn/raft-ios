@@ -35,11 +35,11 @@ struct LitextMessageText: View {
     /// §24.3: the message these blocks belong to, for a partial quote's passage highlight.
     @Environment(\.quoteSelectionMessageId) private var messageId
 
-    /// §23.4: a code block cut through shows its top padding and three lines of code.
+    /// §23.4: a code block cut through shows its header and three lines of code.
     @MainActor private static var codeMinVisibles: [CGFloat: CGFloat] = [:]
 
     private func codeMinVisible(_ font: RaftFont) -> CGFloat {
-        let size = font.size * (font.systemScale ?? 1) * 15 / 17
+        let size = MessageCodeBlock.codeSize(body: font.size * (font.systemScale ?? 1))
         if let cached = Self.codeMinVisibles[size] { return cached }
         let value = Self.measureCodeMinVisible(size)
         Self.codeMinVisibles[size] = value
@@ -47,8 +47,7 @@ struct LitextMessageText: View {
     }
 
     private static func measureCodeMinVisible(_ size: CGFloat) -> CGFloat {
-        let mono = UIFont(name: RaftFont.mono, size: size) ?? .monospacedSystemFont(ofSize: size, weight: .regular)
-        return 10 + 3 * (mono.lineHeight + 3)
+        MessageCodeBlock.headerHeight + CodeTextLayout.top + 3 * CodeTextLayout.pitch(CodeTextLayout.font(size))
     }
 
     /// The text block a partial quote's passage is highlighted in: the first, in source order,
@@ -95,8 +94,8 @@ struct LitextMessageText: View {
                     .padding(.top, -LitextBodyLabel.overflow(size: font.size * (font.systemScale ?? 1)).top)
                     .padding(.bottom, -LitextBodyLabel.overflow(size: font.size * (font.systemScale ?? 1)).bottom)
                     .collapseBlock(.text, active: folds, lines: collapse.map { CollapseTextLines(id: $0.id, text: text, fontSize: font.size * (font.systemScale ?? 1), attributed: attributed) })
-                case .code(let code, _):
-                    MessageCodeBlock(code: code, font: font, color: .raftTextPrimary)
+                case .code(let code, let info):
+                    MessageCodeBlock(code: code, language: info, font: font, color: .raftTextPrimary)
                         .collapseBlock(.code(minVisible: codeMinVisible(font)), active: folds)
                 case .diagram(let source):
                     MermaidBlockView(source: source, font: font)

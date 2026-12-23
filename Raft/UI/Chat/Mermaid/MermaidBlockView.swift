@@ -176,7 +176,7 @@ struct MermaidBlockView: View {
 
     private func fallback(_ failure: MermaidFailure) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            MessageCodeBlock(code: source, font: font, color: .raftTextPrimary)
+            MessageCodeBlock(code: source, language: "mermaid", font: font, color: .raftTextPrimary)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Image(systemName: "exclamationmark.triangle")
                     .font(.system(size: 12))

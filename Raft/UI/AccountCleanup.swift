@@ -18,6 +18,7 @@ enum AccountDataCleaner {
         MessageMarkup.clearCache()
         QuoteDisplay.clearCache()
         LitextMarkup.clearCache()
+        CodeTextLayout.clearCache()
         TaskPageModel.clearReadSources()
         DirectMessageOpens.cancelAll()
         AttachmentStore.cleanupTempDirectory()

@@ -144,8 +144,8 @@ struct MessageText: View {
                         switch block {
                         case .text(let text):
                             prose(text, font: font)
-                        case .code(let code, _):
-                            MessageCodeBlock(code: code, font: font, color: color)
+                        case .code(let code, let info):
+                            MessageCodeBlock(code: code, language: info, font: font, color: color)
                         case .diagram(let source):
                             MermaidBlockView(source: source, font: font)
                         }
@@ -513,6 +513,11 @@ enum MessageMarkup {
     static func proseRuns(_ block: MessageBlock) -> [Run] {
         if case .text(let text) = block { return runs(text) }
         return []
+    }
+
+    /// Whether the text has blocks of code.
+    static func hasBlocks(_ content: String) -> Bool {
+        blocks(content).contains { $0.isCode }
     }
 
     static var options: AttributedString.MarkdownParsingOptions {

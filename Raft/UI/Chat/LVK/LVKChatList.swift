@@ -294,6 +294,8 @@ final class LVKHostRow: ListRowView {
         forEachLabel { label in
             let local = label.convert(point, from: self)
             guard label.bounds.contains(local) else { return false }
+            // A table's cell scrolled out of the table's frame is not under the finger.
+            if let block = SideScrollView.around(label), !block.bounds.contains(block.convert(point, from: self)) { return false }
             over = label.layoutLines.contains { label.viewRect(fromLayoutRect: $0.rect).insetBy(dx: -4, dy: -3).contains(local) }
             return over
         }
@@ -305,6 +307,9 @@ final class LVKHostRow: ListRowView {
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             guard let row, row.isMessage, row.lift.lift != nil else { return false }
+            // A finger moving a table or code sideways, or stopping it, does not lift the row.
+            let point = gestureRecognizer.location(in: row)
+            if let block = SideScrollView.around(row.hitTest(point, with: nil)), block.isDragging || block.isDecelerating { return false }
             return !row.isOverText(gestureRecognizer.location(in: row))
         }
 
@@ -319,7 +324,7 @@ final class LVKHostRow: ListRowView {
 /// stream's scroll rules (opens on the end, at its top or on a message, follows arrivals on the
 /// end, re-pins after a swipe that took the keyboard down, keeps the reading position when
 /// older messages come in above).
-final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
+final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate, CodeWrapFollower {
     let list = LVKList()
     var render: (LVKChatItem) -> AnyView = { _ in AnyView(EmptyView()) }
     var onNearTop: () -> Void = {}
@@ -633,6 +638,7 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         follower.allowed = { [weak self] in self?.followsKeyboard ?? false }
         follower.holdsEnd = { [weak self] in self?.followsKeyboard ?? false }
         follower.solvesBeginFromKeyboard = true
+        CodeWrapPreference.shared.follow(self)
     }
 
     @available(*, unavailable)
@@ -1110,6 +1116,53 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         // every row on screen is checked against its drawn height and laid out again if off.
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.slideMotion(travel: .greatestFiniteMagnitude).duration + 0.05) { [weak self] in
             self?.verifyShownRows()
+        }
+    }
+
+    /// Every code block wraps, or stops wrapping (`CodeWrapPreference`): the rows with code are
+    /// measured again and drawn at once. The block whose button was tapped stays where it is on
+    /// screen, whatever changes above it; without one, the end when the list rests on it, else
+    /// the first row on screen.
+    func followCodeWrap(holding block: UIView?) -> @MainActor () -> Void {
+        let held = block.flatMap { $0.isDescendant(of: list) ? $0 : nil }
+        let heldTop = held.map { $0.convert($0.bounds.origin, to: self).y }
+        let pinned = held == nil && pinnedOnce && keepsEnd
+        let anchor = held != nil || pinned || !pinnedOnce ? nil : readingAnchor(before: items)
+        return { [weak self, weak held] in
+            guard let self else { return }
+            // A header row (a thread's parent) may hold code its item does not show.
+            let ids = items.filter { $0.isHeader || MessageMarkup.hasBlocks($0.row?.text ?? "") }.map(\.id)
+            guard !ids.isEmpty else { return }
+            for id in ids {
+                drawnHeights[id] = nil
+                lastDrawn[id] = nil
+                remeasure.remove(id)
+            }
+            if held != nil {
+                placedLanding = nil
+                list.stopMomentum()
+            }
+            list.invalidateLayout(forRowsWith: ids, animated: false)
+            guard pinnedOnce, window != nil else { return }
+            list.layoutIfNeeded()
+            for index in list.indicesForVisibleRows where list.content.indices.contains(index) {
+                (list.rowView(for: list.content[index].id) as? LVKHostRow)?.drawNow()
+            }
+            if let held, let heldTop, held.isDescendant(of: list) {
+                let moved = held.convert(held.bounds.origin, to: self).y - heldTop
+                let wanted = min(max(list.contentOffset.y + moved, list.minimumContentOffset.y), max(list.maximumContentOffset.y, list.minimumContentOffset.y))
+                if abs(wanted - list.contentOffset.y) >= 0.5 {
+                    list.compensateScrollOffset(by: wanted - list.contentOffset.y)
+                    list.layoutIfNeeded()
+                }
+            } else if pinned, !list.isScrollOffsetOwnedByUser {
+                list.scrollToBottom(animated: false)
+            } else if let anchor {
+                restore(anchor)
+            }
+            lastOffsetY = list.contentOffset.y
+            reportEdges()
+            DispatchQueue.main.async { [weak self] in self?.verifyShownRows() }
         }
     }
 
