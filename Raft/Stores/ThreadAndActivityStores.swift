@@ -30,7 +30,13 @@ final class ThreadStore {
     private(set) var replyCount: Int?
     private(set) var isCreatingThread = false
     /// Replies sent before the thread exists, shown at once while it is created.
-    private(set) var pendingBeforeThread: [PendingSend] = []
+    private(set) var pendingBeforeThread: [PendingSend] = [] {
+        didSet { if pendingBeforeThread != oldValue { onPendingChange?(oldValue, pendingBeforeThread) } }
+    }
+    /// Those changed (before, now): the workspace saves them (`DraftStore`).
+    @ObservationIgnored var onPendingChange: (([PendingSend], [PendingSend]) -> Void)?
+    /// A reply is on its way to the server.
+    var isSending: Bool { pendingBeforeThread.contains { $0.state == .sending } || replies?.isSending == true }
     /// Files of those replies that are not all uploaded, by `randomId` (`ConversationStore.deliver(_:uploads:)`).
     @ObservationIgnored private var uploadsBeforeThread: [String: any PendingUploads] = [:]
     @ObservationIgnored private var creating: Task<String?, Never>?
@@ -277,9 +283,22 @@ final class ThreadStore {
         }
     }
 
-    func discardBeforeThread(_ randomId: String) {
-        pendingBeforeThread.removeAll { $0.randomId == randomId }
+    @discardableResult
+    func discardBeforeThread(_ randomId: String) -> UnsentMessage? {
+        guard let index = pendingBeforeThread.firstIndex(where: { $0.randomId == randomId }) else { return nil }
+        let removed = UnsentMessage(item: pendingBeforeThread[index], files: uploadsBeforeThread[randomId])
+        pendingBeforeThread.remove(at: index)
         uploadsBeforeThread[randomId] = nil
+        return removed
+    }
+
+    /// As `ConversationStore.restore`, for a reply whose thread did not exist.
+    func restoreBeforeThread(_ message: UnsentMessage) {
+        let item = message.item
+        guard !pendingBeforeThread.contains(where: { $0.randomId == item.randomId }) else { return }
+        let index = pendingBeforeThread.firstIndex { $0.createdAt > item.createdAt } ?? pendingBeforeThread.endIndex
+        pendingBeforeThread.insert(item, at: index)
+        uploadsBeforeThread[item.randomId] = message.files
     }
 
     /// One `POST channels/{parent}/threads` however many replies wait for it. Nil when the

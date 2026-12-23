@@ -92,6 +92,8 @@ final class Workspace {
     @ObservationIgnored private var threadOrder: [String] = []
     @ObservationIgnored private var activeComposers: [ObjectIdentifier: WeakComposer] = [:]
     @ObservationIgnored private var savedDrafts: [String: ComposerModel] = [:]
+    /// The drafts and unsent messages, saved for this account and server.
+    let drafts: DraftStore
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
     @ObservationIgnored private var resyncTask: Task<Void, Never>?
     @ObservationIgnored private var roomsJoinedCount = 0
@@ -106,8 +108,10 @@ final class Workspace {
         api: RaftAPI,
         preferences: AppPreferences,
         realtime: (any RealtimeSource)?,
-        homeListCache: HomeListCache? = nil
+        homeListCache: HomeListCache? = nil,
+        drafts: DraftStore? = nil
     ) {
+        self.drafts = drafts ?? DraftStore()
         let resolvedAccountId = accountId ?? currentUserId
         self.serverId = serverId
         self.currentUserId = currentUserId
@@ -227,6 +231,7 @@ final class Workspace {
         agentActivityListeners = [:]
         started = false
         for store in conversations.values { store.isVisible = false }
+        drafts.flush()
         activeComposers.removeAll()
         savedDrafts.removeAll()
         artifactFlags.clear()
@@ -283,27 +288,44 @@ final class Workspace {
         activeComposers.removeValue(forKey: ObjectIdentifier(composer))
     }
 
-    /// Returns the in-memory draft composer for `key` (channel or thread), creating a fresh one
-    /// when absent or already sent. Held only in memory for this workspace so navigating back from
-    /// a channel keeps an unsent draft until it is sent, cleared, or discarded on account/server
-    /// switch or sign-out.
+    /// The draft composer for `key` (channel or thread): the one in memory, else the one saved
+    /// (`DraftStore`; the app was closed, or the account or server switched, meanwhile), else a
+    /// fresh one. A draft stays until it is sent or cleared, or its account signed out.
     func composer(forKey key: String) -> ComposerModel {
         if let existing = savedDrafts[key], !existing.sent {
             return existing
         }
-        let fresh = ComposerModel()
-        savedDrafts[key] = fresh
-        return fresh
+        let saved = savedDrafts[key] == nil ? drafts.composer(forKey: key, api: api, readOnly: preferences.readOnly) : nil
+        let composer = saved ?? ComposerModel()
+        savedDrafts[key] = composer
+        track(composer, key: key)
+        return composer
+    }
+
+    /// Saves `composer`'s draft as it changes. A page can hold a composer that was dropped here
+    /// while empty (`pruneEmptyComposer`): written in again, it is the draft again.
+    private func track(_ composer: ComposerModel, key: String) {
+        composer.onChange = { [weak self, weak composer] in
+            guard let self, let composer else { return }
+            if savedDrafts[key] !== composer {
+                guard composer.hasDraft else { return }
+                savedDrafts[key] = composer
+            }
+            drafts.noteChange(composer, key: key)
+        }
     }
 
     /// Replaces the cached draft composer for `key` (e.g. after sending replaces it with a fresh model).
     func setComposer(_ composer: ComposerModel, forKey key: String) {
         savedDrafts[key] = composer
+        track(composer, key: key)
+        drafts.noteChange(composer, key: key)
     }
 
     /// Drops an empty or already-sent composer from the cache when a conversation disappears so
     /// `savedDrafts` only retains active unsent drafts.
     func pruneEmptyComposer(forKey key: String) {
+        drafts.flush()
         if let existing = savedDrafts[key], !existing.hasDraft {
             savedDrafts.removeValue(forKey: key)
         }
@@ -316,7 +338,7 @@ final class Workspace {
         if activeComposers.values.contains(where: { $0.value?.hasDraft == true }) {
             return true
         }
-        if savedDrafts.values.contains(where: { $0.hasDraft }) {
+        if savedDrafts.values.contains(where: { $0.hasDraft }) || !drafts.isEmpty {
             return true
         }
         if conversations.values.contains(where: { !$0.pending.isEmpty }) {
@@ -385,9 +407,12 @@ final class Workspace {
             self?.threadReplies(threadChannelId: threadChannelId, parentMessageId: parentMessageId, title: ref.title, parentChannelId: ref.parentChannelId)
         }
         store.joiner = realtime
+        let place = DraftStore.Place.newThread(parentMessageId: ref.parentMessageId)
+        store.onPendingChange = { [drafts] old, new in drafts.sendsChanged(from: old, to: new, place: place) }
+        restoreUnsent(place: place) { [weak store] in store?.restoreBeforeThread($0) }
         threads[ref.parentMessageId] = store
         touch(ref.parentMessageId, in: &threadOrder)
-        trim(&threads, order: &threadOrder) { $0.replies?.isVisible != true }
+        trim(&threads, order: &threadOrder) { $0.replies?.isVisible != true && !$0.isSending }
         return store
     }
 
@@ -432,6 +457,7 @@ final class Workspace {
             conversations[id] = nil
         }
         conversationOrder.removeAll { dropped.contains($0) }
+        drafts.dropSends(places: Set(dropped.map(DraftStore.Place.channel)))
     }
 
     /// A channel or DM's Artifacts list store (§17.6).
@@ -506,9 +532,29 @@ final class Workspace {
             self?.channelList.noteLocallyRead(channelId: channelId, seq: seq)
             self?.activity.noteLocallyRead(scopeId: channelId, seq: seq)
         }
+        let place = DraftStore.Place.channel(store.channelId)
+        store.onPendingChange = { [drafts] old, new in drafts.sendsChanged(from: old, to: new, place: place) }
+        restoreUnsent(place: place) { [weak store] in store?.restore($0) }
         conversations[store.channelId] = store
         touch(store.channelId, in: &conversationOrder)
-        trim(&conversations, order: &conversationOrder) { !$0.isVisible }
+        trim(&conversations, order: &conversationOrder) { !$0.isVisible && !$0.isSending }
+    }
+
+    /// Hands a new store the messages it did not send before the app closed. One with images
+    /// joins once they are drawn (off the main thread): its row has its height from the start.
+    private func restoreUnsent(place: String, into restore: @escaping @MainActor (UnsentMessage) -> Void) {
+        for (item, files) in drafts.unsent(place: place, api: api) {
+            guard let files, files.needsPreviews else {
+                restore(UnsentMessage(item: item, files: files))
+                continue
+            }
+            Task {
+                await files.preparePreviews()
+                var item = item
+                item.attachments = files.localAttachments()
+                restore(UnsentMessage(item: item, files: files))
+            }
+        }
     }
 
     /// Open stores (tests, diagnostics).

@@ -157,6 +157,9 @@ final class LocalSendImages {
 
     static func isLocal(_ id: String) -> Bool { id.hasPrefix("local:") }
 
+    /// The draft file a `local:` id stands for (`ComposerModel.DraftAttachment.localId`).
+    static func fileId(_ id: String) -> UUID? { isLocal(id) ? UUID(uuidString: String(id.dropFirst(6))) : nil }
+
     /// The image as the sent row draws it, made off the main thread before the row joins the
     /// stream (send-flow b6 #12): oriented, decoded, and drawn into a bitmap of the tile's own
     /// size at `scale` (aspect fill of `MessageImageLayout.first`), so its first frame on screen

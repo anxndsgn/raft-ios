@@ -220,6 +220,8 @@ struct MessageRowActions {
     var addReaction: () -> Void = {}
     var openThread: () -> Void = {}
     var retry: () -> Void = {}
+    /// Deletes a message that was not sent (with Undo).
+    var delete: () -> Void = {}
     var openAttachment: (MessageAttachment) -> Void = { _ in }
     var longPress: (CGRect) -> Void = { _ in }
     var copyText: () -> Void = {}
@@ -400,7 +402,7 @@ struct MessageRowView: View {
                 }
                 // Only a failure adds a line, opened with S.
                 if row.isFailed {
-                    FailedLine(retry: actions.retry)
+                    FailedLine(retry: actions.retry, delete: actions.delete)
                         .padding(.top, 6)
                         .transition(.opacity)
                 }
@@ -432,9 +434,6 @@ struct MessageRowView: View {
             frameBox.frame = frame
             if interactive, let interactions, interactions.liftedId == row.id { interactions.liftedFrame = rowLift?.windowFrame(frame) ?? frame }
         }
-        .onTapGesture {
-            if row.isFailed { actions.retry() }
-        }
         .modifier(RowLongPress(enabled: !litextBody) {
             guard interactive else { return }
             lift()
@@ -454,6 +453,12 @@ struct MessageRowView: View {
                 Button(L10n.t("ios_message_show_more", "Show more")) { collapse?.toggle() }
             } else if isOpenedLong {
                 Button(L10n.t("ios_message_show_less", "Show less")) { collapse?.toggle() }
+            }
+        }
+        .accessibilityActions {
+            if row.isFailed {
+                Button(L10n.t("common_retry", "Retry"), action: actions.retry)
+                Button(L10n.t("common_delete", "Delete"), action: actions.delete)
             }
         }
         .accessibilityAction(named: Text(L10n.t("thread_action_reply_in_thread", "Reply in thread"))) { actions.replyInThread() }
@@ -699,7 +704,7 @@ struct MessageRowView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel(Text(verbatim: a11yBody(chips: chips)))
                 .modifier(ArtifactChipAccessibility(chips: chips, hint: false, open: openArtifactLink))
-                .accessibilityHint(row.isFailed ? Text(L10n.t("ios_retry_hint", "Double-tap to retry")) : chips.isEmpty ? Text(verbatim: "") : Text(L10n.t("ios_artifact_card_open_hint_a11y", "Opens this Artifact")))
+                .accessibilityHint(chips.isEmpty ? Text(verbatim: "") : Text(L10n.t("ios_artifact_card_open_hint_a11y", "Opens this Artifact")))
             }
         }
     }
@@ -1038,23 +1043,72 @@ struct FileTypeTile: View {
 
 // MARK: Failed send (§3-15)
 
+/// Under a message that was not sent: "Not sent", Retry and Delete. The buttons go to a second
+/// line when the text size leaves them no room.
 struct FailedLine: View {
     let retry: () -> Void
+    let delete: () -> Void
 
     var body: some View {
-        Button(action: retry) {
-            HStack(spacing: 6) {
-                Image(systemName: "exclamationmark.circle").font(.system(size: 14))
-                Text(L10n.t("ios_not_sent_tap_to_retry", "Not sent · Tap to retry"))
-                    .font(.custom(RaftFont.semibold, size: 13, relativeTo: .footnote))
-                Image(systemName: "arrow.clockwise").font(.system(size: 14))
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 0) {
+                status
+                buttons.padding(.leading, 12)
             }
-            .foregroundStyle(Color.raftDanger)
-            .padding(.vertical, 4)
-            .contentShape(Rectangle())
+            VStack(alignment: .leading, spacing: 0) {
+                status
+                buttons.padding(.leading, -8)
+            }
+        }
+        // The line is 18pt high; the buttons' 44pt reach over the space above it, and into the
+        // row's own padding below (outside the row nothing is tapped).
+        .padding(.top, -13)
+        .padding(.bottom, -6)
+    }
+
+    private var status: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "exclamationmark.circle").font(.system(size: 14))
+            Text(L10n.t("ios_not_sent", "Not sent"))
+                .font(.custom(RaftFont.semibold, size: 13, relativeTo: .footnote))
+                .lineLimit(1)
+        }
+        .foregroundStyle(Color.raftDanger)
+        .frame(minHeight: 44)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var buttons: some View {
+        HStack(spacing: 0) {
+            button(L10n.t("common_retry", "Retry"), id: "send-failed-retry", action: retry)
+            button(L10n.t("common_delete", "Delete"), id: "send-failed-delete", action: delete)
+        }
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private func button(_ title: String, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(verbatim: title)
+                .font(.custom(RaftFont.semibold, size: 13, relativeTo: .footnote))
+                .foregroundStyle(Color.raftTextPrimary)
+                .lineLimit(1)
+                .padding(.horizontal, 8)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityIdentifier("send-failed-retry")
+        .accessibilityIdentifier(id)
+    }
+}
+
+extension RaftToastItem {
+    /// "Deleted · Undo" (5 s) for a message that was not sent.
+    @MainActor
+    static func unsentDeleted(undo: @escaping @MainActor () -> Void) -> RaftToastItem {
+        RaftToastItem(
+            text: L10n.t("message_unsent_deleted_toast", "Deleted"),
+            action: Action(title: L10n.t("ios_task_chip_undo", "Undo"), perform: undo)
+        )
     }
 }
 

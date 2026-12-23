@@ -56,23 +56,6 @@ struct RootView: View {
             Text(L10n.f("ios_accounts_limit_alert_message", "You can keep up to %1$d accounts signed in on this device. Sign out of one to add another.", AccountLimits.maxAccounts))
         }
         .alert(
-            model.pendingSwitchDraft?.title ?? "",
-            isPresented: Binding(
-                get: { model.pendingSwitchDraft != nil },
-                set: { if !$0 { model.pendingSwitchDraft = nil } }
-            ),
-            presenting: model.pendingSwitchDraft
-        ) { _ in
-            Button(L10n.t("common_cancel", "Cancel"), role: .cancel) {
-                model.pendingSwitchDraft = nil
-            }
-            Button(L10n.t("ios_accounts_switch_action", "Switch"), role: .destructive) {
-                model.confirmSwitchWithDraftLoss()
-            }
-        } message: { confirmation in
-            Text(verbatim: confirmation.message)
-        }
-        .alert(
             model.pendingSignOut?.title ?? "",
             isPresented: Binding(
                 get: { model.pendingSignOut != nil },
@@ -94,6 +77,7 @@ struct RootView: View {
         .onChange(of: model.servers.selectedServerId) { model.syncWorkspace() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await model.foreground() } }
+            if phase != .active { model.saveDrafts(wait: phase == .background) }
         }
     }
 }

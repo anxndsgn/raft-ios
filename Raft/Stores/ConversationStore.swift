@@ -55,6 +55,12 @@ enum PendingUploadsResult: Equatable, Sendable {
     case failed(String)
 }
 
+/// A row that was not sent, with its files, out of any list.
+struct UnsentMessage {
+    var item: PendingSend
+    var files: (any PendingUploads)?
+}
+
 enum TimelineItem: Identifiable, Hashable, Sendable {
     case message(Message)
     case pending(PendingSend)
@@ -93,6 +99,7 @@ final class ConversationStore {
     @ObservationIgnored private var messageIndexById: [String: Int]?
     private(set) var pending: [PendingSend] = [] {
         didSet {
+            if pending != oldValue { onPendingChange?(oldValue, pending) }
             guard !uploads.isEmpty else { return }
             let held = Set(pending.map(\.randomId))
             uploads = uploads.filter { held.contains($0.key) }
@@ -100,6 +107,10 @@ final class ConversationStore {
     }
     /// Files not all uploaded yet, by `randomId`: the row is sent only once they are.
     @ObservationIgnored private var uploads: [String: any PendingUploads] = [:]
+    /// The rows not sent yet changed (before, now): the workspace saves them (`DraftStore`).
+    @ObservationIgnored var onPendingChange: (([PendingSend], [PendingSend]) -> Void)?
+    /// A row is on its way to the server.
+    var isSending: Bool { pending.contains { $0.state == .sending } }
     /// The `randomId`s of the messages sent from this store: their rows keep the pending row's
     /// identity once the server's copy replaces it (`ChatTimeline.entries`), so the row turns
     /// sent in place instead of being swapped for a new one.
@@ -765,8 +776,25 @@ final class ConversationStore {
         }
     }
 
-    func discard(_ randomId: String) {
-        pending.removeAll { $0.randomId == randomId }
+    /// Deletes a row the server does not have; what is returned puts it back (`restore`).
+    @discardableResult
+    func discard(_ randomId: String) -> UnsentMessage? {
+        guard let index = pending.firstIndex(where: { $0.randomId == randomId }) else { return nil }
+        let removed = UnsentMessage(item: pending[index], files: uploads[randomId])
+        pending.remove(at: index)
+        return removed
+    }
+
+    /// Puts back a deleted row, or one saved before the app closed: in its order, still failed.
+    /// Nothing is sent. Not one the server turned out to have.
+    func restore(_ message: UnsentMessage) {
+        let item = message.item
+        guard !pending.contains(where: { $0.randomId == item.randomId }),
+              !messages.contains(where: { $0.randomId == item.randomId }) else { return }
+        localSendIds.insert(item.randomId)
+        let index = pending.firstIndex { $0.createdAt > item.createdAt } ?? pending.endIndex
+        pending.insert(item, at: index)
+        uploads[item.randomId] = message.files
     }
 
     private func deliver(_ randomId: String) async {

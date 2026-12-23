@@ -55,20 +55,6 @@ struct AccountSignOutConfirmation: Identifiable, Equatable {
     }
 }
 
-/// Confirmation state for switching accounts when the current workspace has unsent drafts.
-struct AccountSwitchDraftConfirmation: Identifiable, Equatable {
-    let id = UUID()
-    let target: AccountRecord
-
-    var title: String {
-        L10n.f("ios_accounts_switch_draft_title", "Switch to %1$@?", target.visibleName)
-    }
-
-    var message: String {
-        L10n.t("ios_accounts_switch_draft_message", "Drafts that haven’t been sent will be lost.")
-    }
-}
-
 /// The app: core services, multi-account registry, active session, selected server's workspace
 /// and the navigation state of each tab.
 @MainActor
@@ -93,8 +79,6 @@ final class AppModel {
     var showsAccountLimitAlert = false
     /// Deferred until `accountSheet` finishes dismissing so SwiftUI doesn't drop the alert.
     private var pendingAccountLimitAlert = false
-    /// Confirmation alert when switching accounts with unsent drafts.
-    var pendingSwitchDraft: AccountSwitchDraftConfirmation?
     /// Confirmation alert when signing out an account.
     var pendingSignOut: AccountSignOutConfirmation?
 
@@ -140,6 +124,8 @@ final class AppModel {
     @ObservationIgnored private var toastTask: Task<Void, Never>?
     /// Preview gallery: no network, no socket, no Keychain writes.
     @ObservationIgnored let isPreview: Bool
+    /// Every account's drafts and unsent messages.
+    @ObservationIgnored let draftVault: DraftVault
 
     init(
         core: CoreServices,
@@ -149,8 +135,10 @@ final class AppModel {
         secure: (any SecureStore)? = nil,
         initialRegistry: AccountRegistry? = nil,
         coreFactory: CoreFactory? = nil,
+        draftVault: DraftVault? = nil,
         isPreview: Bool = false
     ) {
+        self.draftVault = draftVault ?? (isPreview ? DraftVault(root: nil) : .standard)
         let resolvedSecure: any SecureStore = secure ?? (isPreview ? InMemorySecureStore() : KeychainStore())
         let vault = AccountVault(secure: resolvedSecure)
         self.core = core
@@ -346,8 +334,8 @@ final class AppModel {
         accountSheet = .reauth(account)
     }
 
-    /// Requests switching to `account`: opens re-auth if expired, asks before discarding drafts
-    /// if unsent drafts exist, or switches immediately.
+    /// Requests switching to `account`: opens re-auth if expired, or switches at once
+    /// (this account's drafts stay for its return, `DraftStore`).
     func requestSwitchAccount(_ account: AccountRecord) {
         guard !isSwitchingAccount else { return }
         if account.id == activeAccountId && session.phase == .signedIn {
@@ -357,18 +345,7 @@ final class AppModel {
             accountSheet = .reauth(account)
             return
         }
-        if hasUnsentDrafts {
-            pendingSwitchDraft = AccountSwitchDraftConfirmation(target: account)
-            return
-        }
         Task { await switchAccount(to: account.id) }
-    }
-
-    /// Confirms switching after the unsent-drafts alert.
-    func confirmSwitchWithDraftLoss() {
-        guard let confirmation = pendingSwitchDraft else { return }
-        pendingSwitchDraft = nil
-        Task { await switchAccount(to: confirmation.target.id) }
     }
 
     /// Switches to `accountId`. Keeps the current account intact on network failure; marks the
@@ -540,6 +517,7 @@ final class AppModel {
             accountVault.clearSession(for: target)
             accountRegistry.accounts.removeAll { $0.id == target.id }
             persistRegistry()
+            draftVault.purge(accountId: target.id)
             await AccountDataCleaner.purgeAccountData(accountId: target.id)
             if let refreshToken, !isPreview {
                 let env = target.environment
@@ -565,6 +543,7 @@ final class AppModel {
             await tearDownWorkspaceAndCaches()
             await session.signOut()
             accountVault.clearSession(for: target)
+            draftVault.purge(accountId: target.id)
             await AccountDataCleaner.purgeAccountData(accountId: target.id)
             accountRegistry.activeAccountId = nil
             persistRegistry()
@@ -586,6 +565,7 @@ final class AppModel {
         let targetRefreshToken = accountVault.loadSession(for: target)?.tokens.refreshToken
         accountVault.clearSession(for: target)
         persistRegistry()
+        draftVault.purge(accountId: target.id)
         await AccountDataCleaner.purgeAccountData(accountId: target.id)
         if let targetRefreshToken, !targetRefreshToken.isEmpty, !isPreview {
             let env = target.environment
@@ -727,6 +707,7 @@ final class AppModel {
             accountRegistry.accounts.removeAll { $0.id == activeId }
             accountRegistry.activeAccountId = nil
             persistRegistry()
+            // The drafts stay: this person did not sign out, and finds them after signing in again.
             await AccountDataCleaner.purgeAccountData(accountId: activeId)
         }
     }
@@ -853,6 +834,7 @@ final class AppModel {
         workspaceBootTask = nil
         workspaceKey = key
         let old = workspace
+        old?.drafts.flush()
         if let old { Task { await old.stop() } }
         homePath = []
         activityPath = []
@@ -872,7 +854,8 @@ final class AppModel {
             api: core.api,
             preferences: preferences,
             realtime: core.makeRealtime(serverId: serverId),
-            homeListCache: .shared
+            homeListCache: .shared,
+            drafts: draftVault.store(accountId: resolvedAccountId, serverId: serverId)
         )
         next.taskStore.serverRole = servers.selectedServer?.role
         next.agents.serverRole = servers.selectedServer?.role
@@ -900,6 +883,9 @@ final class AppModel {
     func installPreview(workspace: Workspace) {
         self.workspace = workspace
     }
+
+    /// The app is leaving the screen: the drafts are saved now (`wait`: before it is suspended).
+    func saveDrafts(wait: Bool) { draftVault.flush(wait: wait) }
 
     func foreground() async {
         guard !isPreview, let workspace else { return }

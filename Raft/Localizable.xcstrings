@@ -4299,6 +4299,52 @@
         }
       }
     },
+    "home_draft_attachments" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 attachment"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%1$lld attachments"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld 个附件"
+          }
+        }
+      }
+    },
+    "home_draft_prefix" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Draft: "
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "草稿："
+          }
+        }
+      }
+    },
     "home_error_load" : {
       "comment" : "gen-strings: Raft/UI/Home/HomeView.swift:168",
       "extractionState" : "manual",
@@ -6492,60 +6538,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "需重新登录"
-          }
-        }
-      }
-    },
-    "ios_accounts_switch_action" : {
-      "comment" : "multi-account",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Switch"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "切换"
-          }
-        }
-      }
-    },
-    "ios_accounts_switch_draft_message" : {
-      "comment" : "multi-account",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Drafts that haven’t been sent will be lost."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未发送的草稿会丢失。"
-          }
-        }
-      }
-    },
-    "ios_accounts_switch_draft_title" : {
-      "comment" : "multi-account",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Switch to %1$@?"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "切换到 %1$@？"
           }
         }
       }
@@ -23780,24 +23772,6 @@
         }
       }
     },
-    "ios_not_sent_tap_to_retry" : {
-      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:1022",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Not sent · Tap to retry"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未发送 · 轻点重试"
-          }
-        }
-      }
-    },
     "ios_open_web" : {
       "comment" : "gen-strings: Raft/UI/Agents/AgentsView.swift:105, Raft/UI/Agents/AgentsView.swift:118, Raft/UI/Auth/ServerPickerView.swift:104",
       "extractionState" : "manual",
@@ -24268,24 +24242,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "移除 %1$@"
-          }
-        }
-      }
-    },
-    "ios_retry_hint" : {
-      "comment" : "gen-strings: Raft/UI/Chat/MessageRow.swift:678",
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Double-tap to retry"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "轻点两下以重试"
           }
         }
       }
@@ -29489,6 +29445,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$d 位成员"
+          }
+        }
+      }
+    },
+    "message_unsent_deleted_toast" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deleted"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已删除"
           }
         }
       }

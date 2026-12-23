@@ -128,7 +128,7 @@ struct ServerSwitcher: View {
                     let isCurrent = account.id == model.activeAccountId && !account.needsReauth
                     if isCurrent {
                         isPresented = false
-                    } else if account.needsReauth || model.hasUnsentDrafts {
+                    } else if account.needsReauth {
                         selectionTick += 1
                         dismissAndPresent { model.requestSwitchAccount(account) }
                     } else {

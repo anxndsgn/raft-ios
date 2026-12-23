@@ -384,7 +384,7 @@ enum QuoteReply {
 }
 
 /// A quote waiting in the composer (`PendingComposerQuote`).
-struct ComposerQuote: Equatable, Sendable {
+struct ComposerQuote: Equatable, Sendable, Codable {
     var messageId: String
     var authorName: String
     var authorType: String

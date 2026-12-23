@@ -2788,6 +2788,7 @@ struct ChatView: View {
             actions.longPress = { frame in lift(row, message: message, frame: frame) }
         } else if let pending = row.pending {
             actions.retry = { Task { await store.retry(pending.randomId) } }
+            actions.delete = { deleteUnsent(pending.randomId) }
             actions.copyText = { copy(row.plainText) }
             actions.longPress = { frame in liftPending(row, pending: pending, frame: frame) }
         }
@@ -2944,6 +2945,14 @@ struct ChatView: View {
         }
     }
 
+    /// Deletes a message that was not sent; Undo puts it back, still not sent.
+    private func deleteUnsent(_ randomId: String) {
+        guard let removed = withAnimation(.raftSend, { store.discard(randomId) }) else { return }
+        model.showToast(.unsentDeleted { [store] in
+            withAnimation(.raftSend) { store.restore(removed) }
+        })
+    }
+
     private func liftPending(_ row: MessageRowModel, pending: PendingSend, frame: CGRect) {
         composerFocused = false
         var items: [MessageMenuItem] = []
@@ -2953,7 +2962,7 @@ struct ChatView: View {
             })
             items.append(MessageMenuItem(id: "copy", title: L10n.t("file_preview_action_copy_text", "Copy text"), systemImage: "doc.on.doc") { copy(row.plainText) })
             items.append(MessageMenuItem(id: "delete", title: L10n.t("common_delete", "Delete"), systemImage: "trash", destructive: true) {
-                withAnimation { store.discard(pending.randomId) }
+                deleteUnsent(pending.randomId)
             })
             items.append(MessageMenuItem(id: "details", title: L10n.t("thread_send_failure_details", "Details"), systemImage: "info.circle") {
                 interactions.showFailure(reason)
