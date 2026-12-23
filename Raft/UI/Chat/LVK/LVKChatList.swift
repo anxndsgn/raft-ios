@@ -357,6 +357,8 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
     /// whether `watchedRow` (the unread line) is. Nil: not wanted.
     var onShown: ((_ lastSeq: Int64?, _ watched: Bool) -> Void)?
     var watchedRow: String?
+    /// The list is moved to measure, not for the person (`bringToTop`): nothing is reported.
+    private var findsRow = false
     private var shownReported: (lastSeq: Int64?, watched: Bool)?
     var hasOlder = false
     /// Newer pages follow below (loaded from the oldest, the task page): the end is not the
@@ -1615,8 +1617,13 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
         placedLanding = nil
         let start = list.contentOffset.y
         let landing = LVKLanding(id: id, placement: .top)
+        // Moved only to find where the row lies: nobody has seen it there. Reported as shown, the
+        // unread line counted as read before the scroll began, and all under it with it.
+        let animates = animated && window != nil
+        findsRow = animates
+        defer { findsRow = false }
         place(landing)
-        guard animated, window != nil else {
+        guard animates else {
             placedLanding = landing
             return true
         }
@@ -1906,7 +1913,7 @@ final class LVKChatContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerD
     }
 
     private func reportShown() {
-        guard onShown != nil, bounds.height > 0 else { return }
+        guard onShown != nil, !findsRow, bounds.height > 0 else { return }
         let content = list.content
         let top = list.contentOffset.y + list.contentInset.top
         var lastSeq: Int64?

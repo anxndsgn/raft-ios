@@ -183,6 +183,23 @@ import UIKit
         #expect(h.end > h.top + 100)
     }
 
+    @Test func aRowBroughtToTheTopIsNotReportedShownBeforeItIsThere() async throws {
+        let h = try #require(harness(opensAtTop: false))
+        defer { h.window.isHidden = true }
+        var reports: [Bool] = []
+        h.container.watchedRow = "r2"
+        h.container.onShown = { _, watched in reports.append(watched) }
+        h.show(thread(1...30))
+        #expect(abs(h.offset - h.end) < 0.5)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(!reports.contains(true))
+        #expect(h.container.bringToTop("r2", animated: true))
+        try await Task.sleep(for: .milliseconds(1_500))
+        // On screen once the scroll brought it there, and not gone again since.
+        let first = try #require(reports.firstIndex(of: true))
+        #expect(!reports[first...].contains(false))
+    }
+
     @Test func writingWithTheEndInViewKeepsItAlongTheKeyboard() throws {
         let h = try #require(harness(opensAtTop: true))
         defer { h.window.isHidden = true }
