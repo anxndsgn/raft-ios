@@ -840,9 +840,10 @@ struct QuestionCardLongOptionTests {
         func chip(_ label: String) -> some View {
             QuestionChip(label: label, chosen: false, isOther: false, enabled: true, fullWidth: fullWidth) {}
         }
-        // 172pt for the label: about 11 characters a line, so at least four lines of 20.
+        // 172pt for the label: about 11 characters a line, so at least four lines of 20. Text heights round to
+        // thirds of a point (95.33 on the device scale).
         #expect(height(chip("好"), width: 200) <= 37)
-        #expect(height(chip(Self.long), width: 200) >= 4 * 20 + 16)
+        #expect(height(chip(Self.long), width: 200) >= 95)
     }
 
     @Test func aLongConfirmShowsEveryLine() {
