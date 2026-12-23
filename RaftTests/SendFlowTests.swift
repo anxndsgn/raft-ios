@@ -256,3 +256,116 @@ struct SendFlowTests {
         #expect(!SentRowPushIn.pushesIn(createdAt: nil, now: now))
     }
 }
+
+// MARK: Files that did not upload
+
+/// Send tapped while files upload: the message never goes out without one of them. The row keeps
+/// its text and files, turns failed, and its retry uploads what is missing before it sends.
+@MainActor
+struct SendWithFailedUploadTests {
+    private func serve(_ core: TestCore, failing: String?) {
+        core.server.on("POST attachments/upload") { request, _ in
+            let body = request.body.map { String(decoding: $0, as: UTF8.self) } ?? ""
+            let name = body.contains("good.pdf") ? "good" : "bad"
+            if name == failing { return .json(500, #"{"error":"upload broke"}"#) }
+            return .json(201, #"{"attachments":[{"id":"att-\#(name)","filename":"\#(name).pdf"}]}"#)
+        }
+    }
+
+    private func draft(_ core: TestCore, channelId: String) -> ComposerModel {
+        let composer = ComposerModel()
+        composer.text = "two files"
+        composer.add([
+            UploadFile(filename: "good.pdf", mimeType: "application/pdf", data: Data("g".utf8)),
+            UploadFile(filename: "bad.pdf", mimeType: "application/pdf", data: Data("b".utf8)),
+        ], channelId: channelId, api: core.api, readOnly: false)
+        return composer
+    }
+
+    @Test func nothingIsSentUntilEveryFileIsUp() async {
+        let core = TestCore(session: sampleSession())
+        core.server.on("GET messages/channel/c1", .json(200, pageJSON([])))
+        serve(core, failing: "bad")
+        core.server.on("POST v2/messages") { request, _ in
+            let randomId = request.json?["randomId"]?.stringValue ?? ""
+            return .json(201, #"{"message":\#(messageJSON(id: "m1", seq: 1, senderId: "u-1", content: "two files", randomId: randomId))}"#)
+        }
+        let store = conversationStore(core)
+        await store.start()
+        let composer = draft(core, channelId: "c1")
+        #expect(composer.isUploading)
+        let files = composer.localAttachments()
+        let randomId = store.enqueue(composer.text, hasAttachments: true, attachmentNames: files.map(\.filename), attachments: files) ?? ""
+        composer.sent = true
+        await store.deliver(randomId, uploads: composer)
+        // Not sent; the row is failed, with its text and both files.
+        #expect(core.server.count("POST v2/messages") == 0)
+        #expect(core.server.count("POST attachments/upload") == 2)
+        guard let row = store.pending.first, case .failed = row.state else {
+            Issue.record("expected a failed row")
+            return
+        }
+        #expect(row.content == "two files")
+        #expect(row.attachments.map(\.filename) == ["good.pdf", "bad.pdf"])
+        // Still failing: still failed, still not sent.
+        await store.retry(randomId)
+        #expect(core.server.count("POST v2/messages") == 0)
+        #expect(core.server.count("POST attachments/upload") == 3)
+        // Retry: only the missing file goes up again, then the message goes with both.
+        serve(core, failing: nil)
+        await store.retry(randomId)
+        #expect(core.server.count("POST attachments/upload") == 4)
+        let sent = core.server.requests("POST v2/messages")
+        #expect(sent.count == 1)
+        #expect(sent.first?.json?["attachmentIds"]?.arrayValue?.compactMap(\.stringValue) == ["att-good", "att-bad"])
+        #expect(sent.first?.json?["randomId"]?.stringValue == randomId)
+        #expect(sent.first?.json?["content"]?.stringValue == "two files")
+        #expect(store.pending.isEmpty)
+        #expect(store.messages.map(\.id) == ["m1"])
+    }
+
+    @Test func aFirstReplyWaitsForItsFilesBeforeTheThreadIsMade() async {
+        let core = TestCore(session: sampleSession())
+        core.server.on("GET channels/c1/threads", .json(200, "{}"))
+        core.server.on("POST channels/c1/threads", .json(201, #"{"threadChannelId":"t1","parentMessageId":"p1","created":true}"#))
+        core.server.on("GET messages/channel/t1", .json(200, pageJSON([])))
+        core.server.on("POST v2/messages") { request, _ in
+            let randomId = request.json?["randomId"]?.stringValue ?? ""
+            return .json(201, #"{"message":\#(messageJSON(id: "r1", seq: 1, channelId: "t1", senderId: "u-1", content: "two files", randomId: randomId))}"#)
+        }
+        serve(core, failing: "bad")
+        let workspace = Workspace(serverId: "srv-1", currentUserId: "u-1", api: core.api, preferences: .inMemory(readOnly: false), realtime: FakeRealtime())
+        let store = workspace.thread(for: ThreadRef(parentChannelId: "c1", parentMessageId: "p1", title: "general", parent: makeMessage(messageJSON(id: "p1", seq: 1))))
+        await store.start()
+        let composer = draft(core, channelId: "c1")
+        let files = composer.localAttachments()
+        let randomId = store.enqueueReply(composer.text, hasAttachments: true, attachmentNames: files.map(\.filename), attachments: files) ?? ""
+        await store.deliverReply(randomId, uploads: composer)
+        #expect(core.server.count("POST channels/c1/threads") == 0)
+        guard let row = store.pendingBeforeThread.first, case .failed = row.state else {
+            Issue.record("expected a failed first reply")
+            return
+        }
+        #expect(row.attachments.count == 2)
+        serve(core, failing: nil)
+        await store.retryBeforeThread(randomId)
+        #expect(core.server.count("POST channels/c1/threads") == 1)
+        #expect(store.pendingBeforeThread.isEmpty)
+        #expect(store.replies?.messages.map(\.id) == ["r1"])
+        #expect(core.server.requests("POST v2/messages").first?.json?["attachmentIds"]?.arrayValue?.compactMap(\.stringValue) == ["att-good", "att-bad"])
+    }
+
+    /// Failed before Send: the draft stays, and the send is refused with the notice.
+    @Test func aDraftWithAFailedFileIsHeldBack() async {
+        let core = TestCore(session: sampleSession())
+        serve(core, failing: "bad")
+        let composer = draft(core, channelId: "c1")
+        #expect(!composer.hasFailedUploads)
+        await composer.waitForUploads()
+        #expect(composer.canSend)
+        #expect(composer.hasFailedUploads)
+        guard let bad = composer.attachments.first(where: { $0.filename == "bad.pdf" }) else { return }
+        composer.remove(bad.id)
+        #expect(!composer.hasFailedUploads)
+    }
+}

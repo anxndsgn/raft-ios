@@ -90,6 +90,16 @@ final class ComposerModel {
         return !trimmedText.isEmpty || quote != nil || attachments.contains { if case .failed = $0.state { false } else { true } }
     }
 
+    /// Send tapped now would leave a file behind: the draft stays, with a notice.
+    var hasFailedUploads: Bool { failedUpload != nil }
+    private var failedUpload: String? {
+        for item in attachments { if case .failed(let reason) = item.state { return reason } }
+        return nil
+    }
+    static var failedUploadNotice: String {
+        L10n.t("composer_attachment_failed_notice", "An attachment didn’t upload, so your message wasn’t sent. Retry the upload or remove the attachment.")
+    }
+
     var isUploading: Bool { attachments.contains { $0.state == .uploading } }
     /// Unsent text or files: keeps the composer expanded with the keyboard down.
     var hasDraft: Bool { !sent && (!text.isEmpty || !attachments.isEmpty || quote != nil) }
@@ -126,8 +136,12 @@ final class ComposerModel {
 
     // MARK: Uploads
 
+    /// Where the files go: a sent draft's failed ones are uploaded there again (`finish`).
+    @ObservationIgnored private var uploadTarget: (channelId: String, api: RaftAPI)?
+
     /// Adds files and uploads them at once (refused while read-only).
     func add(_ files: [UploadFile], channelId: String, api: RaftAPI, readOnly: Bool) {
+        uploadTarget = (channelId, api)
         for file in files.prefix(max(0, 10 - attachments.count)) {
             let draft = DraftAttachment(
                 filename: file.filename,
@@ -215,6 +229,7 @@ final class ComposerModel {
 
     func retryUpload(_ id: UUID, channelId: String, api: RaftAPI, readOnly: Bool) {
         guard let index = attachments.firstIndex(where: { $0.id == id }) else { return }
+        uploadTarget = (channelId, api)
         attachments[index].state = .uploading
         upload(id, channelId: channelId, api: api, readOnly: readOnly)
     }
@@ -254,6 +269,22 @@ final class ComposerModel {
         while isUploading {
             try? await Task.sleep(for: .milliseconds(200))
         }
+    }
+}
+
+extension ComposerModel: PendingUploads {
+    /// The sent draft's files, all up (its local images then draw the server's ids too), or why not.
+    func finish(retryingFailed: Bool) async -> PendingUploadsResult {
+        if retryingFailed, let uploadTarget {
+            for item in attachments {
+                guard case .failed = item.state else { continue }
+                retryUpload(item.id, channelId: uploadTarget.channelId, api: uploadTarget.api, readOnly: false)
+            }
+        }
+        await waitForUploads()
+        if let failedUpload { return .failed(failedUpload) }
+        aliasUploads()
+        return .uploaded(uploadedIds)
     }
 }
 

@@ -1004,6 +1004,10 @@ struct ThreadView: View {
             return
         }
         let draft = composer
+        guard !draft.hasFailedUploads else {
+            model.showToast(.failure(ComposerModel.failedUploadNotice))
+            return
+        }
         // As `ChatView.send`: images' previews are made off the main thread before the row joins.
         if draft.needsPreviews {
             preparingSend = true
@@ -1047,9 +1051,7 @@ struct ThreadView: View {
                     await replies.jumpToLatest()
                     lvk.nextUpdate = .end(animated: false)
                 }
-                await draft.waitForUploads()
-                draft.aliasUploads()
-                await store.deliverReply(randomId, attachmentIds: draft.uploadedIds)
+                await store.deliverReply(randomId, uploads: draft)
                 replies?.isVisible = scenePhase == .active
             }
             return
@@ -1072,9 +1074,7 @@ struct ThreadView: View {
         guard let randomId = sent else { return }
         Task {
             await revealLatest()
-            await draft.waitForUploads()
-            draft.aliasUploads()
-            await store.deliverReply(randomId, attachmentIds: draft.uploadedIds)
+            await store.deliverReply(randomId, uploads: draft)
             replies?.isVisible = scenePhase == .active
             await revealLatest()
         }

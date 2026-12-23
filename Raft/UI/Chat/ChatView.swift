@@ -2318,6 +2318,10 @@ struct ChatView: View {
             return
         }
         let draft = composer
+        guard !draft.hasFailedUploads else {
+            model.showToast(.failure(ComposerModel.failedUploadNotice))
+            return
+        }
         // An image's preview (its row's bitmap) not made yet: made off the main thread first,
         // then sent. Never decoded on the main thread as the row joins (send-flow b6 #12).
         if draft.needsPreviews {
@@ -2368,9 +2372,7 @@ struct ChatView: View {
                     await store.jumpToLatest()
                     lvk.nextUpdate = .end(animated: false)
                 }
-                await draft.waitForUploads()
-                draft.aliasUploads()
-                await store.deliver(randomId, attachmentIds: draft.uploadedIds)
+                await store.deliver(randomId, uploads: draft)
             }
             return
         }
@@ -2447,9 +2449,7 @@ struct ChatView: View {
                     try? await Task.sleep(for: .milliseconds(800))
                     if track.liftSend == tick, !track.liftRowIn { endLift(tick: tick) }
                 }
-                await draft.waitForUploads()
-                draft.aliasUploads()
-                await store.deliver(randomId, attachmentIds: draft.uploadedIds)
+                await store.deliver(randomId, uploads: draft)
             }
             return
         } else if reveal == .jump, !store.isDetached {
@@ -2472,9 +2472,7 @@ struct ChatView: View {
         }
         guard let randomId = sent else { return }
         Task {
-            await draft.waitForUploads()
-            draft.aliasUploads()
-            await store.deliver(randomId, attachmentIds: draft.uploadedIds)
+            await store.deliver(randomId, uploads: draft)
         }
         if reveal != .jump || store.isDetached { revealSent(reveal) }
     }

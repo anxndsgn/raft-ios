@@ -26,6 +26,8 @@ final class ThreadStore {
     private(set) var isCreatingThread = false
     /// Replies sent before the thread exists, shown at once while it is created.
     private(set) var pendingBeforeThread: [PendingSend] = []
+    /// Files of those replies that are not all uploaded, by `randomId` (`ConversationStore.deliver(_:uploads:)`).
+    @ObservationIgnored private var uploadsBeforeThread: [String: any PendingUploads] = [:]
     @ObservationIgnored private var creating: Task<String?, Never>?
     /// This person follows the thread (nil until known).
     private(set) var isFollowing: Bool?
@@ -194,6 +196,29 @@ final class ThreadStore {
         return item.randomId
     }
 
+    /// Sends the enqueued reply once all its files are up; until then nothing is created or sent.
+    func deliverReply(_ randomId: String, uploads: any PendingUploads) async {
+        if pendingBeforeThread.contains(where: { $0.randomId == randomId }) {
+            uploadsBeforeThread[randomId] = uploads
+            await uploadBeforeThread(randomId, uploads: uploads, retryingFailed: false)
+        } else if let replies {
+            await replies.deliver(randomId, uploads: uploads)
+            noteReplied(randomId)
+        }
+    }
+
+    private func uploadBeforeThread(_ randomId: String, uploads: any PendingUploads, retryingFailed: Bool) async {
+        let result = await uploads.finish(retryingFailed: retryingFailed)
+        guard let index = pendingBeforeThread.firstIndex(where: { $0.randomId == randomId }) else { return }
+        switch result {
+        case .uploaded(let ids):
+            uploadsBeforeThread[randomId] = nil
+            await deliverReply(randomId, attachmentIds: ids)
+        case .failed(let reason):
+            pendingBeforeThread[index].state = .failed(reason.isEmpty ? ConversationStore.uploadFailedText : reason)
+        }
+    }
+
     /// Creates the thread when needed, then sends the enqueued reply.
     func deliverReply(_ randomId: String, attachmentIds: [String]) async {
         if pendingBeforeThread.contains(where: { $0.randomId == randomId }) {
@@ -207,8 +232,6 @@ final class ThreadStore {
             }
             // Same turn: the row leaves this list and joins the replies store, no flicker.
             let item = pendingBeforeThread.remove(at: index)
-            // `deliver` below drops it (with "Upload failed") if every file failed and there
-            // is no text.
             replies.enqueue(
                 item.content,
                 mentions: item.mentions,
@@ -222,8 +245,13 @@ final class ThreadStore {
         }
         guard let replies else { return }
         await replies.deliver(randomId, attachmentIds: attachmentIds)
-        // Replying follows the thread on the server. A brand-new thread has no summary yet
-        // (`nil`), so set it whenever it is not already on.
+        noteReplied(randomId)
+    }
+
+    /// Replying follows the thread on the server. A brand-new thread has no summary yet (`nil`),
+    /// so it is set whenever it is not already on.
+    private func noteReplied(_ randomId: String) {
+        guard let replies else { return }
         if !replies.pending.contains(where: { $0.randomId == randomId }), isFollowing != true {
             isFollowing = true
         }
@@ -237,11 +265,16 @@ final class ThreadStore {
         }
         guard let index = pendingBeforeThread.firstIndex(where: { $0.randomId == randomId }), case .failed = pendingBeforeThread[index].state else { return }
         pendingBeforeThread[index].state = .sending
-        await deliverReply(randomId, attachmentIds: pendingBeforeThread[index].attachmentIds)
+        if let uploads = uploadsBeforeThread[randomId] {
+            await uploadBeforeThread(randomId, uploads: uploads, retryingFailed: true)
+        } else {
+            await deliverReply(randomId, attachmentIds: pendingBeforeThread[index].attachmentIds)
+        }
     }
 
     func discardBeforeThread(_ randomId: String) {
         pendingBeforeThread.removeAll { $0.randomId == randomId }
+        uploadsBeforeThread[randomId] = nil
     }
 
     /// One `POST channels/{parent}/threads` however many replies wait for it. Nil when the

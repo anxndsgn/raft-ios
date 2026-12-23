@@ -4012,6 +4012,23 @@
         }
       }
     },
+    "composer_attachment_failed_notice" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An attachment didn’t upload, so your message wasn’t sent. Retry the upload or remove the attachment."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有附件未能上传，消息未发送。请重试上传，或移除附件。"
+          }
+        }
+      }
+    },
     "composer_mention_actor_agent" : {
       "comment" : "gen-strings: Raft/UI/Agents/AgentsView.swift:253, Raft/UI/Chat/Composer.swift:1217, Raft/UI/Search/SearchControls.swift:84",
       "extractionState" : "manual",

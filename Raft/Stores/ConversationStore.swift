@@ -40,6 +40,21 @@ struct PendingSend: Identifiable, Hashable, Sendable {
     var id: String { randomId }
 }
 
+/// The files of a message on its way out: the send waits for them, and a row whose files did not
+/// all upload keeps them, for its retry.
+@MainActor
+protocol PendingUploads: AnyObject {
+    /// Waits for every upload (with `retryingFailed`, the failed ones are started again first).
+    func finish(retryingFailed: Bool) async -> PendingUploadsResult
+}
+
+enum PendingUploadsResult: Equatable, Sendable {
+    /// All of them are up: the server's ids, in the order they were attached.
+    case uploaded([String])
+    /// At least one is not up: why (may be empty).
+    case failed(String)
+}
+
 enum TimelineItem: Identifiable, Hashable, Sendable {
     case message(Message)
     case pending(PendingSend)
@@ -76,7 +91,15 @@ final class ConversationStore {
         didSet { messageIndexById = nil }
     }
     @ObservationIgnored private var messageIndexById: [String: Int]?
-    private(set) var pending: [PendingSend] = []
+    private(set) var pending: [PendingSend] = [] {
+        didSet {
+            guard !uploads.isEmpty else { return }
+            let held = Set(pending.map(\.randomId))
+            uploads = uploads.filter { held.contains($0.key) }
+        }
+    }
+    /// Files not all uploaded yet, by `randomId`: the row is sent only once they are.
+    @ObservationIgnored private var uploads: [String: any PendingUploads] = [:]
     /// The `randomId`s of the messages sent from this store: their rows keep the pending row's
     /// identity once the server's copy replaces it (`ChatTimeline.entries`), so the row turns
     /// sent in place instead of being swapped for a new one.
@@ -622,12 +645,33 @@ final class ConversationStore {
         guard let index = pending.firstIndex(where: { $0.randomId == randomId }) else { return }
         pending[index].attachmentIds = attachmentIds
         if pending[index].content.isEmpty && attachmentIds.isEmpty {
-            // Every upload failed and there is no text: nothing left to send.
-            pending.remove(at: index)
-            errorMessage = L10n.t("thread_composer_attachment_upload_failed", "Upload failed")
+            // Only files, and none is up: the row stays, failed.
+            pending[index].state = .failed(Self.uploadFailedText)
             return
         }
         await deliver(randomId)
+    }
+
+    static var uploadFailedText: String { L10n.t("thread_composer_attachment_upload_failed", "Upload failed") }
+
+    /// Sends an enqueued row once all its files are up. When one is not, nothing is sent: the
+    /// row turns failed with its text and files, and `retry` uploads what is missing first.
+    func deliver(_ randomId: String, uploads files: any PendingUploads) async {
+        guard pending.contains(where: { $0.randomId == randomId }) else { return }
+        uploads[randomId] = files
+        await uploadAndDeliver(randomId, files: files, retryingFailed: false)
+    }
+
+    private func uploadAndDeliver(_ randomId: String, files: any PendingUploads, retryingFailed: Bool) async {
+        let result = await files.finish(retryingFailed: retryingFailed)
+        guard let index = pending.firstIndex(where: { $0.randomId == randomId }) else { return }
+        switch result {
+        case .uploaded(let ids):
+            uploads[randomId] = nil
+            await deliver(randomId, attachmentIds: ids)
+        case .failed(let reason):
+            pending[index].state = .failed(reason.isEmpty ? Self.uploadFailedText : reason)
+        }
     }
 
     /// Sends a failed message again with the same `randomId`.
@@ -638,7 +682,11 @@ final class ConversationStore {
         }
         guard let index = pending.firstIndex(where: { $0.randomId == randomId }), case .failed = pending[index].state else { return }
         pending[index].state = .sending
-        await deliver(randomId)
+        if let files = uploads[randomId] {
+            await uploadAndDeliver(randomId, files: files, retryingFailed: true)
+        } else {
+            await deliver(randomId)
+        }
     }
 
     func discard(_ randomId: String) {

@@ -287,7 +287,7 @@ struct ConversationStoreTests {
         #expect(store.messages.map(\.id) == ["m2"])
     }
 
-    @Test func filesOnlySendWhoseUploadsAllFailedIsDropped() async {
+    @Test func filesOnlySendWithNoUploadedFileStaysAsFailed() async {
         let core = TestCore(session: sampleSession())
         core.server.on("GET messages/channel/c1", .json(200, pageJSON([])))
         let store = conversationStore(core)
@@ -295,8 +295,8 @@ struct ConversationStoreTests {
         let randomId = store.enqueue("", hasAttachments: true, attachmentNames: ["a.png"]) ?? ""
         #expect(store.pending.first?.attachmentNames == ["a.png"])
         await store.deliver(randomId, attachmentIds: [])
-        #expect(store.pending.isEmpty)
-        #expect(store.errorMessage != nil)
+        #expect(store.pending.first?.state == .failed(ConversationStore.uploadFailedText))
+        #expect(store.pending.first?.attachmentNames == ["a.png"])
         #expect(core.server.count("POST v2/messages") == 0)
     }
 
