@@ -652,7 +652,11 @@ final class ActivityStore {
             if isKnown {
                 awaitedReads.settle(update.scopeId)
                 // An inbox answer computed before this read does not bring the count back.
-                localStates[row.id] = count > 0 ? nil : LocalState(read: true, activitySeq: row.latestActivitySeq, activityAt: row.activityAt, since: now())
+                if count == 0 {
+                    localStates[row.id] = LocalState(read: true, activitySeq: row.latestActivitySeq, activityAt: row.activityAt, since: now())
+                } else if localStates[row.id]?.read == true {
+                    localStates[row.id] = nil
+                }
             } else {
                 awaitedReads.expect(update.scopeId, version: update.readStateVersion)
             }
