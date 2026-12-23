@@ -294,6 +294,41 @@ struct RealtimeClientTests {
         await client.stop()
     }
 
+    /// A server that never answers `sync:horizon` costs one connection, not one per foreground.
+    @Test func aServerThatNeverAnswersTheCheckKeepsItsNextSocket() async throws {
+        let connector = FakeConnector()
+        let client = makeClient(connector, FakeTokens())
+        await client.start()
+        let first = try await connect(client, connector)
+        await client.checkConnection()
+        #expect(first.isClosed)
+        let second = try await connect(client, connector, index: 1)
+        _ = try #require(await second.waitForSent { $0.contains("sync:horizon") })
+        await client.checkConnection()
+        await client.checkConnection()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(!second.isClosed)
+        #expect(connector.sockets.count == 2)
+        #expect(await client.horizonUnanswered)
+        await client.stop()
+    }
+
+    /// The first socket was dead, the server does answer: later checks work again.
+    @Test func anAnswerOnTheNextSocketBringsTheChecksBack() async throws {
+        let connector = FakeConnector()
+        let client = makeClient(connector, FakeTokens(), longestSleep: 1)
+        await client.start()
+        _ = try await connect(client, connector)
+        await client.checkConnection()
+        let second = try await connect(client, connector, index: 1)
+        _ = try #require(await second.waitForSent { $0.hasPrefix("421[") })
+        second.push(#"431[{"horizon":"12345"}]"#)
+        #expect(await eventually { await !client.horizonUnanswered })
+        await client.checkConnection()
+        #expect(second.isClosed)
+        await client.stop()
+    }
+
     @Test func aLiveSocketPassesTheCheckAndKeepsItsResumePoint() async throws {
         let connector = FakeConnector()
         let client = makeClient(connector, FakeTokens(), longestSleep: 3)

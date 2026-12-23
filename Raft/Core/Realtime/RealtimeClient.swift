@@ -178,6 +178,9 @@ actor RealtimeClient {
     /// The current connection was dropped on purpose: connect again without a backoff wait.
     private var reconnectsAtOnce = false
     private var isChecking = false
+    /// `checkConnection` replaced a socket for want of an answer to `sync:horizon`, and none has come
+    /// since: the server may not answer it at all, so silence says nothing (the ping timeout does).
+    private(set) var horizonUnanswered = false
     private var nextAckId = 0
     static let agentActivitySubscribeMaxIds = 200
 
@@ -302,7 +305,8 @@ actor RealtimeClient {
     /// The app came back or the network changed: the socket can be dead with nothing having said
     /// so. Skips a backoff wait; asks a connected server for an answer (`sync:horizon`, acked) and
     /// connects again at once when nothing at all arrives; gives up a handshake that hangs. A
-    /// stopped client stays stopped.
+    /// stopped client stays stopped. After one such replacement a connected socket is left to the
+    /// ping timeout until the server has answered (`askHorizonAgain`).
     func checkConnection() async {
         if let backoff {
             backoff.cancel()
@@ -313,14 +317,22 @@ actor RealtimeClient {
         defer { isChecking = false }
         let checked = generation
         let askedAt = now()
-        if isConnected {
+        let wasConnected = isConnected
+        if wasConnected {
+            guard !horizonUnanswered else { return }
             // The reply is not kept: `horizon` only moves with a resume, or events would be missed.
             guard (try? await emitWithAck(SocketEventName.syncHorizon, [], timeout: config.checkTimeout)) == nil else { return }
         } else {
             try? await sleep(config.checkTimeout)
         }
         guard loop != nil, generation == checked, connection === socket, lastInboundAt <= askedAt else { return }
+        if wasConnected { horizonUnanswered = true }
         drop(socket, reason: "no_answer")
+    }
+
+    /// On the new connection: an answer means the old socket was dead, and checks go on as before.
+    private func askHorizonAgain() async {
+        if (try? await emitWithAck(SocketEventName.syncHorizon)) != nil { horizonUnanswered = false }
     }
 
     /// Where `sync:resume` starts after the next `rooms:joined`.
@@ -606,6 +618,8 @@ actor RealtimeClient {
             let buffered = bufferedBeforeConnect
             bufferedBeforeConnect = []
             for event in buffered { try await dispatch(name: event.name, args: event.args, socket: socket) }
+            // Not awaited here: the answer comes through this receive loop.
+            if horizonUnanswered { Task { await self.askHorizonAgain() } }
         case .connectError:
             switch SocketHandshakeError.classify(packet.data) {
             case .notMember: return .terminal("not_member")
