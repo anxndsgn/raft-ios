@@ -6,7 +6,7 @@ import SwiftUI
 // MARK: Chips (§4.3)
 
 /// Chips left to right, wrapping (8 apart, lines 8 apart). A chip wider than the card is offered
-/// the card's width (its label wraps to two lines).
+/// the card's width (its label wraps).
 struct QuestionChipFlow: Layout {
     var spacing: CGFloat
     var lineSpacing: CGFloat
@@ -55,8 +55,28 @@ struct QuestionChipFlow: Layout {
     }
 }
 
-/// An option chip: min 36 high, 8 × 14 inside, SemiBold 15/20 (Other… Medium, secondary), at
-/// most two lines (three from accessibility1, where chips take the card's width).
+/// The chips' and the Answer button's outline: a capsule up to two lines of label, then corners
+/// that stop growing, so the lines of a long option never run into them.
+struct QuestionButtonShape: InsettableShape {
+    /// Half a two-line chip's height at the default text size.
+    static let maxRadius: CGFloat = 28
+
+    var radius: CGFloat
+    var insetAmount: CGFloat = 0
+
+    func path(in rect: CGRect) -> Path {
+        let inner = rect.insetBy(dx: insetAmount, dy: insetAmount)
+        if min(rect.width, rect.height) / 2 <= radius { return Capsule().path(in: inner) }
+        return RoundedRectangle(cornerRadius: max(0, radius - insetAmount), style: .continuous).path(in: inner)
+    }
+
+    func inset(by amount: CGFloat) -> QuestionButtonShape {
+        QuestionButtonShape(radius: radius, insetAmount: insetAmount + amount)
+    }
+}
+
+/// An option chip: min 36 high, 8 × 14 inside, SemiBold 15/20 (Other… Medium, secondary), as many
+/// lines as its label takes (from accessibility1 chips take the card's width).
 struct QuestionChip: View {
     let label: String
     let chosen: Bool
@@ -72,7 +92,6 @@ struct QuestionChip: View {
         Button(action: action) {
             Text(verbatim: label)
                 .raftFont(isOther ? .qcardOption : .chipLabel)
-                .lineLimit(fullWidth ? 3 : 2)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.vertical, 8)
@@ -93,6 +112,7 @@ struct QuestionChipStyle: ButtonStyle {
     let isOther: Bool
 
     @Environment(\.isEnabled) private var isEnabled
+    @ScaledMetric(relativeTo: .subheadline) private var maxRadius = QuestionButtonShape.maxRadius
 
     func makeBody(configuration: Configuration) -> some View {
         let pink = chosen || (configuration.isPressed && isEnabled)
@@ -100,19 +120,20 @@ struct QuestionChipStyle: ButtonStyle {
         let fill: Color = pink ? .raftPink : isEnabled ? .raftCard : .clear
         let ring: Color = pink ? .raftInk : isEnabled ? .qcardRing : .raftDivider
         let w = pink || isEnabled ? RaftLine.ink : RaftLine.width(1)
+        let shape = QuestionButtonShape(radius: maxRadius)
         return configuration.label
             .foregroundStyle(text)
             .background {
                 if fill == .clear {
-                    Capsule().strokeBorder(ring, lineWidth: w)
+                    shape.strokeBorder(ring, lineWidth: w)
                 } else {
                     ZStack {
-                        Capsule().fill(ring)
-                        Capsule().fill(fill).padding(w)
+                        shape.fill(ring)
+                        shape.inset(by: w).fill(fill)
                     }
                 }
             }
-            .contentShape(Capsule())
+            .contentShape(shape)
     }
 }
 
@@ -372,20 +393,22 @@ struct QuestionAnswerButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.colorScheme) private var scheme
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+    @ScaledMetric(relativeTo: .body) private var maxRadius = QuestionButtonShape.maxRadius
 
     func makeBody(configuration: Configuration) -> some View {
         let dark = scheme == .dark
         let text: Color = isEnabled ? .raftInk : dark ? Color(hex: 0x636360) : Color.raftInk.opacity(0.3)
         let fill: Color = isEnabled ? .raftPink : dark ? Color.white.opacity(0.08) : Color.white.opacity(0.6)
+        let shape = QuestionButtonShape(radius: maxRadius)
         return configuration.label
             .foregroundStyle(text)
             .padding(.horizontal, fullWidth ? 16 : 0)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: height * scale)
-            .background(fill, in: Capsule())
+            .background(fill, in: shape)
             .overlay {
-                if !isEnabled, !dark { Capsule().strokeBorder(Color.raftInk.opacity(0.16), lineWidth: 0.5) }
+                if !isEnabled, !dark { shape.strokeBorder(Color.raftInk.opacity(0.16), lineWidth: 0.5) }
             }
-            .contentShape(Capsule())
+            .contentShape(shape)
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }

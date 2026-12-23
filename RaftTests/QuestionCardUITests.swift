@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 @testable import Raft
 
@@ -818,5 +819,50 @@ struct QuestionCardAddresseeNameTests {
         #expect(QuestionCardNames.addresseeName(displayName: nil, name: nil, handle: "maya", to: "@maya") == "@maya")
         // Nothing else: the card's `to`.
         #expect(QuestionCardNames.addresseeName(displayName: nil, name: nil, handle: nil, to: "someone") == "someone")
+    }
+}
+
+// MARK: Long options
+
+/// A label of the server's longest (40 characters) is never cut: the control grows with it.
+@MainActor
+struct QuestionCardLongOptionTests {
+    private static let long = "这是一个很长的选项标题用来确认在手机宽度下会完整换行显示而不是被截断成一行省略号"
+
+    private func height(_ view: some View, width: CGFloat) -> CGFloat {
+        let host = UIHostingController(rootView: view.environment(\.dynamicTypeSize, .large))
+        host.sizingOptions = []
+        return host.sizeThatFits(in: CGSize(width: width, height: CGFloat.greatestFiniteMagnitude)).height
+    }
+
+    @Test(arguments: [false, true])
+    func aLongChipShowsEveryLine(fullWidth: Bool) {
+        func chip(_ label: String) -> some View {
+            QuestionChip(label: label, chosen: false, isOther: false, enabled: true, fullWidth: fullWidth) {}
+        }
+        // 172pt for the label: about 11 characters a line, so at least four lines of 20.
+        #expect(height(chip("好"), width: 200) <= 37)
+        #expect(height(chip(Self.long), width: 200) >= 4 * 20 + 16)
+    }
+
+    @Test func aLongConfirmShowsEveryLine() {
+        func view(_ label: String) -> some View {
+            let message = uiCard(questions: [uiQuestion("a", options: [label])], placement: "inline")
+            let directory = DirectoryStore(api: nil, serverId: "long-options")
+            let context = ChatContext(currentUserId: me, channelNames: [], directory: directory, attachments: AttachmentStore(api: nil))
+            return QuestionCardView(message: message, card: card(message), context: context)
+        }
+        // 132pt for the label: at least four lines, one of which the 44pt button already has.
+        #expect(height(view(Self.long), width: 200) - height(view("好"), width: 200) >= 40)
+    }
+
+    @Test func theOutlineIsACapsuleUpToTwoLines() {
+        let shape = QuestionButtonShape(radius: QuestionButtonShape.maxRadius)
+        let two = CGRect(x: 0, y: 0, width: 200, height: 56)
+        #expect(shape.path(in: two) == Capsule().path(in: two))
+        // Taller: the corners stay at 28, so a point a capsule would cut is inside.
+        let five = CGRect(x: 0, y: 0, width: 200, height: 116)
+        #expect(!Capsule().path(in: five).contains(CGPoint(x: 14, y: 14)))
+        #expect(shape.path(in: five).contains(CGPoint(x: 14, y: 14)))
     }
 }

@@ -429,8 +429,8 @@ private struct QuestionOpenBody: View {
             } label: {
                 Text(verbatim: option.label)
                     .raftFont(.qcardButton)
-                    .lineLimit(2)
                     .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 22)
             }
             .buttonStyle(QuestionAnswerButtonStyle(height: 44, fullWidth: false))

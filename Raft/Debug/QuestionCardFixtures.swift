@@ -95,6 +95,12 @@ enum QuestionCardFixtures {
         let style = question("style", "single", "你希望我怎么汇报进度？", description: "选完这张卡片就完成测试了；你的选择我也会照做。",
                              options: [("each_step", "每一步都报"), ("results_only", "只报结果和卡点")])
 
+        let longOptions = question("runs", "single", "Where should the test runs go?", options: [
+            ("staging", "Use the staging environment for all runs"),
+            ("cjk", "这是一个很长的选项标题用来确认在手机宽度下会完整换行显示而不是被截断成一行省略号"),
+        ])
+        let longConfirm = question("go", "single", "Ready?", options: [("go", "这是一个很长的确认按钮标题用来确认在手机宽度下会完整换行显示而不是被截断")])
+
         var cards: [[String: Any]] = []
         func add(_ id: String, minutes: Double, state: String = "prepared", to: JSONValue, toText: String, reason: String? = nil,
                  questions: [JSONValue], pages: [[String]]? = nil, placement: JSONValue? = nil, expiresInMinutes: Int = 10_080,
@@ -163,6 +169,11 @@ enum QuestionCardFixtures {
         add("q2-multi-other", minutes: 30, to: me, toText: "@you", reason: "Two reviewers at most, so it ships this week.", questions: [reviewers], placement: inline)
         add("q1-fails-network", minutes: 20, to: me, toText: "@you", questions: [day], placement: inline)
         add("q1-fails-expired", minutes: 15, to: me, toText: "@you", questions: [day], placement: inline)
+        // Open past its deadline: "Expired", still answerable.
+        add("q1-past-deadline", minutes: 1_500, to: me, toText: "@you", questions: [day], placement: inline, expiresInMinutes: 1_440)
+        // The longest labels the server takes (40 characters), drawn in full.
+        add("q1-long-options", minutes: 12, to: me, toText: "@you", questions: [longOptions], placement: inline)
+        add("q8-long-confirm", minutes: 11, to: me, toText: "@you", questions: [longConfirm], placement: inline)
         add("q1-open", minutes: 10, to: me, toText: "@you",
             reason: "You asked me to post updates here. I want to match how much detail you like.",
             questions: [reportStyle], placement: inline)
