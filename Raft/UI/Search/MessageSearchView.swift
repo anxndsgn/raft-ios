@@ -262,11 +262,15 @@ struct MessageSearchView: View {
             case .idle, .loading:
                 MessageResultSkeleton()
                     .padding(.top, 12)
-            case .failed(let offline):
+            case .failed(let failure):
                 RaftGroupCard {
-                    SearchRetryRow(title: offline
-                        ? L10n.t("search_error_offline_detail", "Check your connection, then retry search.")
-                        : L10n.t("ios_search_failed", "Couldn’t search messages.")
+                    SearchRetryRow(
+                        title: failure == .offline
+                            ? L10n.t("search_error_offline_detail", "Check your connection, then retry search.")
+                            : L10n.t("ios_search_failed", "Couldn’t search messages."),
+                        detail: failure == .timeout
+                            ? L10n.t("search_error_timeout_detail", "The server took too long to respond. Try again later.")
+                            : nil
                     ) { store.retry() }
                 }
                 .padding(.top, 12)

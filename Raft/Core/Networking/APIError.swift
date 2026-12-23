@@ -186,6 +186,29 @@ enum APIError: Error, Sendable, Equatable {
         return nil
     }
 
+    /// `transport` payloads callers tell apart: the request got no answer in time, or the device
+    /// itself has no connection.
+    static let timedOutDetail = "The request timed out."
+    static let offlineDetail = "The Internet connection appears to be offline."
+
+    static func fromTransport(_ error: Error) -> APIError {
+        guard let error = error as? URLError else { return .transport(String(describing: error)) }
+        switch error.code {
+        case .timedOut: return .transport(timedOutDetail)
+        case .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff: return .transport(offlineDetail)
+        default: return .transport(error.localizedDescription)
+        }
+    }
+
+    /// The server (or the way to it) took too long; the device is connected.
+    var isTimeout: Bool {
+        if case .transport(let detail) = self { return detail == Self.timedOutDetail }
+        return serverCode == "SEARCH_TIMEOUT" || status == 408 || status == 504
+    }
+
+    /// The device has no connection.
+    var isDeviceOffline: Bool { self == .transport(Self.offlineDetail) }
+
     var serverCode: String? {
         if case .http(_, let body, _) = self { return body?.code ?? body?.errorCode }
         return nil

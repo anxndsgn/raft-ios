@@ -7,6 +7,7 @@ import UIKit
 /// raftDanger, the text, an underlined Retry (a spinner while retrying). The whole row retries.
 struct SearchRetryRow: View {
     let title: String
+    var detail: String?
     var isRetrying = false
     let retry: () -> Void
 
@@ -16,11 +17,18 @@ struct SearchRetryRow: View {
                 Image(systemName: "exclamationmark.circle")
                     .font(.system(size: 15))
                     .foregroundStyle(Color.raftDanger)
-                Text(verbatim: title)
-                    .raftFont(.rowTitleMedium)
-                    .foregroundStyle(Color.raftTextPrimary)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: title)
+                        .raftFont(.rowTitleMedium)
+                        .foregroundStyle(Color.raftTextPrimary)
+                    if let detail {
+                        Text(verbatim: detail)
+                            .raftFont(.footnote)
+                            .foregroundStyle(Color.raftTextSecondary)
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
                 if isRetrying {
                     ProgressView().controlSize(.small)
@@ -38,7 +46,7 @@ struct SearchRetryRow: View {
         }
         .buttonStyle(RowButtonStyle())
         .disabled(isRetrying)
-        .accessibilityLabel(Text(verbatim: title))
+        .accessibilityLabel(Text(verbatim: [title, detail].compactMap(\.self).joined(separator: " ")))
         .accessibilityValue(isRetrying ? Text(L10n.t("ios_loading", "Loading")) : Text(verbatim: ""))
         .accessibilityHint(Text(L10n.t("common_retry", "Retry")))
     }

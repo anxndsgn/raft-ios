@@ -30183,6 +30183,23 @@
         }
       }
     },
+    "search_error_timeout_detail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server took too long to respond. Try again later."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器响应时间过长，请稍后重试。"
+          }
+        }
+      }
+    },
     "search_home_clear" : {
       "comment" : "gen-strings: Raft/UI/Search/MessageSearchView.swift:308, Raft/UI/Search/MessageSearchView.swift:815, Raft/UI/Tasks/TaskSearchField.swift:66",
       "extractionState" : "manual",

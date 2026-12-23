@@ -138,7 +138,26 @@ final class MessageSearchStore {
         /// The first page is on its way (skeleton).
         case loading
         case loaded
-        case failed(offline: Bool)
+        case failed(Failure)
+    }
+
+    enum Failure: Equatable {
+        /// This device has no connection.
+        case offline
+        /// The server took too long (`SEARCH_TIMEOUT`, or no answer in time).
+        case timeout
+        case other
+
+        init(_ error: Error, isOffline: Bool) {
+            let error = error as? APIError
+            if isOffline || error?.isDeviceOffline == true {
+                self = .offline
+            } else if error?.isTimeout == true {
+                self = .timeout
+            } else {
+                self = .other
+            }
+        }
     }
 
     static let minimumLength = 2
@@ -267,7 +286,7 @@ final class MessageSearchStore {
     private func loadFirst(_ next: String) async {
         guard let api else { return }
         guard !isOffline() else {
-            phase = .failed(offline: true)
+            phase = .failed(.offline)
             return
         }
         do {
@@ -287,7 +306,7 @@ final class MessageSearchStore {
                 resultsVersion += 1
                 return
             }
-            phase = .failed(offline: Self.isTransport(error) || isOffline())
+            phase = .failed(Failure(error, isOffline: isOffline()))
         }
     }
 
@@ -326,11 +345,6 @@ final class MessageSearchStore {
     private static func unique(_ results: [MessageSearchResult]) -> [MessageSearchResult] {
         var seen = Set<String>()
         return results.filter { seen.insert($0.id).inserted }
-    }
-
-    private static func isTransport(_ error: Error) -> Bool {
-        if case .transport = error as? APIError { return true }
-        return error is URLError
     }
 
     #if DEBUG

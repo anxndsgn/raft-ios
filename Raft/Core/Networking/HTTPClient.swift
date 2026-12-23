@@ -132,7 +132,7 @@ struct HTTPTransport: Sendable {
         } catch is CancellationError {
             throw CancellationError()
         } catch {
-            throw APIError.transport((error as? URLError)?.localizedDescription ?? String(describing: error))
+            throw APIError.fromTransport(error)
         }
         guard let http = response as? HTTPURLResponse else { throw APIError.transport("not an HTTP response") }
         var lowered: [String: String] = [:]
