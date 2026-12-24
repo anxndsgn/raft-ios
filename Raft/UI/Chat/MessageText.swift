@@ -255,6 +255,8 @@ struct MessageTextBuilder {
     /// Chip padding. Narrow NO-BREAK space: a breakable thin space (U+2009) let a wrapped
     /// chip leave its leading pad on the previous line, drawn as an empty ring.
     private var thin: String { "\u{202F}" }
+    /// The space at a chip's end, measured also at a line's end (as `LitextMarkup`).
+    private var thinEnd: String { thin + "\u{2060}" }
 
     @MainActor var text: Text {
         var result = Text(verbatim: "")
@@ -262,7 +264,7 @@ struct MessageTextBuilder {
         for run in MessageMarkup.runs(content) {
             let piece = run.text
             if run.code, pills {
-                result = result + Text(verbatim: thin + piece + thin)
+                result = result + Text(verbatim: thin + piece + thinEnd)
                     .font(.custom(RaftFont.mono, size: monoSize, relativeTo: font.relativeTo))
                     .foregroundStyle(color)
                     .customAttribute(ChipAttribute(kind: .code, id: chips))
@@ -434,7 +436,7 @@ struct MessageTextBuilder {
             .fontWeight(.medium)
             .foregroundStyle(Color.raftInk.opacity(0.68))
             .customAttribute(attribute)
-        return linked(thin) + icon + linked("\u{2060}\u{202F}\u{2060}" + chip.unbreakableTitle + thin)
+        return linked(thin) + icon + linked("\u{2060}\u{202F}\u{2060}" + chip.unbreakableTitle + thinEnd)
     }
 
     /// `[■ #12]`: the status square (a clear one while loading, so the width holds), then the
@@ -455,7 +457,7 @@ struct MessageTextBuilder {
             .baselineOffset(offset)
             .customAttribute(chip)
         let label = ArtifactLinkChip.unbreakable(target.label)
-        return linked(thin + "\u{2060}") + square + linked("\u{2060}" + label + thin)
+        return linked(thin + "\u{2060}") + square + linked("\u{2060}" + label + thinEnd)
     }
 
     @MainActor private func classify(_ sigil: Character, _ word: String, _ mentionNames: [String: MessageMention], id: Int) -> Text? {
@@ -463,7 +465,7 @@ struct MessageTextBuilder {
             let mention = mentionNames[word.lowercased()]
             let isMe = mention.map { $0.id == currentUserId } ?? false
             if isMe, pills {
-                return Text(verbatim: thin + ArtifactLinkChip.unbreakable("@" + L10n.t("ios_mention_you", "you")) + thin)
+                return Text(verbatim: thin + ArtifactLinkChip.unbreakable("@" + L10n.t("ios_mention_you", "you")) + thinEnd)
                     .font(.custom(RaftFont.bold, size: chipSize, relativeTo: font.relativeTo))
                     .foregroundStyle(Color.raftInk)
                     .customAttribute(ChipAttribute(kind: .me, id: id))
@@ -479,7 +481,7 @@ struct MessageTextBuilder {
             return taskChip(target, taskRefs, id: id)
         }
         guard channelNames.contains(word.lowercased()) else { return nil }
-        return Text(verbatim: thin + ArtifactLinkChip.unbreakable("#" + word) + thin)
+        return Text(verbatim: thin + ArtifactLinkChip.unbreakable("#" + word) + thinEnd)
             .font(.custom(RaftFont.semibold, size: chipSize, relativeTo: font.relativeTo))
             .foregroundStyle(Color.raftInk)
             .customAttribute(ChipAttribute(kind: .channel, id: id))

@@ -722,6 +722,11 @@ enum LitextMarkup {
         let chipFont = f.chipFont
         let channelFont = f.channelFont
         let thin = "\u{202F}"
+        // A chip's last space ends a line: in Chinese Core Text lets a line's trailing spaces hang
+        // past the column, so the box ran out of it and its right edge was cut (the blank line
+        // after it went too). Before a word joiner the space is measured (it was already
+        // unbreakable on both sides).
+        let thinEnd = thin + "\u{2060}"
         let result = NSMutableAttributedString()
         var chips = 0
         func add(_ string: String, _ font: UIFont, color: UIColor? = nil, link: URL? = nil, chip: LitextChip? = nil, underline: Bool = false) {
@@ -739,11 +744,11 @@ enum LitextMarkup {
         func taskChip(_ target: TaskRefTarget) {
             let status = taskRefs?.status(channelId: target.channelId, number: target.number)
             let fill: Color = status?.softFill ?? (dark ? TaskStatus.unknown.softFill : .raftRefChip)
-            add(thin + ArtifactLinkChip.unbreakable(target.label) + thin, monoBold, color: status == nil && dark ? text : ink, link: target.url, chip: chip(fill))
+            add(thin + ArtifactLinkChip.unbreakable(target.label) + thinEnd, monoBold, color: status == nil && dark ? text : ink, link: target.url, chip: chip(fill))
         }
         for run in MessageMarkup.runs(content) {
             if run.code {
-                add(thin + run.text + thin, mono, chip: chip(dark ? Color(hex: 0x32322F) : Color(hex: 0xF3F3F3), ring: false))
+                add(thin + run.text + thinEnd, mono, chip: chip(dark ? Color(hex: 0x32322F) : Color(hex: 0xF3F3F3), ring: false))
                 continue
             }
             let base = run.strong ? bold : body
@@ -761,7 +766,7 @@ enum LitextMarkup {
                         attributes[.underlineStyle] = nil
                         result.append(NSAttributedString(string: "\u{00A0}", attributes: attributes))
                     }
-                    add("\u{2060}" + artifact.unbreakableTitle + thin, channelFont, color: ink, link: link, chip: box)
+                    add("\u{2060}" + artifact.unbreakableTitle + thinEnd, channelFont, color: ink, link: link, chip: box)
                     continue
                 }
                 add(run.text, run.strong ? bold : medium, link: link, underline: true)
@@ -775,7 +780,7 @@ enum LitextMarkup {
                     if sigil == "@" {
                         let mention = mentionNames[word.lowercased()]
                         if let mention, mention.id == currentUserId {
-                            add(thin + ArtifactLinkChip.unbreakable("@" + L10n.t("ios_mention_you", "you")) + thin, chipFont, color: ink, chip: chip(.raftYellow))
+                            add(thin + ArtifactLinkChip.unbreakable("@" + L10n.t("ios_mention_you", "you")) + thinEnd, chipFont, color: ink, chip: chip(.raftYellow))
                         } else if mention != nil || ["all", "here"].contains(word.lowercased()) {
                             add("@" + word, bold)
                         } else {
@@ -788,7 +793,7 @@ enum LitextMarkup {
                             add("#" + word, base)
                         }
                     } else if channelNames.contains(word.lowercased()) {
-                        add(thin + ArtifactLinkChip.unbreakable("#" + word) + thin, channelFont, color: ink, chip: chip(.raftChannelChip))
+                        add(thin + ArtifactLinkChip.unbreakable("#" + word) + thinEnd, channelFont, color: ink, chip: chip(.raftChannelChip))
                     } else {
                         add("#" + word, base)
                     }
@@ -834,13 +839,18 @@ final class ChipLineRenderer: TextLabel.LineRenderer {
         }
         guard !boxes.isEmpty else { return }
         context.saveGState()
-        for box in boxes where box.rect.width >= 8 {
+        let column = layout.containerSize.width
+        for var box in boxes where box.rect.width >= 8 {
+            // The view draws nothing past the column: the outer ring needs its 1.5pt inside it.
+            if box.chip.halo != nil { box.rect.size.width = min(box.rect.maxX, max(column - 1.5, box.rect.minX)) - box.rect.minX }
             let path = CGPath(roundedRect: box.rect, cornerWidth: 4, cornerHeight: 4, transform: nil)
             context.addPath(path)
             context.setFillColor(box.chip.currentFill.cgColor)
             context.fillPath()
             if let halo = box.chip.halo {
-                context.addPath(CGPath(roundedRect: box.rect.insetBy(dx: -0.75, dy: -0.75), cornerWidth: 4.75, cornerHeight: 4.75, transform: nil))
+                var outer = box.rect.insetBy(dx: -0.75, dy: -0.75)
+                if outer.minX < 0.75 { outer = CGRect(x: 0.75, y: outer.minY, width: outer.maxX - 0.75, height: outer.height) }
+                context.addPath(CGPath(roundedRect: outer, cornerWidth: 4.75, cornerHeight: 4.75, transform: nil))
                 context.setStrokeColor(halo.cgColor)
                 context.setLineWidth(1.5)
                 context.strokePath()

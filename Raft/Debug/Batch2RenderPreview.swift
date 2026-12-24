@@ -8,9 +8,10 @@ import Foundation
 ///   that only look like a table.
 /// - `md-code`: code with long lines scrolling sideways, one block with a language, one without;
 ///   `md-code-wrap`: the same with every block wrapped. The wrap button works in all of them.
+/// - `md-chip`: a long message, folded, whose first line ends in an Artifact chip.
 @MainActor
 enum Batch2RenderPreview {
-    private static let screens = ["md", "md-tables", "md-code", "md-code-wrap"]
+    private static let screens = ["md", "md-tables", "md-code", "md-code-wrap", "md-chip"]
 
     static func handles(_ screen: String) -> Bool { screens.contains(screen) }
 
@@ -18,6 +19,7 @@ enum Batch2RenderPreview {
         CodeWrapPreference.shared.debugShow(screen == "md-code-wrap")
         let ref = ConversationRef(channelId: "c-mobile", title: "ship-mobile", kind: .channel)
         let store = workspace.conversation(for: ref)
+        if screen == "md-chip" { seedChip(workspace) }
         store.debugSeed(phase: .loaded, messages: messages(screen))
         model.homePath = [.conversation(ref)]
     }
@@ -26,6 +28,7 @@ enum Batch2RenderPreview {
         let contents: [String] = switch screen {
         case "md-tables": [narrowTable, wideTable, halfTable, notTables]
         case "md-code", "md-code-wrap": [swiftCode, plainCode]
+        case "md-chip": [chipReport, chipMix]
         default: [headings, narrowTable, wideTable, swiftCode, plainCode, chinese]
         }
         return contents.enumerated().map { index, content in
@@ -132,6 +135,41 @@ enum Batch2RenderPreview {
     ./scripts/upload.sh --build 318 --group "内部测试" --notes "修复登录崩溃，更新中文说明" 2>&1 | tee build/upload.log
     ```
     """
+
+    private static let chipURL = "https://app.raft.build/artifacts/pt_daily"
+
+    private static let chipReport = """
+    今天的数据日报：\(chipURL)
+
+    最值得看的 3 点：
+    1. 新增注册回升到 6 位（前日 1 位），但转化呈现两极：4 位电脑端用户里有 3 位立刻完成导入并全部触顶 300 条（无人发起结账，12-05 以来触顶累计 39 位、1 位付费）；另外 2 位来自手机/平板（包括 1 位从日文视频查找指南进来的 iPhone 用户），因装不了扩展全部停在 0 条。
+    2. 日本连续两天排访客第一（17 位），日文竞品替代页、视频查找指南和 MCP 文档都有自然访问，但还没有带来注册。
+    3. 付费页的打开次数和昨天一样，三次都停在选择方案这一步，没有人继续往下走。
+    4. 导入失败的提示今天出现了 4 次，都是网络中断，重试后全部成功；扩展商店的评分没有变化，新增两条好评。
+    5. 明天先看手机端用户的落地页，再决定要不要给他们一个提醒邮件。
+    """
+
+    private static let chipMix = """
+    \(chipURL) 是今天的，另外 #release 里 @leo 问过，`make ship --env production` 也跑过了，再去 #release
+    > 引用里也有：\(chipURL)
+
+    | 事项 | 链接 |
+    | --- | --- |
+    | 日报 | \(chipURL) |
+    | 频道 | #release |
+    """
+
+    private static func seedChip(_ workspace: Workspace) {
+        UserDefaults.standard.set(true, forKey: MessageCollapse.storageKey)
+        workspace.artifactFlags.isArtifactsEnabled = true
+        guard let target = ArtifactLinks.parseTarget(chipURL, appHosts: workspace.artifactFlags.appHosts) else { return }
+        workspace.artifactSummaries.debugSeed(ArtifactCard(
+            id: "pt_daily", url: chipURL, title: "bookmark.gallery 数据日报 2026-12-24", kind: .html, version: 1,
+            author: ArtifactActor(type: "agent", id: "a-nova", name: "nova", displayName: "Nova"),
+            createdAt: "2026-12-24T02:07:00Z", updatedAt: "2026-12-24T02:07:00Z",
+            home: ArtifactHome(kind: .server), settledKeyPresent: true
+        ), for: target.ref)
+    }
 
     // MARK: Messages
 

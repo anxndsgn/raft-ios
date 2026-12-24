@@ -1,3 +1,4 @@
+import CoreText
 import Litext
 import SwiftUI
 import Testing
@@ -54,6 +55,42 @@ import UIKit
             #expect(ink.top >= label.bounds.minY)
             #expect(ink.bottom <= label.bounds.maxY)
         }
+    }
+
+    /// Whatever the column's width, a chip at a line's end is drawn inside it (12-24: the
+    /// Artifact chip's right edge was cut).
+    @Test func chipsEndInsideTheColumn() {
+        let url = "https://app.raft.build/artifacts/pt_abc"
+        let chips: ArtifactLinkChips = [url: ArtifactLinkChip(fullTitle: "bookmark.gallery 数据日报 2026-12-24", kind: .html)]
+        let texts = ["今天的数据日报：\(url)\n\n最值得看的 3 点：", "今天的数据日报：<\(url)>\n\n最值得看的 3 点：", "今天的数据日报：<\(url)>", "去 #all 看看，还有 #all\n和 `let value = 1`"]
+        // Core Text breaks and spaces a line by its language: the overrun only shows in Chinese.
+        for language in ["en", "zh-Hans"] { for size in [CGFloat(14), 15, 16, 17, 19] { for text in texts {
+            let markup = LitextMarkup.attributed(text, mentions: [], currentUserId: nil, channelNames: ["all"], taskRefs: nil, artifactChips: chips, size: size, leading: 5, dark: false)
+            let string = NSMutableAttributedString(attributedString: markup)
+            string.addAttribute(.init(kCTLanguageAttributeName as String), value: language, range: NSRange(location: 0, length: string.length))
+            for width in stride(from: CGFloat(255), through: 400, by: 1.0 / 3) {
+                let label = LitextBodyView()
+                label.lineRenderer = ChipLineRenderer.shared
+                label.attributedText = string
+                let height = label.sizeThatFits(CGSize(width: width, height: 0)).height
+                label.frame = CGRect(x: 0, y: 0, width: width, height: height)
+                label.layoutIfNeeded()
+                #expect(label.layoutLines.contains { chipEnd($0.line) != nil })
+                for line in label.layoutLines {
+                    let end = chipEnd(line.line).map { line.baselineOrigin.x + $0 } ?? 0
+                    #expect(end <= width + 0.01, "\(text) at \(width), \(size)pt, \(language): a chip ends at \(end)")
+                }
+            }
+        } } }
+    }
+
+    /// Where the line's last chip box ends (as `ChipLineRenderer` fills it), from its start.
+    func chipEnd(_ line: CTLine) -> CGFloat? {
+        (CTLineGetGlyphRuns(line) as? [CTRun] ?? []).filter { (CTRunGetAttributes($0) as NSDictionary)[NSAttributedString.Key.raftChip] != nil }.map { run in
+            var position = CGPoint.zero
+            CTRunGetPositions(run, CFRange(location: 0, length: 1), &position)
+            return position.x + CGFloat(CTRunGetTypographicBounds(run, CFRange(location: 0, length: 0), nil, nil, nil))
+        }.max()
     }
 
     @Test func hostRowDoesNotClip() {

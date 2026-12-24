@@ -587,6 +587,9 @@ struct CollapseFadeMask: View {
 }
 
 private struct CollapseFadeMaskLayout: Layout {
+    /// Past the largest text size's overflow above the first line.
+    static let reach: CGFloat = 24
+
     var box: CollapseLayoutBox
     var fade: CGFloat
 
@@ -599,8 +602,10 @@ private struct CollapseFadeMaskLayout: Layout {
         let cut = box.fadeBottom.map { min(max($0, 0), bounds.height) }
         let top = cut.map { max($0 - fade, 0) } ?? bounds.height
         let bottom = cut ?? bounds.height
-        // Above the band (and the whole body, unfolded): opaque.
-        subviews[0].place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: top))
+        // Above the band (and the whole body, unfolded): opaque, from above the body, where the
+        // first line's chips and emoji reach (`LitextBodyLabel.overflow`).
+        let above = Self.reach
+        subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.minY - above), anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: top + above))
         subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY + top), anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: bottom - top))
         subviews[2].place(at: CGPoint(x: bounds.minX, y: bounds.minY + bottom), anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: bounds.height - bottom))
     }

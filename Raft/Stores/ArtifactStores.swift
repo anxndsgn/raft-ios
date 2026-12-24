@@ -374,6 +374,11 @@ final class ArtifactSummaryStore {
         return stamp.timeIntervalSince(storedAt) < ttl
     }
 
+    #if DEBUG
+    /// A preview's prepared card (`Batch2RenderPreview`).
+    func debugSeed(_ card: ArtifactCard, for ref: ArtifactSummaryRef) { store(answer: .ok(card), forKey: ref.cacheKey) }
+    #endif
+
     private func store(answer: ArtifactSummaryAnswer, forKey key: String) {
         if case .ok(let card) = answer, card.settledKeyPresent {
             flags?.noteSettledKeyPresent(true)
