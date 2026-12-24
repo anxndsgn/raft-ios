@@ -554,25 +554,50 @@ final class HomeExtrasStore {
     @ObservationIgnored private let api: RaftAPI?
     @ObservationIgnored private let preferences: AppPreferences
     @ObservationIgnored private let savedStore: SavedStore?
+    @ObservationIgnored private let accountId: String?
+    @ObservationIgnored private let cache: HomeListCache?
+    /// Counts this person's own changes to the order: an answer asked for before one is out of date.
+    @ObservationIgnored private var orderEdits = 0
 
-    init(api: RaftAPI?, serverId: String, preferences: AppPreferences, saved: SavedStore? = nil) {
+    init(
+        api: RaftAPI?,
+        serverId: String,
+        preferences: AppPreferences,
+        saved: SavedStore? = nil,
+        accountId: String? = nil,
+        cache: HomeListCache? = nil
+    ) {
+        self.accountId = accountId
+        self.cache = cache
         self.api = api
         self.serverId = serverId
         self.preferences = preferences
         savedStore = saved
+        // The list is shown from its cache at launch: the pins with it, not once the server answers.
+        if let accountId, let order = cache?.loadOrder(accountId: accountId, serverId: serverId) {
+            pinned = order.pinned
+            hiddenDmIds = order.hiddenDmIds
+        }
+    }
+
+    private func persistOrder() {
+        guard let accountId else { return }
+        cache?.saveOrder(SidebarOrder(pinned: pinned, hiddenDmIds: hiddenDmIds), accountId: accountId, serverId: serverId)
     }
 
     func load() async {
         guard let api else { return }
+        let edits = orderEdits
         let serverId = self.serverId
         async let savedResult = captureResult { try await api.saved(limit: 1) }
         async let orderResult = captureResult { try await api.sidebarOrder(serverId: serverId) }
         async let levelResult = captureResult { try await api.notificationLevels() }
         let (savedPage, order, level) = await (savedResult, orderResult, levelResult)
         if case .success(let page) = savedPage { savedStore?.absorbTotal(page) }
-        if case .success(let value) = order {
+        if case .success(let value) = order, edits == orderEdits {
             pinned = value.pinned
             hiddenDmIds = value.hiddenDmIds
+            persistOrder()
         }
         if case .success(let value) = level { notificationLevel = value.server }
     }
@@ -614,6 +639,11 @@ final class HomeExtrasStore {
         guard let api else { return }
         let previous = pinned
         pinned = next
+        orderEdits += 1
+        defer {
+            orderEdits += 1
+            persistOrder()
+        }
         do {
             if let answered = try await api.setSidebarPinned(serverId: serverId, pinned: next), !answered.pinned.isEmpty || next.isEmpty {
                 pinned = answered.pinned
@@ -630,6 +660,11 @@ final class HomeExtrasStore {
         guard let api, !hiddenDmIds.contains(id) else { return }
         let previous = hiddenDmIds
         hiddenDmIds.append(id)
+        orderEdits += 1
+        defer {
+            orderEdits += 1
+            persistOrder()
+        }
         do {
             try await api.setSidebarHiddenDms(serverId: serverId, hiddenDmIds: hiddenDmIds)
         } catch {
@@ -641,7 +676,10 @@ final class HomeExtrasStore {
     /// A closed DM opened again (or written in): shown again locally; the server drops it from
     /// `hiddenDmIds` when the person writes there.
     func noteDirectMessageReopened(_ id: String) {
+        guard hiddenDmIds.contains(id) else { return }
         hiddenDmIds.removeAll { $0 == id }
+        orderEdits += 1
+        persistOrder()
     }
 
     #if DEBUG

@@ -132,7 +132,14 @@ final class Workspace {
         directory = DirectoryStore(api: api, serverId: serverId)
         channelAgentRosters = ChannelAgentRosters(api: api)
         saved = SavedStore(api: api, preferences: preferences)
-        homeExtras = HomeExtrasStore(api: api, serverId: serverId, preferences: preferences, saved: saved)
+        homeExtras = HomeExtrasStore(
+            api: api,
+            serverId: serverId,
+            preferences: preferences,
+            saved: saved,
+            accountId: resolvedAccountId,
+            cache: homeListCache
+        )
         attachments = AttachmentStore(api: api)
         taskStore = TaskStore(
             api: api,

@@ -284,6 +284,62 @@ struct HomeRowWriteTests {
         #expect(workspace.homeExtras.hiddenDmIds.isEmpty)
     }
 
+    /// Launch: the pins are there with the cached list, before the server answers.
+    @Test func pinsAndClosedDmsAreKeptForTheNextLaunch() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("raft-order-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let cache = HomeListCache(directory: dir)
+        let core = TestCore(session: sampleSession())
+        core.server.on("GET servers/srv-1/sidebar-order", .json(200, #"{"pinned":[{"kind":"channel","id":"c2"}],"hiddenDmIds":["d1"]}"#))
+        core.server.on("PATCH servers/srv-1/sidebar-order", .json(200, #"{"ok":true}"#))
+        func launch(account: String = "acct") -> HomeExtrasStore {
+            HomeExtrasStore(api: core.api, serverId: "srv-1", preferences: .inMemory(readOnly: false), accountId: account, cache: cache)
+        }
+        let first = launch()
+        #expect(first.pinned.isEmpty)
+        await first.load()
+
+        let second = launch()
+        #expect(second.pinned == [ref("channel", "c2")])
+        #expect(second.hiddenDmIds == ["d1"])
+        #expect(launch(account: "other").pinned.isEmpty)
+
+        // The whole Home as opened: the cached list and its pins, nothing asked of the server yet.
+        let general = try RaftJSON.decode(Channel.self, from: Data(#"{"id":"c1","name":"general","type":"public"}"#.utf8))
+        let now = try RaftJSON.decode(Channel.self, from: Data(#"{"id":"c2","name":"now","type":"public"}"#.utf8))
+        cache.save(HomeListSnapshot(channels: [general, now], directMessages: []), accountId: "acct", serverId: "srv-1")
+        let opened = Workspace(serverId: "srv-1", currentUserId: "u-1", accountId: "acct", api: core.api, preferences: .inMemory(readOnly: false), realtime: FakeRealtime(), homeListCache: cache)
+        #expect(opened.channelList.phase == .loaded)
+        #expect(HomeSections.pinnedRows(
+            opened.homeExtras.pinned,
+            channelRows: opened.channelList.channelRows,
+            directMessageRows: opened.channelList.directMessageRows,
+            directMessages: opened.channelList.directMessages
+        ).map(\.id) == ["c2"])
+
+        try await second.setPinned([])
+        #expect(launch().pinned.isEmpty)
+        #expect(launch().hiddenDmIds == ["d1"])
+        cache.clear(accountId: "acct")
+        #expect(launch().hiddenDmIds.isEmpty)
+    }
+
+    /// Unpinning a row while the launch request is out: its older answer doesn't pin it again.
+    @Test func anOlderOrderDoesNotUndoAnUnpin() async throws {
+        let core = TestCore(session: sampleSession())
+        core.server.on("GET servers/srv-1/sidebar-order", .json(200, #"{"pinned":[{"kind":"channel","id":"c2"}]}"#))
+        core.server.on("PATCH servers/srv-1/sidebar-order", .json(200, #"{"ok":true}"#))
+        let extras = HomeExtrasStore(api: core.api, serverId: "srv-1", preferences: .inMemory(readOnly: false))
+        await extras.load()
+        #expect(extras.pinned == [ref("channel", "c2")])
+        core.server.latency = 0.2
+        let load = Task { await extras.load() }
+        #expect(await eventually { core.server.count("GET servers/srv-1/sidebar-order") == 2 })
+        try await extras.setPinned([])
+        await load.value
+        #expect(extras.pinned.isEmpty)
+    }
+
     @Test func dmMuteIsOptimisticAndRolledBack() async throws {
         let core = TestCore(session: sampleSession())
         core.server.on("PATCH channels/d2/notification-settings", replies: [

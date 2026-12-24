@@ -82,7 +82,7 @@ struct SavedPage: Sendable, Hashable, Decodable {
 /// `GET servers/{id}/sidebar-order`: what the person pinned. `pinned` (`[{ kind, id }]`, kind
 /// `channel | agent | human`) on newer servers, else the legacy `pinnedOrder` ids (channel ids, DM
 /// channel ids or agent ids).
-struct SidebarOrder: Sendable, Hashable, Decodable {
+struct SidebarOrder: Sendable, Hashable, Codable {
     struct PinnedRef: Sendable, Hashable, Codable {
         var kind: String
         var id: String
@@ -106,6 +106,12 @@ struct SidebarOrder: Sendable, Hashable, Decodable {
     var hiddenDmIds: [String] = []
 
     private enum CodingKeys: String, CodingKey { case pinned, pinnedOrder, pinnedChannelIds, hiddenDmIds }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(pinned, forKey: .pinned)
+        try c.encode(hiddenDmIds, forKey: .hiddenDmIds)
+    }
 
     init(pinned: [PinnedRef], hiddenDmIds: [String] = []) {
         self.pinned = pinned

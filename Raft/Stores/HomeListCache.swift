@@ -63,6 +63,27 @@ final class HomeListCache: Sendable {
         }
     }
 
+    /// What was pinned and closed on Home, kept beside the list so its first frame is already in order.
+    func loadOrder(accountId: String, serverId: String) -> SidebarOrder? {
+        guard !accountId.isEmpty, !serverId.isEmpty,
+              let data = try? Data(contentsOf: orderURL(accountId: accountId, serverId: serverId)) else { return nil }
+        return try? JSONDecoder().decode(SidebarOrder.self, from: data)
+    }
+
+    func saveOrder(_ order: SidebarOrder, accountId: String, serverId: String) {
+        guard !accountId.isEmpty, !serverId.isEmpty else { return }
+        do {
+            try FileManager.default.createDirectory(at: accountDirectory(accountId: accountId), withIntermediateDirectories: true)
+            let data = try JSONEncoder().encode(order)
+            try data.write(
+                to: orderURL(accountId: accountId, serverId: serverId),
+                options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+            )
+        } catch {
+            // Cache writes are best effort.
+        }
+    }
+
     /// Removes all cached Home lists for a single account (called on sign-out).
     func clear(accountId: String) {
         guard !accountId.isEmpty else { return }
@@ -81,6 +102,11 @@ final class HomeListCache: Sendable {
     private func fileURL(accountId: String, serverId: String) -> URL {
         accountDirectory(accountId: accountId)
             .appendingPathComponent(Self.safeComponent(serverId) + ".json")
+    }
+
+    private func orderURL(accountId: String, serverId: String) -> URL {
+        accountDirectory(accountId: accountId)
+            .appendingPathComponent(Self.safeComponent(serverId) + "-order.json")
     }
 
     private static func safeComponent(_ raw: String) -> String {
